@@ -37,6 +37,7 @@ const SEED = {
 fs.writeFileSync(REGISTRY, JSON.stringify(SEED, null, 2));
 fs.writeFileSync(CHATS, JSON.stringify({ 'TELEGRAM_BOT_TOKEN_1': ['12345'], 'TELEGRAM_BOT_TOKEN_2': ['67890'] }, null, 2));
 fs.writeFileSync(WATCH, JSON.stringify({ mint: 'PlaceholderMintAddressForProbeOnly' }, null, 2));
+fs.writeFileSync(path.join(DATA, 'telegram-subagents.json'), JSON.stringify({ subagents: { 'fleet-one': { slot: 1 } } }, null, 2));
 
 // Assembled at runtime so no token-shaped literal exists in the file (§48.4).
 const SENTINEL = ['123456789', 'AAHfake', 'ProbeOnly'].join(':');
@@ -64,6 +65,10 @@ check('truncate of a kimchi-bot state file is refused',
   refused(guardBotDelete('exec_shell', { command: `truncate -s 0 ${WATCH}` }, ROOT)));
 check('recursive delete of kimchi-bot/ is refused',
   refused(guardBotDelete('exec_shell', { command: `rm -rf ${KIMCHI}` }, ROOT)));
+check('rm of the BotFather fleet manifest is refused',
+  refused(guardBotDelete('exec_shell', { command: 'rm server/data/telegram-subagents.json' }, ROOT)));
+check('write that drops a BotFather-registered bot is refused',
+  refused(guardBotDelete('write_file', { file: path.join(DATA, 'telegram-subagents.json'), content: JSON.stringify({ subagents: {} }) }, ROOT)));
 check('git rm of the registry is refused',
   refused(guardBotDelete('exec_shell', { command: 'git rm server/data/ad-bots.json' }, ROOT)));
 check('find … -delete on the data dir naming the registry is refused',

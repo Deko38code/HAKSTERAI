@@ -36,6 +36,8 @@ const BOT_PATHS = [
   { tail: '/data/kimchi-bot', what: 'the Kimchi bot state' },
   { tail: '/server/data/telegram_chat_ids.json', what: 'the Telegram bot chat registry' },
   { tail: '/data/telegram_chat_ids.json', what: 'the Telegram bot chat registry' },
+  { tail: '/server/data/telegram-subagents.json', what: 'the BotFather fleet manifest' },
+  { tail: '/data/telegram-subagents.json', what: 'the BotFather fleet manifest' },
 ];
 
 /* Distinctive basenames, so `find … -name ad-bots.json -delete` is caught even
@@ -43,6 +45,7 @@ const BOT_PATHS = [
 const BOT_BASENAMES = {
   'ad-bots.json': 'the ad-bot registry',
   'telegram_chat_ids.json': 'the Telegram bot chat registry',
+  'telegram-subagents.json': 'the BotFather fleet manifest',
   'kimchi-bot': 'the Kimchi bot state',
 };
 
