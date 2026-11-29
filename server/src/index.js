@@ -530,26 +530,27 @@ const PRICING_CATALOG = [
     ],
   },
   {
-    // THE ONE CARD THAT DOES NOT RENEW (owner 2026-11-30: "only 1 should be no
-    // recuurence"). Micro is the 65¢ entry rung and the only one-time price in
-    // the whole catalog: one payment for 12 calls, no subscription, nothing
-    // recurring. It carries no Stripe product and no lookup key on purpose —
-    // checkout builds a non-recurring price_data line in `payment` mode, and
-    // the paid webhook files it as a credit pack (calls added as token credits,
-    // the account's plan untouched), so nothing can ever charge again.
-    // Every other rung on this ladder is a monthly plan (see the entries below).
-    //   Micro  12 calls, net $0.20 -> 8.0:1 (5.42c/call) at the measured
-    //   $0.00208 a call, which is what keeps the 65¢ shelf price honest.
+    // The entry rung (owner 2026-11-30: "fix the prices to monthly and micro pack
+    // 1.85 from 65"). Micro is $1.85 a month for 12 calls and now renews like
+    // every other rung, so the catalog carries no one-time pack and the page's
+    // renewal sentence is true for every card. Its monthly allowance comes from
+    // CAPPED_PLAN_CALL_LIMITS.micro_12, not from `tokens`, and it is sold with
+    // inline recurring price_data so no Stripe product has to exist first — the
+    // webhook resolves the plan from metadata.planId, exactly as the other
+    // inline rungs do.
+    //   12 calls at the measured $0.00208 a call costs $0.02 to serve, so the
+    //   $1.85 shelf price sits far above the 5:1 floor and the price is honest.
     id: 'micro_12',
     name: 'Micro Pack — 12 Calls',
-    description: '12 AI calls for 65 cents — one payment, no subscription, nothing renews. The calls never expire.',
-    features: ['12 AI calls — one payment', 'No subscription · nothing renews', 'Calls never expire', 'Cloud model routing'],
+    description: '12 AI calls a month for $1.85. Renews monthly; cancel anytime.',
+    features: ['12 AI calls / month', 'Renews monthly · cancel anytime', 'Cloud model routing', 'Upgrade any time'],
     prices: [
       {
-        id: 'micro_12_once',
+        id: 'micro_12_monthly',
         name: 'Micro Pack 12',
-        billingCycle: 'one_time',
-        amount: 65,
+        billingCycle: 'monthly',
+        inlineRecurring: true,
+        amount: 185,
         currency: 'usd',
         tokens: 12,
       },
@@ -558,7 +559,7 @@ const PRICING_CATALOG = [
   {
     id: 'taster_20',
     name: 'Taster Pack — 20 Calls',
-    description: '20 AI calls a month for 75 cents. Renews monthly; cancel anytime.',
+    description: '20 AI calls a month for $2. Renews monthly; cancel anytime.',
     features: ['20 AI calls / month', 'Renews monthly · cancel anytime', 'Cloud model routing', 'Upgrade any time'],
     prices: [
       {
@@ -566,7 +567,7 @@ const PRICING_CATALOG = [
         name: 'Taster Pack 20',
         billingCycle: 'monthly',
         inlineRecurring: true,
-        amount: 75,
+        amount: 200,
         currency: 'usd',
         tokens: 20,
         lookupKey: 'haksterai_taster_20_monthly',
@@ -598,7 +599,7 @@ const PRICING_CATALOG = [
     // against the measured $0.00208 a call:
     //   Pocket      32 calls,  net $0.50  -> 7.5:1  (2.97c/call)  <- under $1
     //   Starter     80 calls,  net $1.50  -> 9.0:1  (2.44c/call)
-    //   Budget     145 calls,  net $2.50  -> 8.3:1  (2.03c/call)
+    //   Budget     145 calls,  net $2.55  -> 8.4:1  (2.00c/call)
     //   Bulk       900 calls,  net $10.00 -> 5.3:1  (1.16c/call)
     // Per-call price steps down as the pack grows, so the ladder stays honest:
     // no pack is undercut by the one above it except by buying more calls.
@@ -706,7 +707,7 @@ const PRICING_CATALOG = [
         name: 'Budget Pack 145',
         billingCycle: 'monthly',
         inlineRecurring: true,
-        amount: 295,
+        amount: 300,
         currency: 'usd',
         tokens: 145,
         lookupKey: 'haksterai_budget_145_monthly',
@@ -715,11 +716,11 @@ const PRICING_CATALOG = [
   },
   {
     // Mid-range rungs — 200 and 300 calls fill the gap between Budget and the
-    // 500 pack, and step the per-call price down (1.73c then 1.48c) without
+    // 500 pack, and step the per-call price down (2.00c then 1.67c) without
     // undercutting the pack above.
     id: 'steady_200',
     name: 'Steady Pack — 200 Calls',
-    description: '200 AI calls a month at 1.7c a call — for a fortnight of steady use. Renews monthly; cancel anytime.',
+    description: '200 AI calls a month at 2c a call — for a fortnight of steady use. Renews monthly; cancel anytime.',
     features: ['200 AI calls / month', 'Renews monthly · cancel anytime', 'Cloud model routing', 'Upgrade any time'],
     prices: [
       {
@@ -727,7 +728,7 @@ const PRICING_CATALOG = [
         name: 'Steady Pack 200',
         billingCycle: 'monthly',
         inlineRecurring: true,
-        amount: 345,
+        amount: 400,
         currency: 'usd',
         tokens: 200,
         lookupKey: 'haksterai_steady_200_monthly',
@@ -737,7 +738,7 @@ const PRICING_CATALOG = [
   {
     id: 'working_300',
     name: 'Working Pack — 300 Calls',
-    description: '300 AI calls a month at 1.5c a call — a working month for a solo user. Renews monthly; cancel anytime.',
+    description: '300 AI calls a month at 1.7c a call — a working month for a solo user. Renews monthly; cancel anytime.',
     features: ['300 AI calls / month', 'Renews monthly · cancel anytime', 'Cloud model routing', 'Upgrade any time'],
     prices: [
       {
@@ -745,7 +746,7 @@ const PRICING_CATALOG = [
         name: 'Working Pack 300',
         billingCycle: 'monthly',
         inlineRecurring: true,
-        amount: 445,
+        amount: 500,
         currency: 'usd',
         tokens: 300,
         lookupKey: 'haksterai_working_300_monthly',
@@ -3045,9 +3046,10 @@ const CAPPED_PLAN_CALL_LIMITS = {
   // The call ladder is sold monthly at owner direction (2026-11-30): each
   // rung's own call count is its monthly allowance, so no rung can run
   // unlimited. Sized from the same 5:1 arithmetic as the one-time packs were,
-  // measured at the cheapest lane ($0.00208 a call). micro_12 is NOT here:
-  // the 65¢ Micro rung is the catalog's single one-time pack (no subscription),
-  // so no account is ever placed on a 'micro_12' plan.
+  // measured at the cheapest lane ($0.00208 a call). micro_12 is a monthly plan
+  // too now (owner 2026-11-30), so it carries its own 12-call allowance here —
+  // without this entry planCallLimit('micro_12') would fall through to Infinity.
+  micro_12: 12,
   taster_20: 20,
   sprout_26: 26,
   pocket_32: 32,
