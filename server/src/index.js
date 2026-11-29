@@ -4815,6 +4815,75 @@ app.get('/api/tracker/health', (_req, res) => {
   try { res.json(kimchiBot.health()); }
   catch (err) { res.status(500).json({ error: 'tracker health unavailable', detail: err && err.message }); }
 });
+// ── Bot roster — every sentinel on this page, filed by category (owner
+// 2026-11-30: "add all new bots in there catagory add to other cats"). One
+// read-only roster: each bot is listed under every category it actually serves,
+// so a new bot appears in its own category AND in the shared ones instead of
+// living on a single card. Every figure is read from that module's own state —
+// no network call on this route — and a bot whose state cannot be read says so
+// rather than showing a number that was never measured (§10, §13).
+const TRACKER_BOT_CATEGORIES = [
+  { id: 'tokens', label: 'Token sentinels' },
+  { id: 'market', label: 'Market data' },
+  { id: 'alerts', label: 'Alerts' },
+];
+app.get('/api/tracker/bots', (_req, res) => {
+  const bots = [];
+  // KIMCHI — token sentinel, on-chain + DexScreener reads. Also raises alerts.
+  try {
+    const h = kimchiBot.health();
+    const s = kimchiBot.status();
+    const n = s && s.tokenCount != null ? s.tokenCount : 0;
+    bots.push({
+      id: 'kimchi', name: 'KIMCHI', role: 'token sentinel · on-chain + DexScreener',
+      cats: ['tokens', 'alerts'],
+      status: h && h.lastError ? 'error' : (h && h.running ? 'ok' : 'idle'),
+      running: !!(h && h.running), lastError: (h && h.lastError) || null,
+      lastRunAt: (h && h.lastRunAt) || null, cycles: (h && h.cycles) || 0,
+      metric: n + ' token' + (n === 1 ? '' : 's') + ' watched',
+      panel: '#cards',
+    });
+  } catch (e) {
+    bots.push({ id: 'kimchi', name: 'KIMCHI', role: 'token sentinel', cats: ['tokens', 'alerts'], status: 'unavailable', lastError: 'state unreadable', panel: '#cards' });
+  }
+  // Top-coin sentinels — exchange-traded majors via CoinGecko markets. Alerts too.
+  try {
+    const h = coinBots.health();
+    const s = coinBots.status();
+    const n = (s && s.coinCount != null ? s.coinCount : (h && h.coinCount)) || 0;
+    bots.push({
+      id: 'coins', name: 'Top coins', role: 'momentum sentinel · CoinGecko markets',
+      cats: ['market', 'alerts'],
+      status: h && h.lastError ? 'error' : (h && h.running ? 'ok' : 'idle'),
+      running: !!(h && h.running), lastError: (h && h.lastError) || null,
+      lastRunAt: (h && h.lastRunAt) || null, cycles: (h && h.cycles) || 0,
+      metric: n + ' coin' + (n === 1 ? '' : 's') + ' tracked',
+      panel: '#coins-section',
+    });
+  } catch (e) {
+    bots.push({ id: 'coins', name: 'Top coins', role: 'momentum sentinel', cats: ['market', 'alerts'], status: 'unavailable', lastError: 'state unreadable', panel: '#coins-section' });
+  }
+  // Bitcoin & market stats — CoinGecko + mempool.space cached snapshot.
+  try {
+    const m = marketStats.summary();
+    const price = m && m.btcPriceUsd != null ? m.btcPriceUsd : null;
+    bots.push({
+      id: 'market', name: 'Bitcoin & market', role: 'live stats · CoinGecko + mempool.space',
+      cats: ['market'],
+      status: !m || !m.available ? 'warming' : (m.stale ? 'stale' : 'ok'),
+      lastError: m && m.lastError ? m.lastError : null,
+      lastRunAt: (m && m.at) || null, cycles: null,
+      metric: price == null ? 'waiting for first snapshot' : 'BTC $' + Number(price).toLocaleString('en-US', { maximumFractionDigits: 2 }),
+      panel: '#market-section',
+    });
+  } catch (e) {
+    bots.push({ id: 'market', name: 'Bitcoin & market', role: 'live stats', cats: ['market'], status: 'unavailable', lastError: 'state unreadable', panel: '#market-section' });
+  }
+  // Counts are per category, from the bot's own cat list — nothing summed twice.
+  const counts = {};
+  TRACKER_BOT_CATEGORIES.forEach((c) => { counts[c.id] = bots.filter((b) => b.cats.indexOf(c.id) >= 0).length; });
+  res.json({ ok: true, at: new Date().toISOString(), categories: TRACKER_BOT_CATEGORIES, counts, bots });
+});
 app.get('/api/tracker/alerts', (req, res) => {
   try {
     // One append-only feed for every bot on this page — KIMCHI and the

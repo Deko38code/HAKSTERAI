@@ -40,8 +40,25 @@ import Layout from '../layouts/Layout.astro';
         </div>
       </section>
 
+      <!-- Bot roster — every sentinel on this page, filed under each category it
+           actually serves (owner 2026-11-30: "add all new bots in there catagory
+           add to other cats"). A new bot shows in its own category and in the
+           shared ones; a bot that cannot be read says so, never a guess. -->
+      <section id="bots-section" class="mb-6 rounded-2xl border border-[#1e1e2e] bg-[#111118] p-4 sm:p-5">
+        <div class="flex flex-wrap items-baseline justify-between gap-2">
+          <h2 class="text-base font-semibold flex flex-wrap items-center gap-2">
+            <span>🤖</span> Bots <span class="text-xs font-normal text-[#64748b]">one page, every sentinel — filed by category</span>
+          </h2>
+          <span id="bots-updated" class="text-[11px] text-[#64748b]">connecting…</span>
+        </div>
+        <div id="bot-cats" class="mt-3 flex flex-wrap gap-2"></div>
+        <div id="bot-grid" class="mt-3 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+          <div class="rounded-xl border border-[#1e1e2e] bg-[#0d0d13] p-3 text-sm text-[#94a3b8]">Loading bots…</div>
+        </div>
+      </section>
+
       <!-- Live Bitcoin / market stats (CoinGecko + mempool.space, 60 s cache) -->
-      <section class="mb-6 rounded-2xl border border-[#1e1e2e] bg-[#111118] p-4 sm:p-5">
+      <section id="market-section" class="mb-6 rounded-2xl border border-[#1e1e2e] bg-[#111118] p-4 sm:p-5">
         <div class="flex flex-wrap items-baseline justify-between gap-2">
           <h2 class="text-base font-semibold flex flex-wrap items-center gap-2">
             <span class="text-[#f7931a]">₿</span> Bitcoin <span class="text-xs font-normal text-[#64748b]">live · CoinGecko + mempool.space</span>
@@ -67,7 +84,7 @@ import Layout from '../layouts/Layout.astro';
       </section>
 
       <!-- Top-coin bots — price/momentum sentinels for the majors -->
-      <section class="mb-6 rounded-2xl border border-[#1e1e2e] bg-[#111118] p-4 sm:p-5">
+      <section id="coins-section" class="mb-6 rounded-2xl border border-[#1e1e2e] bg-[#111118] p-4 sm:p-5">
         <div class="flex flex-wrap items-baseline justify-between gap-2 mb-3">
           <h2 class="text-base font-semibold flex flex-wrap items-center gap-2">
             <span class="text-[#f7931a]">🪙</span> Top coins <span class="text-xs font-normal text-[#64748b]">momentum sentinel · CoinGecko</span>
@@ -514,6 +531,103 @@ import Layout from '../layouts/Layout.astro';
         .catch(function () { renderCoins(null); });
     }
 
+    // ---- bot roster + categories ---------------------------------------
+    var BOT_CATS = [
+      { id: 'all', label: 'All bots' },
+      { id: 'tokens', label: 'Token sentinels' },
+      { id: 'market', label: 'Market data' },
+      { id: 'alerts', label: 'Alerts' },
+    ];
+    var CAT_LABEL = { tokens: 'Token sentinels', market: 'Market data', alerts: 'Alerts' };
+    var PANEL_OF = { kimchi: '#cards', coins: '#coins-section', market: '#market-section' };
+    var botRoster = null, botCat = 'all';
+
+    function botStatusColor(s) {
+      if (s === 'ok') return '#00ff41';
+      if (s === 'warming' || s === 'idle' || s === 'stale') return '#f59e0b';
+      return '#ef4444';
+    }
+
+    function renderBotChips(counts) {
+      var box = document.getElementById('bot-cats');
+      if (!box) return;
+      box.textContent = '';
+      BOT_CATS.forEach(function (c) {
+        var n = c.id === 'all' ? (botRoster ? botRoster.bots.length : 0) : (counts && counts[c.id] != null ? counts[c.id] : 0);
+        var b = document.createElement('button');
+        b.type = 'button';
+        var on = botCat === c.id;
+        b.className = 'rounded-full border px-2.5 py-1 text-[11px] font-semibold transition-colors ' +
+          (on ? 'border-[#00ff41]/50 bg-[#00ff41]/[0.10] text-[#00ff41]' : 'border-[#1e1e2e] bg-[#0d0d13] text-[#94a3b8] hover:text-[#e2e8f0]');
+        b.textContent = c.label + ' · ' + n;
+        b.addEventListener('click', function () { botCat = c.id; renderBots(); });
+        box.appendChild(b);
+      });
+    }
+
+    function botCard(b) {
+      var card = document.createElement('div');
+      card.className = 'rounded-xl border border-[#1e1e2e] bg-[#0d0d13] p-3 min-w-0';
+
+      var head = document.createElement('div'); head.className = 'flex items-baseline justify-between gap-2';
+      var nm = document.createElement('div'); nm.className = 'font-semibold text-[#e2e8f0] flex items-center gap-1.5 min-w-0';
+      var dot = document.createElement('span'); dot.className = 'inline-block h-2 w-2 rounded-full shrink-0';
+      dot.style.background = botStatusColor(b.status);
+      var nmText = document.createElement('span'); nmText.className = 'truncate'; nmText.textContent = b.name;
+      nm.appendChild(dot); nm.appendChild(nmText);
+      var st = document.createElement('span'); st.className = 'shrink-0 text-[10px] font-semibold uppercase tracking-wide';
+      st.style.color = botStatusColor(b.status); st.textContent = b.status || '—';
+      head.appendChild(nm); head.appendChild(st); card.appendChild(head);
+
+      var role = document.createElement('div'); role.className = 'text-[11px] text-[#64748b] mt-0.5'; role.textContent = b.role || ''; card.appendChild(role);
+
+      if (b.metric) { var m = document.createElement('div'); m.className = 'mt-1.5 font-mono text-sm text-[#e2e8f0] break-words'; m.textContent = b.metric; card.appendChild(m); }
+
+      var bits = [];
+      if (b.cycles != null) bits.push(b.cycles + ' cycles');
+      if (b.lastRunAt) bits.push('run ' + ago(b.lastRunAt));
+      if (b.lastError) bits.push('error: ' + b.lastError);
+      if (bits.length) { var meta = document.createElement('div'); meta.className = 'mt-1 text-[10px] text-[#64748b] break-words'; meta.textContent = bits.join(' · '); card.appendChild(meta); }
+
+      var foot = document.createElement('div'); foot.className = 'mt-2 flex flex-wrap items-center gap-1.5';
+      (b.cats || []).forEach(function (c) {
+        var tag = document.createElement('span'); tag.className = 'rounded-full px-1.5 py-0.5 text-[10px] font-semibold text-[#c4b5fd]';
+        tag.style.border = '1px solid #7c3aed55'; tag.textContent = CAT_LABEL[c] || c; foot.appendChild(tag);
+      });
+      var jump = PANEL_OF[b.id] || b.panel;
+      if (jump) { var a = document.createElement('a'); a.href = jump; a.className = 'ml-auto text-[10px] font-semibold text-[#00ff41] hover:text-[#7c3aed]'; a.textContent = 'panel ↓'; foot.appendChild(a); }
+      card.appendChild(foot);
+      return card;
+    }
+
+    function renderBots() {
+      var grid = document.getElementById('bot-grid');
+      var upd = document.getElementById('bots-updated');
+      if (!grid || !botRoster) return;
+      renderBotChips(botRoster.counts);
+      var list = (botRoster.bots || []).filter(function (b) { return botCat === 'all' || (b.cats || []).indexOf(botCat) >= 0; });
+      grid.textContent = '';
+      if (!list.length) {
+        var e = document.createElement('div'); e.className = 'text-sm text-[#94a3b8]'; e.textContent = 'No bot filed in this category yet.'; grid.appendChild(e);
+      } else {
+        list.forEach(function (b) { grid.appendChild(botCard(b)); });
+      }
+      if (upd) upd.textContent = 'updated ' + ago(botRoster.at);
+    }
+
+    function loadBots() {
+      fetch(API + '/api/tracker/bots', { cache: 'no-store' })
+        .then(function (r) { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); })
+        .then(function (d) { botRoster = d; renderBots(); })
+        .catch(function () {
+          botRoster = null;
+          var grid = document.getElementById('bot-grid');
+          var upd = document.getElementById('bots-updated');
+          if (grid) { grid.textContent = ''; var e = document.createElement('div'); e.className = 'text-sm text-[#94a3b8]'; e.textContent = 'Bot roster is starting up — it fills in on its own.'; grid.appendChild(e); }
+          if (upd) upd.textContent = 'warming…';
+        });
+    }
+
     // ---- plans + value comparison ---------------------------------------
     var TIERS = [
       { id: 'watch',  name: 'Watch',  price: 0,   blurb: 'Daily digest, one token', feats: ['1 token', '15-min checks', 'Discord digest'] },
@@ -610,7 +724,7 @@ import Layout from '../layouts/Layout.astro';
       });
     })();
 
-    loadStatus(); loadAlerts(); loadMarket(); loadCoins(); loadPlans(); calcValue();
-    setInterval(function () { loadStatus(); loadAlerts(); loadMarket(); loadCoins(); }, 60000);
+    loadStatus(); loadAlerts(); loadMarket(); loadCoins(); loadBots(); loadPlans(); calcValue();
+    setInterval(function () { loadStatus(); loadAlerts(); loadMarket(); loadCoins(); loadBots(); }, 60000);
   </script>
 </Layout>
