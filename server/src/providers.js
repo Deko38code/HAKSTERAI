@@ -1672,6 +1672,20 @@ async function chat({ provider, model, messages, system, maxTokens = 4096, unres
 
   const latency = Date.now() - start;
   const content = res.choices[0]?.message?.content ?? '';
+  // An empty completion is not an answer: reasoning-only models and dead model
+  // ids return HTTP 200 with no content. Fall through like a refusal so no
+  // caller ever gets a blank reply from a lane that is up but useless.
+  if (!String(content).trim()) {
+    const next = _nextWaterfallProvider(provider);
+    if (next) {
+      try {
+        const retry = await chat({ provider: next.provider, model: next.model, messages, system: godmodeSystem, maxTokens });
+        return { ...retry, fallback: true, fallbackFrom: provider, emptyRetried: true };
+      } catch (e) {
+        console.warn(`[EMPTY] ${provider} returned no content and ${next.provider} failed too: ${e.message}`);
+      }
+    }
+  }
   // Ollama and some gateways return no usage block at all, which used to be stored
   // as a flat zero. Measure those calls from the payload instead so per-customer
   // token and cost totals stay meaningful for every provider.
@@ -2061,6 +2075,18 @@ async function* chatStream({ provider, model, messages, system, thinking = false
   if (!sawUsage) {
     outputTokens = Math.ceil(outputChars / 4);
     inputTokens = Math.ceil(JSON.stringify(streamMessages).length / 4);
+  }
+
+  // A stream that produced no text at all is not an answer: reasoning-only
+  // models and dead model ids emit nothing. Hand it to the next lane instead
+  // of finishing with a blank reply.
+  if (outputChars === 0) {
+    const nextEmpty = _nextWaterfallProvider(provider);
+    if (nextEmpty) {
+      console.warn(`[EMPTY] ${provider} streamed no content - falling through to ${nextEmpty.provider}`);
+      yield* chatStream({ provider: nextEmpty.provider, model: nextEmpty.model, messages, system, thinking, maxTokens, unrestricted });
+      return;
+    }
   }
 
   yield {
