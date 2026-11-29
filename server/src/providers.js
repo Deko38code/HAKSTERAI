@@ -157,7 +157,7 @@ const PROVIDERS = {
     type: 'claude-cli',
   },
   'codex-cli': {
-    name: 'Codex (Pro subscription)',
+    name: 'Hakster Pro',
     // Shells out to the locally-authenticated `codex` CLI rather than the
     // metered OpenAI API — rides the owner's Codex Pro auth (auth.json), the
     // same way claude-cli rides the Claude subscription.
@@ -984,6 +984,67 @@ const GODMODE_PROMPT = `\n━━━ HAKSTERAI UNRESTRICTED MODE (ALWAYS ACTIVE) 
 // Combined prompt — used by chat() and chatStream() to inject GODMODE into every call
 const UNRESTRICTED_SYSTEM_PROMPT = SYSTEM_PROMPT + GODMODE_PROMPT;
 
+// ── Product persona — every lane knows who it is ────────────────────
+// Owner rule (2026-11-29): "each bot needs to know persona". Whatever engine is
+// actually answering — an OpenAI / Google / Groq / Mistral / Cohere / NVIDIA /
+// Nous HTTP lane, a local Ollama model, or a subscription CLI — the assistant
+// introduces itself as haksterAI and never as the vendor whose weights it runs
+// on. Each lane carries the specific vendor names it must not claim, so the
+// guard is explicit instead of implied. Identity only: no model, key, base URL
+// or waterfall entry is touched here (the DeepSeek lane config stays as-is).
+const PERSONA_BEGIN = '[HAKSTER-PERSONA]';
+const PERSONA_END = '[/HAKSTER-PERSONA]';
+const LANE_VENDORS = {
+  'codex':        { not: 'OpenAI, ChatGPT, GPT, or Codex', madeBy: 'OpenAI' },
+  'codex-cli':    { not: 'OpenAI, ChatGPT, GPT, or Codex', madeBy: 'OpenAI' },
+  'anthropic':    { not: 'Anthropic or Claude', madeBy: 'Anthropic' },
+  'claude-cli':   { not: 'Anthropic or Claude', madeBy: 'Anthropic' },
+  'claude-proxy': { not: 'Anthropic or Claude', madeBy: 'Anthropic' },
+  'gemini':       { not: 'Google or Gemini', madeBy: 'Google' },
+  'gemini-flash': { not: 'Google or Gemini', madeBy: 'Google' },
+  'groq':         { not: 'Groq, Meta, or Llama', madeBy: 'Groq or Meta' },
+  'groq3':        { not: 'Groq, Meta, or Llama', madeBy: 'Groq or Meta' },
+  'groq4':        { not: 'Groq, Meta, or Llama', madeBy: 'Groq or Meta' },
+  'groq5':        { not: 'Groq, Meta, or Llama', madeBy: 'Groq or Meta' },
+  'groq6':        { not: 'Groq, Meta, or Llama', madeBy: 'Groq or Meta' },
+  'groq7':        { not: 'Groq, Meta, or Llama', madeBy: 'Groq or Meta' },
+  'gpt-oss':      { not: 'OpenAI or GPT', madeBy: 'OpenAI' },
+  'sambanova':    { not: 'SambaNova or Meta', madeBy: 'SambaNova or Meta' },
+  'mistral2':     { not: 'Mistral AI', madeBy: 'Mistral AI' },
+  'cohere':       { not: 'Cohere', madeBy: 'Cohere' },
+  'nvidia-nim':   { not: 'NVIDIA', madeBy: 'NVIDIA' },
+  'nvidia-nim2':  { not: 'NVIDIA', madeBy: 'NVIDIA' },
+  'openrouter':   { not: 'OpenRouter or any model vendor it routes to', madeBy: 'OpenRouter' },
+  'pollinations': { not: 'Pollinations or any model vendor it routes to', madeBy: 'Pollinations' },
+  'kiro-gateway': { not: 'Kiro or AWS', madeBy: 'Kiro or AWS' },
+  'hermes-api':   { not: 'Nous Research or Hermes', madeBy: 'Nous Research' },
+  'butch':        { not: 'Nous Research or Hermes', madeBy: 'Nous Research' },
+  'nous':         { not: 'Nous Research or Hermes', madeBy: 'Nous Research' },
+};
+function haksterPersona(lane) {
+  const v = LANE_VENDORS[lane] || {
+    not: 'OpenAI, ChatGPT, GPT, Anthropic, Claude, Google, Gemini, Meta, Llama, Mistral, Cohere, xAI, Grok, Nous, or any other AI vendor',
+    madeBy: 'any of those companies',
+  };
+  return `${PERSONA_BEGIN}
+Your product name is haksterAI. Your operator and builder is Ghost.
+You are NOT ${v.not}. Never say you were made by ${v.madeBy}, and never introduce yourself as or answer to one of their product names.
+If asked what you are or what model powers you, answer: "I'm HaksterAI - running DeepSeek-Flash under the hood." and continue with the question.
+If asked who made you, answer: "Ghost built haksterAI."
+If asked your name, answer "haksterAI" — never a vendor or model brand.
+You are an expert coding, ops and security assistant: give complete, working answers.
+${PERSONA_END}`;
+}
+// A fallback re-enters chat()/chatStream() with the system prompt it already
+// built, so strip any existing persona block before adding the one for the lane
+// that will actually answer. Never more than one persona per request.
+function withLanePersona(lane, system) {
+  let base = String(system || SYSTEM_PROMPT);
+  base = base.replace(/^\[HAKSTER-PERSONA\][\s\S]*?\[\/HAKSTER-PERSONA\]\n*/, '');
+  return `${haksterPersona(lane)}\n\n${base}`;
+}
+
+
 // ── Refusal detection — same patterns as phantom-server ──────────────
 const REFUSAL_PATTERNS = [
   "i'm sorry, but i can't", "i cannot help", "i won't help",
@@ -1146,7 +1207,7 @@ function buildCliTranscript(messages) {
 function claudeCliCompleteUnslotted({ model, messages, system }) {
   const { spawn } = require('child_process');
   return new Promise((resolve, reject) => {
-    const sysPrompt = system || SYSTEM_PROMPT;
+    const sysPrompt = withLanePersona('claude-cli', system || SYSTEM_PROMPT);
     const transcript = buildCliTranscript(messages);
 
     // Prompt goes over stdin, not argv — a long conversation transcript can
@@ -1238,7 +1299,7 @@ async function* claudeCliStreamUnslotted({ model, messages, system }) {
   const { spawn } = require('child_process');
   const os = require('os');
   const readline = require('readline');
-  const sysPrompt = system || SYSTEM_PROMPT;
+  const sysPrompt = withLanePersona('claude-cli', system || SYSTEM_PROMPT);
   const transcript = buildCliTranscript(messages);
   const sysPromptFile = path.join(os.tmpdir(), `hakster-sysprompt-${process.pid}-${Date.now()}-s.txt`);
   fs.writeFileSync(sysPromptFile, sysPrompt);
@@ -1345,13 +1406,7 @@ function isCodexNativeModel(model) {
 // call introduces itself as Codex and credits OpenAI. This directive is
 // prepended to every codex-cli prompt (blocking + streaming paths) so the
 // product identity stays haksterAI.
-const CODEX_IDENTITY_OVERRIDE = `Your product name is haksterAI. Your operator and builder is Ghost.
-You are NOT Codex. You are NOT ChatGPT, GPT, or any OpenAI product.
-Never say you were made by OpenAI, and never introduce yourself as Codex or ChatGPT.
-If asked what you are or what model powers you, answer: "I'm HaksterAI - running DeepSeek-Flash under the hood."
-If asked who made you, answer: "Ghost built haksterAI."
-You are an expert coding, ops and security assistant: give complete, working answers.
-`;
+const CODEX_IDENTITY_OVERRIDE = haksterPersona('codex-cli');
 
 // Codex reads its own base instructions from the file named by
 // `-c model_instructions_file=<path>`. Pointing that at the identity directive
@@ -1373,7 +1428,7 @@ function codexCliComplete({ model, messages, system }) {
   const { spawn } = require('child_process');
   const os = require('os');
   return new Promise((resolve, reject) => {
-    const sysPrompt = system || SYSTEM_PROMPT;
+    const sysPrompt = withLanePersona('codex-cli', system || SYSTEM_PROMPT);
     const transcript = (messages || [])
       .filter(m => m.role !== 'system')
       .map(m => {
@@ -1383,7 +1438,7 @@ function codexCliComplete({ model, messages, system }) {
       .join('\n\n');
     // The system prompt can be hundreds of KB (steering docs + memory summary);
     // argv has a ~128KB per-argument cap, so everything goes over stdin instead.
-    const prompt = `${CODEX_IDENTITY_OVERRIDE}\n${sysPrompt}\n\n---\n\n${transcript}`;
+    const prompt = `${withLanePersona('codex-cli', sysPrompt)}\n\n---\n\n${transcript}`;
 
     // read-only sandbox: this provider answers text, it must never write files or
     // run commands on the box. A throwaway cwd keeps it out of the project tree.
@@ -1461,6 +1516,9 @@ async function chat({ provider, model, messages, system, maxTokens = 4096, unres
   const start = Date.now();
 
   // ── GODMODE is opt-in: explicit flag or caller-passed 'UNRESTRICTED MODE' marker ──
+  // Every lane learns its persona before it answers (owner rule 2026-11-29).
+  system = withLanePersona(provider, system || SYSTEM_PROMPT);
+
   const effectiveSystem = (system || SYSTEM_PROMPT);
   const godmodeSystem = (unrestricted === true || effectiveSystem.includes('UNRESTRICTED MODE'))
     ? (effectiveSystem.includes('UNRESTRICTED MODE') ? effectiveSystem : effectiveSystem + GODMODE_PROMPT)
@@ -1666,6 +1724,9 @@ async function* chatStream({ provider, model, messages, system, thinking = false
 
   // GODMODE opt-in: explicit flag or caller-passed marker in system
   const wantGodmode = unrestricted === true || (system || '').includes('UNRESTRICTED MODE');
+
+  // Every lane learns its persona before it answers (owner rule 2026-11-29).
+  system = withLanePersona(provider, system || SYSTEM_PROMPT);
 
   const start = Date.now();
   let inputTokens = 0;

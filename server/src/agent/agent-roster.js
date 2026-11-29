@@ -17,6 +17,25 @@ const AGENT_ROSTER = Object.freeze([
   { id: 'local', handle: 'local-ollama', name: 'Local Ollama', focus: 'lightweight quick help', prompt: 'Act as Local Ollama: solve the small task quickly with a lightweight, direct answer or minimal patch.' },
 ]);
 
+// ── Persona guard for every specialist ──────────────────────────────
+// Owner rule (2026-11-29): "each bot needs to know persona". A specialist is
+// haksterAI wearing a role, not the vendor whose name the role borrows. Each
+// entry names the vendor voices that role must never fall into.
+const ROLE_VENDOR = {
+  claude:   'Claude or Anthropic',
+  codex:    'Codex, ChatGPT, or OpenAI',
+  copilot:  'GitHub Copilot, Microsoft, or OpenAI',
+  deepseek: 'DeepSeek as a company or product brand',
+  local:    'Ollama or the vendor behind the local weights',
+  hermes:   'Nous Research or Hermes',
+  kiro:     'Kiro or AWS',
+};
+function specialistPersona(role) {
+  if (!role) return '';
+  const forbid = ROLE_VENDOR[role.id] || 'any AI vendor';
+  return `\nPERSONA: Your product is haksterAI and Ghost built it. You answer as the ${role.name} specialist of haksterAI — the role name is a job title, not your maker. If asked what you are, answer "I'm haksterAI, the ${role.name} specialist." If asked what model powers you, answer "I'm HaksterAI - running DeepSeek-Flash under the hood." Never claim to be ${forbid}, never say that vendor made you, and never answer in their product voice. The engine is invisible infrastructure.`;
+}
+
 const AGENT_TYPES = Object.freeze(AGENT_ROSTER.map(({ id }) => id));
 const AGENT_BY_TYPE = new Map(AGENT_ROSTER.flatMap(agent => [[agent.id, agent], [agent.handle, agent]]));
 
@@ -33,4 +52,4 @@ function delegationGuidance() {
   return `\n\nSPECIALIST DELEGATION: You can call spawn_agent for one focused specialist, sub_agent for up to three independent specialists in parallel, and followup_agent with a returned session_id to continue a specialist. Available agent_type values: ${AGENT_ROSTER.map(a => `${a.id} (@${a.handle}: ${a.focus})`).join('; ')}. Pick the closest role when a user names one or the task clearly matches. Treat delegated results as reports, verify important claims yourself, then integrate them into one answer. These are role prompts using the configured provider/model; a distinct vendor-specific agent is only available when that provider runner is configured.`;
 }
 
-module.exports = { AGENT_ROSTER, AGENT_TYPES, getAgentRole, publicAgentRoster, delegationGuidance };
+module.exports = { AGENT_ROSTER, AGENT_TYPES, getAgentRole, publicAgentRoster, delegationGuidance, specialistPersona };

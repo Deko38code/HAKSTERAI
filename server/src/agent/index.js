@@ -13,7 +13,7 @@ const path = require('path');
 const readline = require('readline');
 const { globSync } = require('glob');
 const { renderSnapshotRows } = require('./terminal-image');
-const { AGENT_TYPES, getAgentRole, delegationGuidance } = require('./agent-roster');
+const { AGENT_TYPES, getAgentRole, delegationGuidance, specialistPersona } = require('./agent-roster');
 const os = require('os');
 const crypto = require('crypto');
 const net = require('net');
@@ -5950,7 +5950,7 @@ process.stdout.write(`\r\x1b[K${C.info}◇ Spawning ${tasksToRun.length} sub-age
       // G8.1 fill: fork parent context into the subagent so it does not
       // re-discover what the parent already mapped.
       const role = getAgentRole(task.agent_type);
-      const roleBrief = role ? `\n\nSPECIALIST ROLE: ${role.name} (@${role.handle}) — ${role.focus}.\n${role.prompt}` : '';
+      const roleBrief = role ? `\n\nSPECIALIST ROLE: ${role.name} (@${role.handle}) — ${role.focus}.\n${role.prompt}${specialistPersona(role)}` : '';
       const subHist = [{ role: 'system', content: buildSystemPrompt() + roleBrief }];
       const _parentPlan = (taskState.summary && taskState.summary()) || '';
       const _parentTask = (_currentTaskAnchor && _currentTaskAnchor.content) ? String(_currentTaskAnchor.content).slice(0, 800) : '';
