@@ -55,5 +55,44 @@ ok('telegram verify is a live API read', v.configured === true && typeof v.ok ==
 const vm = await adBots.verify('meta-page', st);
 ok('meta-page verify reports unconfigured without calling out', vm.configured === false && Array.isArray(vm.needs));
 
+// 9. Fleet bots: our own BotFather registers them; the ad poster resolves by slot/name.
+const pickDefault = adBots.resolveTelegramBot({});
+ok('default ad bot resolves to a token', Boolean(pickDefault.token) && /slot \d+/.test(pickDefault.label || ''),
+  JSON.stringify({ label: pickDefault.label }));
+
+const pickSlot = adBots.resolveTelegramBot({ botSlot: 4 });
+ok('botSlot picks that exact fleet slot', Boolean(pickSlot.token) && pickSlot.label === 'slot 4',
+  JSON.stringify({ label: pickSlot.label }));
+
+const pickMissingSlot = adBots.resolveTelegramBot({ botSlot: 99 });
+ok('unknown slot falls back instead of returning nothing', Boolean(pickMissingSlot.token),
+  JSON.stringify({ label: pickMissingSlot.label }));
+
+const pickName = adBots.resolveTelegramBot({ botName: 'no-such-bot-in-fleet' });
+ok('unregistered name falls back instead of failing', Boolean(pickName.token));
+ok('a resolved bot never exposes the token in its label', !/\d{6,}:[A-Za-z0-9_-]{20,}/.test(String(pickName.label)));
+
+ok('loadFleet reads a list (empty when nothing registered)', Array.isArray(adBots.loadFleet()));
+
+// 10. Binding a fleet bot to a channel is a real settings write, restored after.
+const fsx = require('node:fs');
+const statePath = new URL('../data/ad-bots.json', import.meta.url);
+let snapshot = null;
+try { snapshot = fsx.readFileSync(statePath, 'utf8'); } catch (_) {}
+
+const bound = adBots.setPlatform('telegram', { botSlot: 4, channel: '@probe_channel' });
+const after = adBots.status().platforms.telegram;
+ok('setPlatform binds a fleet bot slot', bound.ok === true && after.bot === 'slot 4', JSON.stringify(after));
+ok('bound channel becomes the telegram target', after.target === '@probe_channel', JSON.stringify(after.target));
+ok('binding marks the telegram target public', after.public === true);
+ok('binding never stores or echoes a token', !JSON.stringify(after).match(/bot\\d{6,}:/));
+
+// restore exactly what was on disk before the probe touched settings
+try {
+  if (snapshot !== null) fsx.writeFileSync(statePath, snapshot);
+  else fsx.rmSync(statePath, { force: true });
+} catch (_) {}
+ok('setPlatform refuses an unknown platform', adBots.setPlatform('myspace', {}).ok === false);
+
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exit(fail === 0 ? 0 : 1);

@@ -127,17 +127,61 @@ function renderAd(c) {
   return `${c.text}\n\n${c.url}${tags ? '\n\n' + tags : ''}`;
 }
 
+/* ── Fleet bots: our own BotFather registers them into telegram-subagents.json ──
+ * A registered fleet bot is therefore usable as an ad bot by name. Reading is
+ * read-only — this module never writes the manifest (§16-adjacent: no side
+ * effects on the fleet) and never stores or prints a token. */
+const FLEET_MANIFEST = path.join(DATA_DIR, 'telegram-subagents.json');
+
+function loadFleet() {
+  try {
+    const data = JSON.parse(fs.readFileSync(FLEET_MANIFEST, 'utf8'));
+    return Array.isArray(data.bots) ? data.bots : [];
+  } catch (_) { return []; }
+}
+
+function slotToken(slot) {
+  const n = Number(slot);
+  if (!Number.isInteger(n) || n <= 0) return null;
+  const t = process.env[`TELEGRAM_BOT_TOKEN_${n}`];
+  return t ? t : null;
+}
+
+/** Resolve which fleet bot posts: explicit slot → registered name → _2 → _3. */
+function resolveTelegramBot(own) {
+  const st = own || {};
+  if (st.botSlot) {
+    const t = slotToken(st.botSlot);
+    if (t) return { token: t, label: `slot ${Number(st.botSlot)}` };
+  }
+  if (st.botName) {
+    const want = String(st.botName).toLowerCase().replace(/^@/, '');
+    const rec = loadFleet().find((b) => String(b.name || '').toLowerCase() === want || String(b.username || '').toLowerCase() === want);
+    if (rec) {
+      const t = slotToken(rec.slot);
+      if (t) return { token: t, label: `@${rec.username || rec.name} (slot ${rec.slot})` };
+    }
+  }
+  for (const slot of [2, 3]) {
+    const t = slotToken(slot);
+    if (t) return { token: t, label: `slot ${slot}` };
+  }
+  return { token: '', label: null };
+}
+
 /* ── Platform configuration (names only — never values) ─────────────────── */
 function platformConfig(platform, settings) {
   const st = (settings && settings.platforms) || {};
   const own = st[platform] || {};
   if (platform === 'telegram') {
-    const token = process.env.TELEGRAM_BOT_TOKEN_2 || process.env.TELEGRAM_BOT_TOKEN_3 || '';
+    const pick = resolveTelegramBot(own);
+    const token = pick.token;
     const chat = own.channel || process.env.TELEGRAM_OWNER_CHAT || '';
     return {
       configured: Boolean(token && chat),
       needs: token ? (chat ? [] : ['TELEGRAM_OWNER_CHAT or a channel in settings']) : ['TELEGRAM_BOT_TOKEN_2'],
       target: chat ? String(chat).replace(/\d{4,}/g, (m) => m.slice(0, 2) + '…') : null,
+      bot: pick.label,
       public: Boolean(own.channel),
       _token: token, _chat: chat,
     };
@@ -309,7 +353,7 @@ function status() {
   const platforms = {};
   for (const p of PLATFORMS) {
     const c = platformConfig(p, s);
-    platforms[p] = { configured: c.configured, needs: c.needs, target: c.target, public: c.public };
+    platforms[p] = { configured: c.configured, needs: c.needs, target: c.target, public: c.public, bot: c.bot || null };
   }
   return {
     enabled: s.enabled,
@@ -363,6 +407,16 @@ function setSettings(patch) {
   if (p.platforms && typeof p.platforms === 'object') s.platforms = { ...(s.platforms || {}), ...p.platforms };
   writeState(s);
   return { ok: true, enabled: s.enabled, platforms: s.platforms };
+}
+
+/** Merge one platform's settings without dropping its other keys. */
+function setPlatform(platform, patch) {
+  if (!PLATFORMS.includes(platform)) return { ok: false, error: `unknown platform '${platform}'` };
+  const s = readState();
+  const cur = ((s.platforms || {})[platform]) || {};
+  s.platforms = { ...(s.platforms || {}), [platform]: { ...cur, ...(patch || {}) } };
+  writeState(s);
+  return { ok: true, platform, settings: s.platforms[platform] };
 }
 
 let _timer = null;
@@ -482,6 +536,9 @@ module.exports = {
   renderAd,
   enqueue,
   setSettings,
+  setPlatform,
+  resolveTelegramBot,
+  loadFleet,
   start,
   stop,
   tick,

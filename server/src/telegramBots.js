@@ -803,7 +803,7 @@ async function handleMessage(roleKey, msg) {
   }
 
   // ── Bot factory (our BotFather): create/manage fleet bots in chat ──
-  if (/^\/(?:newbot|addbot|bots|botinfo|setcommands|setmenu|factory)\b/i.test(text)) {
+  if (/^\/(?:newbot|addbot|bots|botinfo|setcommands|setmenu|factory|adbot|adchannel)\b/i.test(text)) {
     try {
       const handled = await botFactory.handleBotFactoryCommand({ text, chatId, bot, msg });
       if (handled) return;

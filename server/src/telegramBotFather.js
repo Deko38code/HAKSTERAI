@@ -126,7 +126,7 @@ function statusLine(bot) {
 
 /** Returns true when the message was handled. */
 async function handleBotFactoryCommand({ text, chatId, bot, msg }) {
-  if (!/^\/(?:newbot|addbot|bots|botinfo|setcommands|setmenu|factory)\b/i.test(text)) return false;
+  if (!/^\/(?:newbot|addbot|bots|botinfo|setcommands|setmenu|factory|adbot|adchannel)\b/i.test(text)) return false;
   if (!siteKeys.isOwnerChat(chatId)) {
     await bot.sendMessage(chatId, '⛔ That command is owner-only.');
     return true;
@@ -147,7 +147,7 @@ async function handleBotFactoryCommand({ text, chatId, bot, msg }) {
       lines.push('');
       for (const b of registered) lines.push(statusLine(b));
     }
-    lines.push('', `Commands: /newbot <slug> | <job> · /addbot <slug> <token> · /botinfo <slug>`, `Mini app: ${MARKETPLACE_URL}`);
+    lines.push('', `Commands: /newbot <slug> | <job> · /addbot <slug> <token> · /botinfo <slug>`, `/adbot <slug> · /adchannel <slug> <channel> — use this bot for real ad posts`, `Mini app: ${MARKETPLACE_URL}`);
     await bot.sendMessage(chatId, lines.join('\n'));
     return true;
   }
@@ -247,6 +247,95 @@ async function handleBotFactoryCommand({ text, chatId, bot, msg }) {
       : await tgCall(token, 'setMyCommands', { commands: commandList() }).then(() => ['commands']).catch(e => ['commands failed: ' + e.message]);
     await bot.sendMessage(chatId, `✅ ${found.name}: ${applied.join(', ')}`);
     return true;
+  }
+
+  // ── Ad bots: use a fleet bot for real ad posts (see server/src/adBots.js) ──
+  if (command === 'adbot') {
+    const slug = (rest[0] || '').toLowerCase().replace(/^@/, '').replace(/[^a-z0-9_]/g, '_').slice(0, 24);
+    if (!slug) {
+      await bot.sendMessage(chatId, 'Usage: /adbot <slug>\nExample: /adbot shop');
+      return true;
+    }
+    const { bots } = loadManifest();
+    const rec = bots.find(b => b.name === slug || String(b.username || '').toLowerCase() === slug);
+    const roleEntry = Object.entries(ROLE_NAMES).find(([, n]) => n === slug);
+    const slot = rec ? Number(rec.slot) : (roleEntry ? Number(roleEntry[0]) : null);
+    if (!slot) {
+      await bot.sendMessage(chatId, [
+        `No bot "${slug}" registered.`,
+        '',
+        'Create it first:',
+        `1. /newbot ${slug} | ad posts`,
+        `2. /addbot ${slug} <token from @BotFather>`,
+        `3. /adchannel ${slug} @yourchannel`,
+      ].join('\n'));
+      return true;
+    }
+    const token = process.env[`TELEGRAM_BOT_TOKEN_${slot}`];
+    const username = rec?.username || slug;
+    await bot.sendMessage(chatId, [
+      `📣 Ad bot: ${slug}${rec?.username ? ' (@' + rec.username + ')' : ''}`,
+      `Slot: TELEGRAM_BOT_TOKEN_${slot} (${token ? 'configured' : 'NOT configured'})`,
+      '',
+      token
+        ? ['To post ads to a channel:', `1. Channel → Administrators → Add @${username} → enable Post Messages`, `2. /adchannel ${slug} @yourchannel`].join('\n')
+        : `Add TELEGRAM_BOT_TOKEN_${slot} to server/.env first, then /adchannel ${slug} @yourchannel`,
+      '',
+      'The scheduler stays OFF until you enable it; /adchannel verifies with Telegram that the bot is a channel admin before saving.',
+    ].join('\n'));
+    return true;
+  }
+
+  if (command === 'adchannel') {
+    const slug = (rest[0] || '').toLowerCase().replace(/^@/, '');
+    const channel = rest[1] || '';
+    if (!slug || !channel) {
+      await bot.sendMessage(chatId, 'Usage: /adchannel <slug> <channel>\nExample: /adchannel shop @haksterads');
+      return true;
+    }
+    const { bots } = loadManifest();
+    const rec = bots.find(b => b.name === slug || String(b.username || '').toLowerCase() === slug);
+    const roleEntry = Object.entries(ROLE_NAMES).find(([, n]) => n === slug);
+    const slot = rec ? Number(rec.slot) : (roleEntry ? Number(roleEntry[0]) : null);
+    if (!slot) {
+      await bot.sendMessage(chatId, `No bot "${slug}" registered. Send /bots, or create it with /newbot.`);
+      return true;
+    }
+    const token = process.env[`TELEGRAM_BOT_TOKEN_${slot}`];
+    if (!token) {
+      await bot.sendMessage(chatId, `That bot's token is not in .env yet (TELEGRAM_BOT_TOKEN_${slot}).`);
+      return true;
+    }
+    try {
+      const me = await tgCall(token, 'getMe');
+      const member = await tgCall(token, 'getChatMember', { chat_id: channel, user_id: me.id });
+      const status = String((member && member.status) || 'unknown');
+      if (status !== 'administrator' && status !== 'creator') {
+        await bot.sendMessage(chatId, [
+          `❌ @${me.username} is in ${channel} as "${status}", not an admin.`,
+          'Telegram only lets a bot post to a channel it administers.',
+          `Fix: channel → Administrators → Add @${me.username} → enable Post Messages. Then send this command again.`,
+          'Nothing was saved.',
+        ].join('\n'));
+        return true;
+      }
+      const adBots = require('./adBots');
+      const saved = adBots.setPlatform('telegram', { botSlot: slot, channel });
+      const st = adBots.status();
+      const tg = st.platforms.telegram;
+      await bot.sendMessage(chatId, [
+        saved.ok ? `✅ ${channel} bound for ad posts` : `⚠️ Could not save: ${saved.error || 'unknown error'}`,
+        `Bot: @${me.username} (slot ${slot}) — admin rights confirmed by Telegram`,
+        `Target: ${tg.target || '(none)'} · public: ${tg.public ? 'yes' : 'no'} · configured: ${tg.configured ? 'yes' : 'no'}`,
+        '',
+        'Nothing posts until you send or enable it:',
+        'POST /api/ad-bots/post  {"platform":"telegram","product":"haksterai"}',
+      ].join('\n'));
+      return true;
+    } catch (e) {
+      await bot.sendMessage(chatId, `❌ Telegram refused the check: ${e.message}\nNothing was saved.`);
+      return true;
+    }
   }
 
   return false;
