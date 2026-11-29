@@ -269,9 +269,9 @@ Object.assign(PROVIDERS, {
 // resort, not the primary brain. Nothing is removed; every lane is still reachable.
 // Pruned 2026-11-29 after a live health probe — these answered hard errors, so they
 // could only waste a slot or surface a 4xx to a user: ollama-cloud3 (402, no credits),
-// llm7 x5 (400, balance too low), puter-sonnet + puter-4o (404, endpoint is not
+// llm7 x5 (400, balance too low), sambanova (401, every key rejected), puter-sonnet + puter-4o (404, endpoint is not
 // OpenAI-compatible). Definitions stay above — re-add a lane once it is fixed.
-const WATERFALL_ORDER = ['deepseek-key2','codex-cli','deepseek','groq6','groq3','groq4','groq','groq5','cohere','ollama-cloud2','gpt-oss','claude-cli','ollama','groq7','sambanova','gemini','gemini-flash','mistral2','nvidia-nim','nvidia-nim2','pollinations','openrouter','kiro-gateway','hackbot'];
+const WATERFALL_ORDER = ['deepseek-key2','codex-cli','deepseek','groq6','groq3','groq4','groq','groq5','cohere','ollama-cloud2','gpt-oss','claude-cli','ollama','groq7','gemini','gemini-flash','mistral2','nvidia-nim','nvidia-nim2','pollinations','openrouter','kiro-gateway','hackbot'];
 const _rateLimited = new Map(); // provider -> until ms
 // A lane that answers correctly but takes a very long time (a local proxy chaining
 // into a big model, say) is a bad pick for the next call. Cooling it keeps responses
