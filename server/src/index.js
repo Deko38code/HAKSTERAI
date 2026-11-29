@@ -541,8 +541,8 @@ const PRICING_CATALOG = [
     // rung above it except by buying more calls.
     id: 'micro_12',
     name: 'Micro Pack — 12 Calls',
-    description: 'The smallest way in: 12 AI calls for 65 cents. One payment, nothing renews.',
-    features: ['12 AI calls', 'One payment — nothing renews', 'Credits never expire', 'Account from your checkout email'],
+    description: 'The smallest way in: 12 AI calls for 65 cents. One payment, no subscription.',
+    features: ['12 AI calls', 'One-time payment · no subscription', 'Credits never expire', 'Account from your checkout email'],
     prices: [
       {
         id: 'micro_12_once',
@@ -559,7 +559,7 @@ const PRICING_CATALOG = [
     id: 'taster_20',
     name: 'Taster Pack — 20 Calls',
     description: '20 AI calls for 75 cents, one payment. Enough to see if it fits how you work.',
-    features: ['20 AI calls', 'One payment — nothing renews', 'Credits never expire', 'Upgrade any time'],
+    features: ['20 AI calls', 'One-time payment · no subscription', 'Credits never expire', 'Upgrade any time'],
     prices: [
       {
         id: 'taster_20_once',
@@ -576,7 +576,7 @@ const PRICING_CATALOG = [
     id: 'sprout_26',
     name: 'Sprout Pack — 26 Calls',
     description: '26 AI calls for 85 cents, one payment. A small job start to finish.',
-    features: ['26 AI calls', 'One payment — nothing renews', 'Credits never expire', 'Upgrade any time'],
+    features: ['26 AI calls', 'One-time payment · no subscription', 'Credits never expire', 'Upgrade any time'],
     prices: [
       {
         id: 'sprout_26_once',
@@ -603,7 +603,7 @@ const PRICING_CATALOG = [
     // (Try Me Now 50 for $1.45 sits between Pocket and Starter at 2.90c/call.)
     id: 'pocket_32',
     name: 'Pocket Pack — 32 Calls',
-    description: 'The cheapest way in: 32 AI calls for under a dollar. One payment, nothing renews.',
+    description: 'The cheapest way in: 32 AI calls for under a dollar. One payment, no subscription.',
     features: ['32 AI calls', 'Under $1 — one payment', 'No subscription', 'Account from your checkout email'],
     prices: [
       {
@@ -678,7 +678,7 @@ const PRICING_CATALOG = [
     id: 'starter_80',
     name: 'Starter Pack — 80 Calls',
     description: '80 AI calls, one payment. Enough to finish a real job without a subscription.',
-    features: ['80 AI calls', 'One payment — nothing renews', 'Credits never expire', 'Drawn after your plan allowance'],
+    features: ['80 AI calls', 'One-time payment · no subscription', 'Credits never expire', 'Drawn after your plan allowance'],
     prices: [
       {
         id: 'starter_80_once',
@@ -695,7 +695,7 @@ const PRICING_CATALOG = [
     id: 'budget_145',
     name: 'Budget Pack — 145 Calls',
     description: '145 AI calls, one payment at a lower cost per call than the smaller packs.',
-    features: ['145 AI calls', 'One payment — nothing renews', 'Credits never expire', 'Drawn after your plan allowance'],
+    features: ['145 AI calls', 'One-time payment · no subscription', 'Credits never expire', 'Drawn after your plan allowance'],
     prices: [
       {
         id: 'budget_145_once',
@@ -715,7 +715,7 @@ const PRICING_CATALOG = [
     id: 'steady_200',
     name: 'Steady Pack — 200 Calls',
     description: '200 AI calls, one payment at 1.7c a call — for a fortnight of steady use.',
-    features: ['200 AI calls', 'One payment — nothing renews', 'Credits never expire', 'Drawn after your plan allowance'],
+    features: ['200 AI calls', 'One-time payment · no subscription', 'Credits never expire', 'Drawn after your plan allowance'],
     prices: [
       {
         id: 'steady_200_once',
@@ -732,7 +732,7 @@ const PRICING_CATALOG = [
     id: 'working_300',
     name: 'Working Pack — 300 Calls',
     description: '300 AI calls, one payment at 1.5c a call — a working month for a solo user.',
-    features: ['300 AI calls', 'One payment — nothing renews', 'Credits never expire', 'Drawn after your plan allowance'],
+    features: ['300 AI calls', 'One-time payment · no subscription', 'Credits never expire', 'Drawn after your plan allowance'],
     prices: [
       {
         id: 'working_300_once',
@@ -748,8 +748,8 @@ const PRICING_CATALOG = [
   {
     id: 'token_pack_500',
     name: 'Token Pack — 500 Calls',
-    description: 'One payment: 500 AI calls banked on your account. They never expire and nothing renews.',
-    features: ['500 AI calls', 'One payment — nothing renews', 'Credits never expire', 'Drawn after your plan allowance'],
+    description: 'One payment: 500 AI calls banked on your account. They never expire and there is no subscription.',
+    features: ['500 AI calls', 'One-time payment · no subscription', 'Credits never expire', 'Drawn after your plan allowance'],
     prices: [
       {
         id: 'token_pack_500_once',
@@ -768,7 +768,7 @@ const PRICING_CATALOG = [
     id: 'heavy_700',
     name: 'Heavy Pack — 700 Calls',
     description: '700 AI calls, one payment at 1.2c a call — heavy daily use without a subscription.',
-    features: ['700 AI calls', 'One payment — nothing renews', 'Credits never expire', 'Drawn after your plan allowance'],
+    features: ['700 AI calls', 'One-time payment · no subscription', 'Credits never expire', 'Drawn after your plan allowance'],
     prices: [
       {
         id: 'heavy_700_once',
@@ -788,7 +788,7 @@ const PRICING_CATALOG = [
     id: 'bulk_900',
     name: 'Bulk Pack — 900 Calls',
     description: '900 AI calls, one payment — our lowest price per call while still clearing 5:1.',
-    features: ['900 AI calls', 'Lowest price per call', 'One payment — nothing renews', 'Credits never expire'],
+    features: ['900 AI calls', 'Lowest price per call', 'One-time payment · no subscription', 'Credits never expire'],
     prices: [
       {
         id: 'bulk_900_once',
@@ -809,7 +809,7 @@ const PRICING_CATALOG = [
     id: 'volume_1500',
     name: 'Volume Pack — 1,500 Calls',
     description: '1,500 AI calls, one payment at 1.1c a call — our second-lowest per-call price.',
-    features: ['1,500 AI calls', 'One payment — nothing renews', 'Credits never expire', 'Drawn after your plan allowance'],
+    features: ['1,500 AI calls', 'One-time payment · no subscription', 'Credits never expire', 'Drawn after your plan allowance'],
     prices: [
       {
         id: 'volume_1500_once',
@@ -826,7 +826,7 @@ const PRICING_CATALOG = [
     id: 'wholesale_3000',
     name: 'Wholesale Pack — 3,000 Calls',
     description: '3,000 AI calls at 1.05c a call — the floor price while still clearing 5:1.',
-    features: ['3,000 AI calls', 'Lowest price per call', 'One payment — nothing renews', 'Credits never expire'],
+    features: ['3,000 AI calls', 'Lowest price per call', 'One-time payment · no subscription', 'Credits never expire'],
     prices: [
       {
         id: 'wholesale_3000_once',
@@ -11414,7 +11414,7 @@ app.post('/api/stripe/checkout', async (req, res) => {
             unit_amount: priceObj.amount,
             product_data: {
               name: priceObj.name,
-              description: `${priceObj.tokens} AI calls, one payment, nothing renews`,
+              description: `${priceObj.tokens} AI calls, one payment, no subscription`,
             },
           } };
     } else if (priceObj.inlineRecurring) {
