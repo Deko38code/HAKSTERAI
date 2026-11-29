@@ -1148,6 +1148,21 @@ import Layout from '../layouts/Layout.astro';
         </div>
       </div>
       <div id="secagents-checks" class="mt-4 flex flex-wrap gap-2"></div>
+
+      <!-- Marketplace security (read-only). The Telegram storefront's own
+           truth checks: nothing public is unverified, unpriceable or a
+           placeholder, and every published site_url answers HTTPS 200. This
+           only reads — it never edits a listing, a price or a consent. -->
+      <div id="mksec-card" class="mt-4 border border-[#1e1e2e] rounded-lg p-4 bg-[#0a0a0f]">
+        <div class="flex flex-wrap items-center gap-2">
+          <span class="text-xs font-semibold text-[#e2e8f0]">🏪 Marketplace security</span>
+          <span id="mksec-state" class="text-[10px] font-bold uppercase tracking-wider rounded-full px-2 py-0.5 border border-[#1e1e2e] bg-[#111118] text-[#64748b]">loading</span>
+          <span id="mksec-note" class="text-[10px] text-[#64748b]"></span>
+          <button id="mksec-run" type="button" class="ml-auto text-xs bg-[#111118] border border-[#7c3aed] text-[#c4b5fd] px-3 py-1.5 rounded-lg hover:bg-[#1a1a24] transition-colors whitespace-nowrap">Re-check now</button>
+        </div>
+        <div id="mksec-checks" class="mt-3 flex flex-wrap gap-2"></div>
+        <div id="mksec-findings" class="mt-2 text-[11px] text-[#94a3b8]"></div>
+      </div>
       <p id="secagents-note" class="mt-3 text-[10px] text-[#64748b]">Read-only. Scheduled every 6 hours and at startup.</p>
 
       <!-- Anomaly detector (Codex lane). Learns this box's own normal from
@@ -3253,6 +3268,34 @@ import Layout from '../layouts/Layout.astro';
       }
       if (hasData) hkCachePill('secagents-cache', 'live');
     }
+    // ── Marketplace security card ─────────────────────────────────────────
+    // Read-only posture for the Telegram storefront: public items complete,
+    // priced, verified (HTTPS 200) and free of placeholder/self-test names.
+    function mksecChip(c) {
+      var color = c.state === 'fail' ? '#f87171' : c.state === 'warn' ? '#fbbf24' : c.state === 'info' ? '#64748b' : '#34d399';
+      return '<span class="inline-flex items-center gap-1 rounded-lg border border-[#1e1e2e] bg-[#111118] px-2 py-1 text-[10px] text-[#cbd5e1]" title="' + escHtml(c.detail || '') + '"><span style="color:' + color + '">●</span> ' + escHtml(c.label) + '</span>';
+    }
+    async function loadMarketplaceSecurity(fresh) {
+      try {
+        var res = await liveFetch('/api/admin/security/marketplace' + (fresh ? '?fresh=1' : ''), { headers: authHeaders() });
+        var st = document.getElementById('mksec-state');
+        if (!res.ok) { if (st) { st.textContent = 'unavailable'; st.style.color = '#f87171'; } return; }
+        var d = await res.json();
+        if (st) { st.textContent = d.ok ? 'ok' : 'attention'; st.style.color = d.ok ? '#34d399' : '#f87171'; }
+        var s = d.summary || {};
+        setText('mksec-note', (s.public || 0) + ' public / ' + (s.items || 0) + ' total · ' + (s.consents || 0) + ' consents · ' + (d.ms || 0) + 'ms' + (d.verified ? ' · URLs verified' : ''));
+        var box = document.getElementById('mksec-checks');
+        if (box) box.innerHTML = (d.checks || []).map(mksecChip).join('');
+        var f = document.getElementById('mksec-findings');
+        if (f) f.innerHTML = (d.findings || []).length
+          ? d.findings.map(function (x) { return '• ' + escHtml(x); }).join('<br>')
+          : '<span class="text-[#34d399]">No marketplace findings.</span>';
+      } catch (e) {
+        var st2 = document.getElementById('mksec-state');
+        if (st2) { st2.textContent = 'error'; st2.style.color = '#f87171'; }
+      }
+    }
+
     async function loadSecurityAgents() {
       try {
         const res = await liveFetch('/api/admin/security-agents', { headers: authHeaders() });
@@ -3683,6 +3726,14 @@ import Layout from '../layouts/Layout.astro';
     }
     loadSecurityAgents();
     window.hkLiveEvery(loadSecurityAgents, 30000);
+
+    loadMarketplaceSecurity(false);
+    window.hkLiveEvery(function () { loadMarketplaceSecurity(false); }, 60000);
+    var mksecBtn = document.getElementById('mksec-run');
+    if (mksecBtn) mksecBtn.addEventListener('click', function () {
+      mksecBtn.disabled = true;
+      loadMarketplaceSecurity(true).finally(function () { mksecBtn.disabled = false; });
+    });
 
     // ── Stripe webhook log card ────────────────────────────────────────────
     // Renders what the payment webhook actually did, newest first, with the

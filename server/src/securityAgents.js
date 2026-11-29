@@ -19,6 +19,7 @@
 const fs = require('fs');
 const path = require('path');
 const autoAgent = require('./autoAgent');
+const marketplaceSecurity = require('./marketplaceSecurity');
 
 const STATE_FILE = path.join(__dirname, '..', 'data', 'security-agents.json');
 const HISTORY_LIMIT = 40;
@@ -183,6 +184,13 @@ async function platformBrief() {
 }
 
 // ── The brief both agents receive ──────────────────────────────────────────
+async function attachMarketplace(sweep) {
+  if (!sweep || sweep.marketplace) return sweep;
+  try { sweep.marketplace = await marketplaceSecurity.audit(); }
+  catch (err) { sweep.marketplace = { ok: false, findings: ['marketplace audit failed: ' + err.message], summary: {} }; }
+  return sweep;
+}
+
 function sweepBrief(sweep) {
   const checks = (sweep.checks || []).map((c) => `- ${c.label} [${c.state}] ${clip(c.detail, 300)}`);
   const ip = sweep.ip || {};
@@ -199,6 +207,10 @@ function sweepBrief(sweep) {
     `web clients in ${ip.windowHours || 0}h: ${ip.webIps || 0} distinct IPs · top: ${(ip.webTop || []).slice(0, 3).map((x) => `${x.ip}×${x.count}`).join(', ') || 'none'}`,
     `access-guard denials: ${(ip.denials || []).length}`,
   ];
+  if (sweep.marketplace) {
+    lines.push('', marketplaceSecurity.briefLine(sweep.marketplace));
+    for (const f of (sweep.marketplace.findings || []).slice(0, 6)) lines.push('- ' + clip(f, 240));
+  }
   const findings = sweep.codeFindings || [];
   if (findings.length) {
     lines.push('', 'code audit findings:');
@@ -241,6 +253,7 @@ function normalizeRundown(text) {
 
 async function askAgent(agent, sweep) {
   const startedAt = Date.now();
+  await attachMarketplace(sweep);
   const brief = sweepBrief(sweep);
   const platform = await platformBrief();
   // Reasoning lanes (deepseek) can spend the whole allowance thinking and send
@@ -339,6 +352,7 @@ function askSystem(agent) {
 
 async function askAgentQuestion(agent, sweep, question, history) {
   const startedAt = Date.now();
+  await attachMarketplace(sweep);
   const prior = (history || []).slice().reverse();
   const convo = [];
   for (const turn of prior) {
@@ -481,6 +495,7 @@ async function notifyFleet(state) {
 
 async function doRun({ trigger = 'manual', only = null, notify = false } = {}) {
   const sweep = await autoAgent.runAutoAgent({ trigger: 'security-agents', force: true });
+  await attachMarketplace(sweep);
   const targets = only ? AGENTS.filter((a) => a.id === only) : AGENTS;
   const agents = [];
   for (const agent of targets) {
@@ -514,6 +529,14 @@ async function doRun({ trigger = 'manual', only = null, notify = false } = {}) {
       readOnly: true,
     },
     agents: merged,
+    marketplace: sweep.marketplace && sweep.marketplace.summary ? {
+      ok: sweep.marketplace.ok,
+      at: sweep.marketplace.at,
+      verified: sweep.marketplace.verified,
+      summary: sweep.marketplace.summary,
+      checks: sweep.marketplace.checks,
+      findings: sweep.marketplace.findings,
+    } : null,
   };
 
   const previousHistory = Array.isArray(previous.history) ? previous.history : [];

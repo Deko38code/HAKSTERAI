@@ -225,10 +225,8 @@
         say('Live prices could not be loaded (' + String(err.message || 'network').replace(/[<>&]/g, '') + '). Please refresh in a moment.', 'bad');
       });
 
-    // Catalog builds. The static list is the fallback the marketplace mini app
-    // also uses — shown only when the owner-managed API has no items yet.
-    const CATALOG_FALLBACK = ['TapLocal', 'BookBloom', 'CartDash', 'MenuMingle', 'EventNest',
-                              'GearGlow', 'HomeSpark', 'StayScout', 'CreatorKit', 'ClassPop'];
+    // Catalog builds. Every published item is URL-verified before it appears;
+    // when the API has none (or cannot be reached) we say so — never invent names.
     function chip(text) {
       const li = document.createElement('li');
       li.className = 'rounded-lg border border-[#1e1e2e] bg-[#111118] px-2.5 py-1.5';
@@ -241,7 +239,7 @@
         const items = ((data && data.items) || []).filter((i) => i && (i.name || i.slug));
         catalogList.textContent = '';
         if (!items.length) {
-          CATALOG_FALLBACK.forEach((name) => catalogList.appendChild(chip(name)));
+          catalogList.appendChild(chip('No builds published yet — every build is verified before it appears.'));
           return;
         }
         items.forEach((item) => {
@@ -250,7 +248,7 @@
       })
       .catch(() => {
         catalogList.textContent = '';
-        CATALOG_FALLBACK.forEach((name) => catalogList.appendChild(chip(name)));
+        catalogList.appendChild(chip('Catalog unavailable right now — nothing is shown rather than a placeholder.'));
       });
 
     // Site market. The listing feed is only readable from the site itself, so a

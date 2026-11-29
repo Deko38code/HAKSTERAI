@@ -9830,6 +9830,20 @@ app.get('/api/admin/security-agents', requireOwner, (_req, res) => {
   res.json(securityAgents.getState());
 });
 
+// Marketplace security posture (owner-only, read-only). The same guarantees the
+// Telegram marketplace makes: nothing public is unverified, unpriceable or a
+// placeholder, and every published site_url answers HTTPS 200. Nothing here
+// changes a listing, a price or a consent.
+app.get('/api/admin/security/marketplace', requireOwner, async (req, res) => {
+  res.set('Cache-Control', 'no-store, no-cache, must-revalidate');
+  try {
+    const marketplaceSecurity = require('./marketplaceSecurity');
+    res.json(await marketplaceSecurity.audit({ fresh: req.query.fresh === '1' }));
+  } catch (err) {
+    res.status(500).json({ error: 'marketplace security unavailable', detail: err.message });
+  }
+});
+
 // What the Stripe webhook actually did, for the dashboard card. Every row is a
 // delivery outcome — plan activation, duplicate, renewal, downgrade, or an
 // acknowledged failure — with `secondsAgo` so the card can say "since last
@@ -11264,7 +11278,7 @@ app.post('/api/marketplace/admin/items/:slug/publish', requireOwner, async (req,
     if (!item) return res.status(404).json({ ok: false, error: 'no item with that slug' });
     const check = await marketplace.verifyUrl(item.siteUrl);
     if (!check.ok) return res.status(409).json({ ok: false, error: `not published: ${check.error}`, item });
-    const updated = marketplace.upsertItem({ slug: item.slug, name: item.name, status: 'published' });
+    const updated = marketplace.upsertItem({ slug: item.slug, name: item.name, status: 'published', verified: true });
     marketplace.logEvent({ event: 'item.published', slug: item.slug, url: check.url, by: 'api' });
     res.json({ ok: true, item: updated, verified: check.url });
   } catch (err) { res.status(400).json({ ok: false, error: err.message }); }

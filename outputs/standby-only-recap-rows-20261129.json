@@ -1,0 +1,122 @@
+[
+ {
+  "id": "98887cd3-77ec-44a7-a4e9-189e445d8396",
+  "category": "recap",
+  "key": "recap#znod7g",
+  "value": "Recap #znod7g \u00b7 task \"check dell box something is hammering cpu\" \u00b7 8 tool calls (8 ok \u00b7 0 err) \u00b7 219p",
+  "source": "agent-recap",
+  "session_id": null,
+  "confidence": 1.0,
+  "access_count": 0,
+  "created_at": 1795825029,
+  "updated_at": 1795825029
+ },
+ {
+  "id": "bbad1d9d-e391-4fd9-a585-85f02ce9865b",
+  "category": "recap",
+  "key": "recap#znwvlj",
+  "value": "Recap #znwvlj \u00b7 task \"its unstuckm now\" \u00b7 7 tool calls (15 ok \u00b7 0 err) \u00b7 226p",
+  "source": "agent-recap",
+  "session_id": null,
+  "confidence": 1.0,
+  "access_count": 0,
+  "created_at": 1795825154,
+  "updated_at": 1795825154
+ },
+ {
+  "id": "3362d29f-1299-4454-8467-3af5bfad3b1d",
+  "category": "recap",
+  "key": "recap#znzp9l",
+  "value": "Recap #znzp9l \u00b7 task \"i just stopped it for now to\" \u00b7 8 tool calls (23 ok \u00b7 0 err) \u00b7 235p",
+  "source": "agent-recap",
+  "session_id": null,
+  "confidence": 1.0,
+  "access_count": 0,
+  "created_at": 1795825303,
+  "updated_at": 1795825303
+ },
+ {
+  "id": "7ddd06fb-ba4c-494d-bbe6-e64bcea247e1",
+  "category": "recap",
+  "key": "recap#zo1aix",
+  "value": "Recap #zo1aix \u00b7 task \"yes was me\" \u00b7 28 tool calls (51 ok \u00b7 0 err) \u00b7 275p",
+  "source": "agent-recap",
+  "session_id": null,
+  "confidence": 1.0,
+  "access_count": 0,
+  "created_at": 1795825417,
+  "updated_at": 1795825417
+ },
+ {
+  "id": "4136a309-c8e5-4777-b525-2c83ff7a16f0",
+  "category": "recap",
+  "key": "recap#zo60ka",
+  "value": "Recap #zo60ka \u00b7 task \"i restarted it\" \u00b7 4 tool calls (55 ok \u00b7 0 err) \u00b7 279p",
+  "source": "agent-recap",
+  "session_id": null,
+  "confidence": 1.0,
+  "access_count": 0,
+  "created_at": 1795825575,
+  "updated_at": 1795825575
+ },
+ {
+  "id": "db5fb91e-c209-4ada-b681-7c50261e80f9",
+  "category": "recap",
+  "key": "recap#zo7aky",
+  "value": "Recap #zo7aky \u00b7 task \"go ahead with three dead profiles only if dosent break box\" \u00b7 4 tool calls (59 ok \u00b7 0 err) \u00b7 278p",
+  "source": "agent-recap",
+  "session_id": null,
+  "confidence": 1.0,
+  "access_count": 0,
+  "created_at": 1795825652,
+  "updated_at": 1795825652
+ },
+ {
+  "id": "65ecc267-5849-4f49-b82b-328250d4a308",
+  "category": "recap",
+  "key": "recap#zoacb0",
+  "value": "Recap #zoacb0 \u00b7 task \"yes fix churn\" \u00b7 24 tool calls (83 ok \u00b7 0 err) \u00b7 305p",
+  "source": "agent-recap",
+  "session_id": null,
+  "confidence": 1.0,
+  "access_count": 0,
+  "created_at": 1795826045,
+  "updated_at": 1795826045
+ },
+ {
+  "id": "3af68885-9812-4b0b-beb2-ee1f0da91e0a",
+  "category": "recap",
+  "key": "recap#zol2cm",
+  "value": "Recap #zol2cm \u00b7 task \"and will that make it back work again\" \u00b7 3 tool calls (86 ok \u00b7 0 err) \u00b7 309p",
+  "source": "agent-recap",
+  "session_id": null,
+  "confidence": 1.0,
+  "access_count": 0,
+  "created_at": 1795826285,
+  "updated_at": 1795826285
+ },
+ {
+  "id": "1eb99baa-c62c-41c2-8efe-25c912605600",
+  "category": "recap",
+  "key": "recap#zonpxx",
+  "value": "Recap #zonpxx \u00b7 task \"i need rmt running working the is the rmthaksterai.com\" \u00b7 25 tool calls (111 ok \u00b7 0 err) \u00b7 342p",
+  "source": "agent-recap",
+  "session_id": null,
+  "confidence": 1.0,
+  "access_count": 0,
+  "created_at": 1795826678,
+  "updated_at": 1795826678
+ },
+ {
+  "id": "21014da0-8242-47eb-9122-c9fb3d1c7487",
+  "category": "recap",
+  "key": "recap#zozhew",
+  "value": "Recap #zozhew \u00b7 task \"go\" \u00b7 4 tool calls (115 ok \u00b7 0 err) \u00b7 348p",
+  "source": "agent-recap",
+  "session_id": null,
+  "confidence": 1.0,
+  "access_count": 0,
+  "created_at": 1795826942,
+  "updated_at": 1795826942
+ }
+]

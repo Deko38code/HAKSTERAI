@@ -115,7 +115,7 @@ function getItem(slug) {
   return itemRow(row);
 }
 
-function upsertItem({ slug, name, summary = '', priceCents = null, siteUrl = null, status = 'draft', buildState, createdBy = 'owner-bot' }) {
+function upsertItem({ slug, name, summary = '', priceCents = null, siteUrl = null, status = 'draft', buildState, createdBy = 'owner-bot', verified = false }) {
   ensure();
   const cleanSlug = slugify(slug || name);
   if (!cleanSlug) throw new Error('a name or slug is required');
@@ -124,6 +124,14 @@ function upsertItem({ slug, name, summary = '', priceCents = null, siteUrl = nul
   if (price !== null && !Number.isFinite(price)) throw new Error('price must be a number of cents');
   const db = getDb();
   const existing = db.prepare('SELECT * FROM marketplace_items WHERE slug = ?').get(cleanSlug);
+  // Nothing reaches the public catalog unverified. A transition INTO 'published'
+  // is only allowed from the publish path, which has just fetched the site_url
+  // and seen HTTPS 200 — it passes verified:true. Direct writes (admin API,
+  // Telegram /market, automation) cannot flip an item live on their own.
+  const wasPublished = Boolean(existing && existing.status === 'published');
+  if (status === 'published' && !wasPublished && !verified) {
+    throw new Error('publishing requires a verified https site_url — use the publish action (it checks the URL answers 200)');
+  }
   if (existing) {
     db.prepare(`UPDATE marketplace_items
                 SET name = ?, summary = ?, price_cents = ?, site_url = ?, status = ?,
@@ -326,7 +334,7 @@ async function autoPublish(slug) {
     return { ok: false, error: check.error };
   }
   const updated = upsertItem({ slug, name: item.name, summary: item.summary, priceCents: item.priceCents,
-    siteUrl: item.siteUrl, status: 'published', buildState: item.buildState, createdBy: 'automation' });
+    siteUrl: item.siteUrl, status: 'published', buildState: item.buildState, createdBy: 'automation', verified: true });
   logEvent({ event: 'auto.published', slug, url: check.url });
   return { ok: true, item: updated, url: check.url };
 }
@@ -595,7 +603,7 @@ async function handleMarketplaceCommand({ text, chatId, bot, roleKey }) {
       await send(`⚠️ Not published: ${check.error}. Set one with \`/market url ${slug} <https URL>\`.`);
       return true;
     }
-    upsertItem({ slug, name: item.name, status: 'published' });
+    upsertItem({ slug, name: item.name, status: 'published', verified: true });
     logEvent({ event: 'item.published', slug, url: check.url });
     await send(`✅ *${item.name}* is live on the marketplace (${check.url} → 200).`);
     return true;
