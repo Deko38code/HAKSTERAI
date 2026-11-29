@@ -116,6 +116,7 @@ import Layout from '../layouts/Layout.astro';
           <a href="/plans" class="text-xs text-[#00ff41] hover:text-[#7c3aed] transition-colors">see all plans →</a>
         </div>
         <div id="tier-grid" class="grid gap-4 sm:grid-cols-2 lg:grid-cols-4"></div>
+        <div id="tier-msg" class="hidden"></div>
 
         <div class="mt-4 rounded-2xl border border-[#1e1e2e] bg-[#111118] p-4 sm:p-5">
           <div class="flex flex-wrap items-baseline justify-between gap-2">
@@ -637,6 +638,97 @@ import Layout from '../layouts/Layout.astro';
     ];
     var latestTokens = [];
 
+    // ---- tracker checkout (owner 2026-11-30: "the trader plans dont have
+    // stripe button on cards") ------------------------------------------
+    function tierSay(text, tone) {
+      var el = document.getElementById('tier-msg');
+      if (!el) return;
+      el.textContent = text;
+      el.className = 'mt-2 rounded-lg border px-3 py-2 text-xs ' + (tone === 'bad'
+        ? 'border-[#ef4444]/40 bg-[#ef4444]/10 text-[#fca5a5]'
+        : 'border-[#7c3aed]/40 bg-[#7c3aed]/10 text-[#c084fc]');
+    }
+    function tierAuthToken() {
+      try {
+        return localStorage.getItem('hakster_google_token') || localStorage.getItem('hakster_api_key') || '';
+      } catch (e) { return ''; }
+    }
+
+    // A tracker tier is bought through the same /api/stripe/checkout the plans
+    // page uses; planId rides in metadata so the paid webhook grants the right
+    // plan. Signed-out buyers go straight to Stripe and the webhook creates
+    // the account from the email it collects — same path /plans uses.
+    async function startCheckout(t, btn) {
+      var token = tierAuthToken();
+      btn.disabled = true;
+      tierSay('Redirecting to Stripe...', 'ok');
+      try {
+        var res = await fetch(API + '/api/stripe/checkout', {
+          method: 'POST',
+          headers: Object.assign({ 'Content-Type': 'application/json' }, token ? { 'x-api-key': token } : {}),
+          body: JSON.stringify({ priceId: t.priceKey, planId: t.planId, seats: 1, returnTo: '/tracker' }),
+        });
+        var data = await res.json();
+        if (data.url) { window.location.href = data.url; return; }
+        tierSay(data.error || 'Checkout could not start.', 'bad');
+      } catch (e) {
+        tierSay('Network error — try again.', 'bad');
+      }
+      btn.disabled = false;
+    }
+
+    // Back from Stripe: claim the bought account the same way /plans does, so a
+    // buyer lands signed in with an API key instead of a paid plan and no
+    // session. The session id stays in the URL until the claim wins (the webhook
+    // often lands a moment later), so a reload retries.
+    async function claimTrackerCheckout() {
+      var params = new URLSearchParams(location.search);
+      var strip = function () {
+        params.delete('checkout'); params.delete('plan'); params.delete('session_id');
+        history.replaceState(null, '', location.pathname + (params.toString() ? '?' + params.toString() : ''));
+      };
+      if (params.get('checkout') === 'cancelled') {
+        tierSay('Checkout cancelled — nothing was charged.', 'ok');
+        strip();
+        return;
+      }
+      if (params.get('checkout') !== 'success') return;
+      var sessionId = params.get('session_id') || '';
+      if (!sessionId) return;
+      tierSay('Payment received — finishing your account...', 'ok');
+      var data = {};
+      var status = 0;
+      for (var attempt = 0; attempt < 6; attempt++) {
+        if (attempt) await new Promise(function (r) { setTimeout(r, attempt * 1500); });
+        try {
+          var res = await fetch(API + '/api/stripe/claim', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ sessionId: sessionId }),
+          });
+          status = res.status;
+          data = await res.json();
+        } catch (e) { status = 0; data = { ok: false, error: 'network' }; }
+        if (data.ok || (status && status !== 404)) break;
+      }
+      if (data.ok && data.apiKey) {
+        try {
+          localStorage.setItem('hakster_api_key', data.apiKey);
+          localStorage.removeItem('hakster_signed_out_at');
+          localStorage.setItem('hakster_user_data', JSON.stringify({
+            id: (data.user && data.user.id) || '',
+            name: (data.user && (data.user.username || data.user.email)) || 'User',
+            email: (data.user && data.user.email) || '',
+            picture: '',
+          }));
+        } catch (e) {}
+        strip();
+        tierSay('You are signed in on the ' + (data.plan || 'new') + ' plan. Your API key is saved in this browser.', 'ok');
+        return;
+      }
+      tierSay(data.error || 'Payment received. Reload this page, or sign in with the email you paid with.', 'bad');
+    }
+
     function renderTiers(plans) {
       var grid = document.getElementById('tier-grid');
       if (!grid) return;
@@ -645,8 +737,19 @@ import Layout from '../layouts/Layout.astro';
       var live = (plans || []).filter(function (p) { return p.group === 'tracker'; });
       var tiers = live.length ? live.map(function (p) {
         var pr = (p.prices || [])[0] || {};
-        return { id: p.id, name: p.name, price: pr.amount || 0, feats: p.features || [], blurb: p.description || '', planned: false };
-      }) : TIERS.map(function (t) { return { id: t.id, name: t.name, price: t.price, blurb: t.blurb, feats: t.feats, planned: true }; });
+        // A tier is buyable when the catalogue carries a price and the server
+        // will accept it: a configured Stripe price id, or the inline price the
+        // checkout route builds itself (inlineRecurring / oneTime / perSeat).
+        var priceId = pr.priceId || pr.stripePriceId || null;
+        return {
+          // The catalogue publishes cents; the card prints dollars (a live tier
+          // once showed "$2900/mo"). Static fallback tiers below are already dollars.
+          id: p.id, planId: p.id, name: p.name, price: (pr.amount || 0) / 100,
+          feats: p.features || [], blurb: p.description || '', planned: false,
+          priceKey: priceId || pr.id,
+          buyable: (pr.amount || 0) > 0 && !!(priceId || pr.inlineRecurring || pr.oneTime || pr.perSeat),
+        };
+      }) : TIERS.map(function (t) { return { id: t.id, planId: t.id, name: t.name, price: t.price, blurb: t.blurb, feats: t.feats, planned: true, buyable: false }; });
 
       tiers.forEach(function (t) {
         var card = document.createElement('div');
@@ -662,6 +765,19 @@ import Layout from '../layouts/Layout.astro';
         var ul = document.createElement('ul'); ul.className = 'mt-2 space-y-1 text-[11px] text-[#94a3b8]';
         (t.feats || []).forEach(function (f) { var li = document.createElement('li'); li.textContent = '• ' + f; ul.appendChild(li); });
         card.appendChild(ul);
+        if (t.buyable) {
+          var buy = document.createElement('button');
+          buy.type = 'button';
+          buy.className = 'mt-3 min-h-11 rounded-lg bg-[#7c3aed] px-3.5 py-2 text-xs font-semibold text-white hover:bg-[#6d28d9] transition-colors disabled:opacity-50';
+          buy.textContent = 'Subscribe';
+          buy.addEventListener('click', function () { startCheckout(t, buy); });
+          card.appendChild(buy);
+        } else if (!t.planned) {
+          var free = document.createElement('div');
+          free.className = 'mt-3 text-[10px] font-semibold text-[#00ff41]';
+          free.textContent = 'Free — no account needed';
+          card.appendChild(free);
+        }
         if (t.planned) { var tag = document.createElement('div'); tag.className = 'mt-3 text-[10px] font-semibold text-[#f59e0b]'; tag.textContent = 'planned pricing'; card.appendChild(tag); }
         grid.appendChild(card);
       });
@@ -724,7 +840,7 @@ import Layout from '../layouts/Layout.astro';
       });
     })();
 
-    loadStatus(); loadAlerts(); loadMarket(); loadCoins(); loadBots(); loadPlans(); calcValue();
+    loadStatus(); loadAlerts(); loadMarket(); loadCoins(); loadBots(); loadPlans(); calcValue(); claimTrackerCheckout();
     setInterval(function () { loadStatus(); loadAlerts(); loadMarket(); loadCoins(); loadBots(); }, 60000);
   </script>
 </Layout>
