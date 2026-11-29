@@ -15248,6 +15248,17 @@ app.get('/cli/authorize', (req, res) => {
   res.type('html').send(cliAuthorizePage(req));
 });
 
+// Never serve backup or scratch files. A *.bak-*, *.orig, *.swp or .env file
+// that ended up in dist is an editor/agent artefact: it can carry stale copy
+// (an old page still advertising placeholder items) or private values, and no
+// real page links to it. Refuse them before the static handler can.
+app.use((req, res, next) => {
+  const p = String(req.path || '');
+  if (/(^|\/)\.env($|\.)/i.test(p) || /\.(bak|orig|rej|swp|save)([-.]|$)/i.test(p)) {
+    return res.status(404).type('text/plain').send('Not found');
+  }
+  next();
+});
   app.use(express.static(distPath));
   // SPA fallback: try page-specific index.html first, then root index.html
   // Astro generates /chat/index.html, /terminal/index.html, etc.

@@ -18,6 +18,7 @@
  */
 
 const fs = require('fs');
+const path = require('path');
 const marketplace = require('./telegramMarketplace');
 
 const CACHE_MS = 60 * 1000;
@@ -76,6 +77,31 @@ async function verifyAll(items) {
 
 function looksFake(item) {
   return PLACEHOLDER_RE.test(String(item.slug || '')) || PLACEHOLDER_RE.test(String(item.name || ''));
+}
+
+// Any *.bak-* file left under public/ is copied into dist/ and served as a page.
+// That is how an old marketplace page kept advertising placeholder builds after
+// the real page was fixed — so the audit looks for them.
+function servedBackupFiles(dir, limit = 300) {
+  const out = [];
+  const stack = [dir];
+  try {
+    while (stack.length && out.length < limit) {
+      const cur = stack.pop();
+      let entries;
+      try { entries = fs.readdirSync(cur, { withFileTypes: true }); } catch { continue; }
+      for (const e of entries) {
+        const full = path.join(cur, e.name);
+        if (e.isDirectory()) {
+          if (!/^(node_modules|\.git)$/.test(e.name)) stack.push(full);
+          continue;
+        }
+        if (/\.(bak|orig|swp|save)([-.]|$)/i.test(e.name)) out.push(path.relative(dir, full));
+        if (out.length >= limit) break;
+      }
+    }
+  } catch { /* unreadable tree: report nothing rather than guess */ }
+  return out;
 }
 
 function ageOfLog() {
@@ -196,6 +222,17 @@ async function compute({ verifyUrls }) {
     !log.exists ? 'log file missing' : `last write ${log.mtime}`
   ));
 
+  const pubDir = path.join(__dirname, '..', '..', 'public');
+  const servedBackups = servedBackupFiles(pubDir);
+  checks.push(check(
+    'served_backups',
+    'No backup files are served from public/',
+    servedBackups.length ? 'warn' : 'ok',
+    servedBackups.length
+      ? servedBackups.slice(0, 5).join(', ') + (servedBackups.length > 5 ? ` (+${servedBackups.length - 5} more)` : '')
+      : 'none'
+  ));
+
   const findings = checks
     .filter((c) => c.state === 'fail' || c.state === 'warn')
     .map((c) => `${c.state === 'fail' ? 'FAIL' : 'WARN'} ${c.label}: ${c.detail}`);
@@ -216,6 +253,7 @@ async function compute({ verifyUrls }) {
       hidden: byStatus.hidden || 0,
       drafts: byStatus.draft || 0,
       testRows: fakeHidden.length,
+      servedBackups: servedBackups.length,
       consents: consents.length,
       nonNumericChats: oddChats.length,
     },
