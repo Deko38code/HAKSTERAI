@@ -530,29 +530,28 @@ const PRICING_CATALOG = [
     ],
   },
   {
-    // Cheapest rungs of the ladder (owner 2026-11-21: "we need as many diff
-    // prices of all sorts ranges"). The $0.45 card fee is fixed, so a card can
-    // only go this low while still clearing 5:1 against the measured $0.00208
-    // a call — these three sit at the floor:
-    //   Micro   12 calls, net $0.20 -> 8.0:1 (5.42c/call)
-    //   Taster  20 calls, net $0.30 -> 7.2:1 (3.75c/call)
-    //   Sprout  26 calls, net $0.40 -> 7.4:1 (3.27c/call)
-    // Per-call price steps down as the pack grows, so nothing undercuts the
-    // rung above it except by buying more calls.
+    // THE ONE CARD THAT DOES NOT RENEW (owner 2026-11-30: "only 1 should be no
+    // recuurence"). Micro is the 65¢ entry rung and the only one-time price in
+    // the whole catalog: one payment for 12 calls, no subscription, nothing
+    // recurring. It carries no Stripe product and no lookup key on purpose —
+    // checkout builds a non-recurring price_data line in `payment` mode, and
+    // the paid webhook files it as a credit pack (calls added as token credits,
+    // the account's plan untouched), so nothing can ever charge again.
+    // Every other rung on this ladder is a monthly plan (see the entries below).
+    //   Micro  12 calls, net $0.20 -> 8.0:1 (5.42c/call) at the measured
+    //   $0.00208 a call, which is what keeps the 65¢ shelf price honest.
     id: 'micro_12',
     name: 'Micro Pack — 12 Calls',
-    description: 'The smallest monthly plan: 12 AI calls a month for 65 cents. Renews monthly; cancel anytime.',
-    features: ['12 AI calls / month', 'Renews monthly · cancel anytime', 'Cloud model routing', 'Account from your checkout email'],
+    description: '12 AI calls for 65 cents — one payment, no subscription, nothing renews. The calls never expire.',
+    features: ['12 AI calls — one payment', 'No subscription · nothing renews', 'Calls never expire', 'Cloud model routing'],
     prices: [
       {
-        id: 'micro_12_monthly',
+        id: 'micro_12_once',
         name: 'Micro Pack 12',
-        billingCycle: 'monthly',
-        inlineRecurring: true,
+        billingCycle: 'one_time',
         amount: 65,
         currency: 'usd',
         tokens: 12,
-        lookupKey: 'haksterai_micro_12_monthly',
       },
     ],
   },
@@ -2163,6 +2162,17 @@ async function applyCreditPurchase(stripe, db, session) {
     return;
   }
 
+  // A guest who bought the one-time pack gets the same one-time sign-in hand-off
+  // a subscriber does: the webhook leaves a claim for this session and the
+  // return trip to /plans exchanges it for their API key. Without this a pack
+  // buyer landed on "reload or sign in with the email you paid with" even
+  // though the account and its credits already existed.
+  if (!user.adopted) {
+    ensureCheckoutClaimsTable(db);
+    db.prepare('INSERT OR IGNORE INTO checkout_claims (session_id, user_id, plan, created_at) VALUES (?, ?, ?, unixepoch())')
+      .run(session.id, userId, packId);
+  }
+
   const balance = grantTokenCredits(db, userId, tokens, `purchase:${packId}`, session.id);
 
   try {
@@ -3035,8 +3045,9 @@ const CAPPED_PLAN_CALL_LIMITS = {
   // The call ladder is sold monthly at owner direction (2026-11-30): each
   // rung's own call count is its monthly allowance, so no rung can run
   // unlimited. Sized from the same 5:1 arithmetic as the one-time packs were,
-  // measured at the cheapest lane ($0.00208 a call).
-  micro_12: 12,
+  // measured at the cheapest lane ($0.00208 a call). micro_12 is NOT here:
+  // the 65¢ Micro rung is the catalog's single one-time pack (no subscription),
+  // so no account is ever placed on a 'micro_12' plan.
   taster_20: 20,
   sprout_26: 26,
   pocket_32: 32,

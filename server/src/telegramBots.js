@@ -311,7 +311,9 @@ async function sendPlanPicker(bot, chatId) {
     const paidPrices = (data.plans || []).flatMap(plan => plan.prices.filter(pr => pr.amount > 0).map(pr => ({ plan, price: pr })));
     if (paidPrices.length === 0) return bot.sendMessage(chatId, 'No paid plans configured yet.');
     const keyboard = paidPrices.map(({ plan, price }) => ([{
-      text: `${plan.name} — ${price.name} ($${(price.amount / 100).toFixed(2)}/${price.billingCycle === 'yearly' ? 'yr' : 'mo'}${price.introLabel ? ` · ${price.introLabel}` : ''})`,
+      // A one-time pack has no cycle to divide by, so it must never be shown as
+      // a per-month price (owner 2026-11-30: no false advertising).
+      text: `${plan.name} — ${price.name} ($${(price.amount / 100).toFixed(2)}${price.billingCycle === 'one_time' ? ' once' : '/' + (price.billingCycle === 'yearly' ? 'yr' : 'mo')}${price.introLabel ? ` · ${price.introLabel}` : ''})`,
       callback_data: `sub:${plan.id}:${price.id}`,
     }]));
     await bot.sendMessage(chatId, '💳 *Choose a plan:*', { parse_mode: 'Markdown', reply_markup: { inline_keyboard: keyboard } });

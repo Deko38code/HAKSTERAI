@@ -223,7 +223,10 @@ async function buildUpsellCopy() {
     const prices = (plan.prices || []).filter(p => p && p.amount);
     if (!prices.length) continue;
     const p = prices[0];
-    lines.push(`• ${plan.name || plan.id} — ${new Intl.NumberFormat('en-US', { style: 'currency', currency: String(p.currency || 'usd').toUpperCase(), maximumFractionDigits: 2 }).format(Number(p.amount) / 100)}${p.billingCycle ? ' / ' + p.billingCycle : ''}`);
+    // "one_time" reads as jargon in a sales line; say "once" and never imply a
+    // recurring charge the catalog does not sell (owner 2026-11-30).
+    const cycle = p.billingCycle === 'one_time' ? ' once' : (p.billingCycle ? ' / ' + p.billingCycle : '');
+    lines.push(`• ${plan.name || plan.id} — ${new Intl.NumberFormat('en-US', { style: 'currency', currency: String(p.currency || 'usd').toUpperCase(), maximumFractionDigits: 2 }).format(Number(p.amount) / 100)}${cycle}`);
   }
   if (!lines.length) return { ok: false, error: 'live plan catalog returned no priced plans — nothing to offer' };
   return {

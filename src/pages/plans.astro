@@ -59,14 +59,14 @@ import Layout from '../layouts/Layout.astro';
         Start in a minute: pick a plan, pay by card through Stripe or in Bitcoin, and your account
         and API key are ready straight away — no account needed before you buy, we create one from
         the email you use. Prices below are read live from our catalog, so what you see here is
-        exactly what checkout charges. <span id="renew-claim">Every plan renews automatically, monthly or yearly, and you can upgrade, downgrade or cancel any time from the <a href="https://billing.stripe.com/p/login/fZu3cv4lqaqncMIauIbMQ00" target="_blank" rel="noopener" class="text-[#a855f7] hover:underline">billing portal</a>.</span>
-        A Bitcoin payment is prepaid for its term — 30 days on a monthly plan, 365 on a yearly one —
-        so it never auto-charges you.
+        exactly what checkout charges. <span id="renew-claim">Monthly plans renew automatically and you can upgrade, downgrade or cancel any time from the <a href="https://billing.stripe.com/p/login/fZu3cv4lqaqncMIauIbMQ00" target="_blank" rel="noopener" class="text-[#a855f7] hover:underline">billing portal</a>; the one-off pack charges once and never renews.</span>
+        A Bitcoin payment on a monthly plan is prepaid for its term — 30 days on a monthly plan, 365 on
+        a yearly one — so it never auto-charges you, and the one-off pack is a single payment.
       </p>
 
-      <p class="text-sm text-[#c4b5fd] mb-8 max-w-2xl font-medium">
-        Prices for every range and every user: one-off packs from 65¢ up to 3,000 calls, a $1.45
-        low-budget monthly plan, and team seats. Pick the rung that fits — no account needed to buy.
+      <p id="price-range-claim" class="text-sm text-[#c4b5fd] mb-8 max-w-2xl font-medium">
+        Prices for every range and every user: a one-off pack, monthly plans and team seats. Each
+        card states its own term — no account needed to buy.
       </p>
 
       <div id="msg" class="hidden mb-6 rounded-xl border px-4 py-3 text-sm"></div>
@@ -91,7 +91,7 @@ import Layout from '../layouts/Layout.astro';
       </div>
 
       <p class="mt-8 text-xs text-[#64748b]">
-        All prices in USD. <span id="renew-claim-foot">Every plan renews automatically — monthly or yearly — and cancels any time from the billing portal.</span> A Bitcoin payment is prepaid for its term (30 days monthly,
+        All prices in USD. <span id="renew-claim-foot">Monthly plans renew automatically and cancel any time from the billing portal; the one-off pack charges once and never renews.</span> A Bitcoin payment is prepaid for its term (30 days monthly,
         365 yearly) and never auto-charges at the end; buy the next term whenever you are ready.
         Every card above states its own term. The Starter Plus intro price
         applies to the first month only; the regular monthly price starts on month two. Questions
@@ -190,7 +190,6 @@ import Layout from '../layouts/Layout.astro';
       ['One payment — nothing renews', 'One-time payment'],
       ['One payment, nothing renews.', 'One-time payment.'],
       ['They never expire and nothing renews.', 'They never expire.'],
-      ['No subscription', 'No hidden fees'],
       ['without a subscription', 'on its own'],
     ];
     function cardCopy(text) {
@@ -232,6 +231,47 @@ import Layout from '../layouts/Layout.astro';
         head.dataset.state = hasOneTime ? (hasRenewing ? 'mixed' : 'onetime') : 'renewing';
       }
       if (foot) foot.textContent = footText;
+    }
+
+    // The "prices for every range" sentence is derived from the same catalog the
+    // cards render from, so it can never advertise a rung or a term the catalog
+    // is not selling (owner 2026-11-30: "dont want false advertising"). With no
+    // priced row to describe it keeps the neutral static wording rather than
+    // inventing one.
+    function setPriceRangeClaim(plans) {
+      const el = document.getElementById('price-range-claim');
+      if (!el) return;
+      const payable = [];
+      (plans || []).forEach(function (plan) {
+        (plan.prices || []).forEach(function (p) { if (p.amount > 0) payable.push(p); });
+      });
+      const once = payable.filter(function (p) { return p.oneTime; });
+      // Seats are their own clause: a per-seat price is not a plan price, and
+      // rolling it into the plan range would overstate what a single plan costs.
+      const monthly = payable.filter(function (p) { return !p.oneTime && !p.perSeat && p.billingCycle !== 'yearly'; });
+      const yearly = payable.filter(function (p) { return !p.oneTime && !p.perSeat && p.billingCycle === 'yearly'; });
+      const seats = payable.some(function (p) { return p.perSeat; });
+      const lo = function (list) { return Math.min.apply(null, list.map(function (p) { return p.amount; })); };
+      const hi = function (list) { return Math.max.apply(null, list.map(function (p) { return p.amount; })); };
+      const parts = [];
+      if (once.length) {
+        parts.push(once.length === 1
+          ? 'a one-off pack at ' + money(lo(once)) + ' that charges once and never renews'
+          : 'one-off packs from ' + money(lo(once)) + ' to ' + money(hi(once)) + ' that charge once and never renew');
+      }
+      // Only the entry price is quoted: the top of the plan range is a team
+      // card, and naming it as "the most expensive plan" would read like a
+      // different product. Every card still prints its exact price.
+      if (monthly.length) {
+        parts.push(monthly.length === 1
+          ? 'a monthly plan at ' + money(lo(monthly)) + ' a month'
+          : 'monthly plans from ' + money(lo(monthly)) + ' a month');
+      }
+      if (yearly.length) parts.push('yearly options');
+      if (seats) parts.push('team seats sold per member');
+      if (!parts.length) return;
+      el.textContent = 'Prices for every range and every user: ' + parts.join(', ')
+        + '. Pick the rung that fits — no account needed to buy.';
     }
 
     function money(cents) {
@@ -715,6 +755,7 @@ import Layout from '../layouts/Layout.astro';
           const plans = (data && data.plans) || [];
           if (!plans.length) throw new Error('empty catalog');
           setRenewClaim(plans);
+          setPriceRangeClaim(plans);
           grid.textContent = '';
           plans.forEach(function (plan, i) { grid.appendChild(planCard(plan, btc, i === FEATURED_INDEX)); });
         })
