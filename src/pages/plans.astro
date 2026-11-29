@@ -59,9 +59,7 @@ import Layout from '../layouts/Layout.astro';
         Start in a minute: pick a plan, pay by card through Stripe or in Bitcoin, and your account
         and API key are ready straight away — no account needed before you buy, we create one from
         the email you use. Prices below are read live from our catalog, so what you see here is
-        exactly what checkout charges. Every plan renews automatically, monthly or yearly, and you
-        can upgrade, downgrade or cancel any time from the
-        <a href="https://billing.stripe.com/p/login/fZu3cv4lqaqncMIauIbMQ00" target="_blank" rel="noopener" class="text-[#a855f7] hover:underline">billing portal</a>.
+        exactly what checkout charges. <span id="renew-claim">Every plan renews automatically, monthly or yearly, and you can upgrade, downgrade or cancel any time from the <a href="https://billing.stripe.com/p/login/fZu3cv4lqaqncMIauIbMQ00" target="_blank" rel="noopener" class="text-[#a855f7] hover:underline">billing portal</a>.</span>
         A Bitcoin payment is prepaid for its term — 30 days on a monthly plan, 365 on a yearly one —
         so it never auto-charges you.
       </p>
@@ -93,8 +91,7 @@ import Layout from '../layouts/Layout.astro';
       </div>
 
       <p class="mt-8 text-xs text-[#64748b]">
-        All prices in USD. Every plan renews automatically — monthly or yearly — and cancels any
-        time from the billing portal. A Bitcoin payment is prepaid for its term (30 days monthly,
+        All prices in USD. <span id="renew-claim-foot">Every plan renews automatically — monthly or yearly — and cancels any time from the billing portal.</span> A Bitcoin payment is prepaid for its term (30 days monthly,
         365 yearly) and never auto-charges at the end; buy the next term whenever you are ready.
         Every card above states its own term. The Starter Plus intro price
         applies to the first month only; the regular monthly price starts on month two. Questions
@@ -200,6 +197,41 @@ import Layout from '../layouts/Layout.astro';
       let out = String(text || '');
       for (const pair of LEGACY_COPY) out = out.split(pair[0]).join(pair[1]);
       return out;
+    }
+
+    // The page header must never promise a term the live catalog is not
+    // selling. Read the same array the cards render from: if anything payable
+    // is one-time, say so plainly; otherwise every plan renews. This keeps
+    // the copy true whether the server is serving the monthly catalog or an
+    // older build that still lists one-time packs.
+    function setRenewClaim(plans) {
+      const head = document.getElementById('renew-claim');
+      const foot = document.getElementById('renew-claim-foot');
+      const payable = [];
+      (plans || []).forEach(function (plan) {
+        (plan.prices || []).forEach(function (p) { if (p.amount > 0) payable.push(p); });
+      });
+      const hasOneTime = payable.some(function (p) { return p.oneTime; });
+      const hasRenewing = payable.some(function (p) { return !p.oneTime; });
+      // Constant strings only — no catalog value is interpolated into markup.
+      const portal = '<a href="https://billing.stripe.com/p/login/fZu3cv4lqaqncMIauIbMQ00" target="_blank" rel="noopener" class="text-[#a855f7] hover:underline">billing portal</a>';
+      let headHtml;
+      let footText;
+      if (hasRenewing && hasOneTime) {
+        headHtml = 'Monthly plans renew automatically, and you can upgrade, downgrade or cancel any time from the ' + portal + '; one-time packs charge once and never renew.';
+        footText = 'Monthly plans renew automatically and cancel any time from the billing portal; one-time packs charge once and never renew.';
+      } else if (hasOneTime) {
+        headHtml = 'One-time packs charge once and never renew.';
+        footText = 'One-time packs charge once and never renew.';
+      } else {
+        headHtml = 'Every plan renews automatically, monthly or yearly, and you can upgrade, downgrade or cancel any time from the ' + portal + '.';
+        footText = 'Every plan renews automatically — monthly or yearly — and cancels any time from the billing portal.';
+      }
+      if (head) {
+        head.innerHTML = headHtml;
+        head.dataset.state = hasOneTime ? (hasRenewing ? 'mixed' : 'onetime') : 'renewing';
+      }
+      if (foot) foot.textContent = footText;
     }
 
     function money(cents) {
@@ -682,6 +714,7 @@ import Layout from '../layouts/Layout.astro';
           const btc = out[1];
           const plans = (data && data.plans) || [];
           if (!plans.length) throw new Error('empty catalog');
+          setRenewClaim(plans);
           grid.textContent = '';
           plans.forEach(function (plan, i) { grid.appendChild(planCard(plan, btc, i === FEATURED_INDEX)); });
         })

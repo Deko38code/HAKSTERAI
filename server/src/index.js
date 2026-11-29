@@ -11498,11 +11498,13 @@ app.post('/api/stripe/checkout', async (req, res) => {
     // trial and metadata are untouched — and only the URL contract differs:
     // an embedded session takes return_url, has no cancel_url, and the browser
     // mounts its client_secret. Nothing else about the money changes.
+    // Stripe's live API now names this mode `embedded_page`; the older
+    // `embedded` value is rejected outright ("no longer supported").
     const embedded = req.body?.embedded === true;
     const successPath = `${origin}${successTarget}${successTarget.includes('?') ? '&' : '?'}checkout=success&plan=${plan.id}&session_id={CHECKOUT_SESSION_ID}`;
     const sessionParams = {
       mode: oneTime ? 'payment' : 'subscription',
-      ...(embedded ? { ui_mode: 'embedded' } : {}),
+      ...(embedded ? { ui_mode: 'embedded_page' } : {}),
       ...(introDiscount ? { discounts: introDiscount } : {}),
       line_items: [lineItem],
       integration_identifier: `haksterai_web_${Array.from({ length: 8 }, () => 'abcdefghijklmnopqrstuvwxyz'[crypto.randomInt(26)]).join('')}`,
