@@ -233,7 +233,20 @@ function paidState(userId, settings) {
     else if (sub.status === 'cancelled') reason = inGrace ? 'cancelled — inside grace period' : 'subscription cancelled';
     else if (sub.status === 'expired' || (end > 0 && t > end + grace)) reason = 'subscription expired';
     else reason = `subscription status ${sub.status}`;
-    return { paid, plan: sub.plan || null, status: sub.status, paidUntil: end || null, reason, source: 'stripe', cancelling: !!sub.cancel_at_period_end };
+    // The real catalog plan id (e.g. a tracker tier) lives in the subscription
+    // metadata's catalog_plan; sub.plan holds the coarse accountPlan it maps to
+    // (users.plan CHECK). Read it without disturbing the row above, so a missing
+    // column or unparseable metadata just falls back to sub.plan.
+    let catalogPlan = sub.plan || null;
+    try {
+      const row = db.prepare(
+        `SELECT metadata FROM subscriptions WHERE user_id = ?
+          ORDER BY COALESCE(current_period_end, 0) DESC LIMIT 1`
+      ).get(userId);
+      const parsed = row && row.metadata ? JSON.parse(row.metadata) : null;
+      if (parsed && parsed.catalog_plan) catalogPlan = String(parsed.catalog_plan);
+    } catch { /* keep sub.plan */ }
+    return { paid, plan: sub.plan || null, catalogPlan, status: sub.status, paidUntil: end || null, reason, source: 'stripe', cancelling: !!sub.cancel_at_period_end };
   }
 
   const user = findUser({ userId });

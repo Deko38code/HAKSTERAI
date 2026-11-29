@@ -1059,6 +1059,71 @@ const PRICING_CATALOG = [
       unitAmount: 1085, seatsIncluded: 1000, lookupKey: 'haksterai_team_25_monthly',
     }],
   },
+  // ── Tracker plans (owner 2026-11-30: "keep all my prices just add the new ones
+  // we need for bot you build"). These price the KIMCHI token sentinel and the
+  // top-coin bots on /tracker. Every existing plan above is untouched. The group
+  // 'tracker' is what planIncludesTracker() derives from, so a new or repriced
+  // tier is data, not code (§26.5). accountPlan keeps users.plan inside its CHECK
+  // constraint; 'starter_plus' sits under the $20 CLI line, so a tracker plan can
+  // never grant the CLI by accident (§19.3), and the plans page is told so.
+  {
+    id: 'tracker_watch',
+    name: 'Tracker Watch',
+    accountPlan: 'free',
+    group: 'tracker',
+    description: 'The live /tracker page — token and coin boards, plus Bitcoin, market and network stats. Read-only, no account needed.',
+    features: [
+      'Live KIMCHI token board',
+      'Top-coin price & momentum board',
+      'Bitcoin, market and network stats',
+      'Public alert feed',
+    ],
+    prices: [{
+      id: 'tracker_watch_monthly', name: 'Free', billingCycle: 'monthly',
+      amount: 0, currency: 'usd', lookupKey: 'haksterai_tracker_watch_monthly',
+      stripePriceId: process.env.STRIPE_PRICE_TRACKER_WATCH || null,
+    }],
+  },
+  {
+    id: 'tracker_pro',
+    name: 'Tracker Pro',
+    accountPlan: 'starter_plus',
+    group: 'tracker',
+    description: 'Control the sentinel: add and remove watched tokens, pin or exclude coins, and follow the live 90-second cycle yourself.',
+    features: [
+      'Everything in Watch',
+      'Add and remove watched tokens',
+      'Pin or exclude coins in the top-coin bot',
+      'Cancel anytime',
+    ],
+    prices: [{
+      id: 'tracker_pro_monthly', name: 'Tracker Pro Monthly', billingCycle: 'monthly',
+      amount: 2900, currency: 'usd', inlineRecurring: true,
+      note: 'Tracker plan — cancel anytime',
+      lookupKey: 'haksterai_tracker_pro_monthly',
+      stripePriceId: process.env.STRIPE_PRICE_TRACKER_PRO || null,
+    }],
+  },
+  {
+    id: 'tracker_desk',
+    name: 'Tracker Desk',
+    accountPlan: 'starter_plus',
+    group: 'tracker',
+    description: 'Pro for a trading desk: the same live signal, plus priority support and custom-token requests handled by our team.',
+    features: [
+      'Everything in Pro',
+      'Priority support',
+      'Custom-token requests handled for you',
+      'Cancel anytime',
+    ],
+    prices: [{
+      id: 'tracker_desk_monthly', name: 'Tracker Desk Monthly', billingCycle: 'monthly',
+      amount: 9900, currency: 'usd', inlineRecurring: true,
+      note: 'Tracker plan — cancel anytime',
+      lookupKey: 'haksterai_tracker_desk_monthly',
+      stripePriceId: process.env.STRIPE_PRICE_TRACKER_DESK || null,
+    }],
+  },
 ];
 
 // ── CLI + API entitlement ───────────────────────────────────────────────────
@@ -1113,7 +1178,11 @@ function planPriceHasCli(price) {
 }
 function planIncludesCli(planId) {
   const plan = PRICING_CATALOG.find((p) => p.id === String(planId || '').toLowerCase());
-  return !!(plan && (plan.prices || []).some(planPriceHasCli));
+  // A tracker tier never carries the CLI, whatever its price — its accountPlan is
+  // under the $20 line by design (§19.3), and this guard keeps that true even if
+  // a future edit repriced one above it or passed a tracker id in directly.
+  if (!plan || plan.group === 'tracker') return false;
+  return (plan.prices || []).some(planPriceHasCli);
 }
 // One answer for "may this account run the CLI", used by the request guard, the
 // CLI install page and the owner's key console. The verified subscription row —
@@ -1199,10 +1268,15 @@ function requireCliEntitlement(req, res, next) {
 // ── Tracker entitlement — the token sentinel's own gate (owner, 2026-11-30).
 // Modeled on planIncludesCli: which plans carry the tracker is DERIVED from the
 // catalog via each plan's `group: 'tracker'`, so adding or repricing a tier is
-// data, not code (§26.5). Until a plan carries that group the tracker is
-// owner/admin-only — the honest state for a product with no priced tiers yet.
+// data, not code (§26.5). A $0 display tier (Tracker Watch) stays group 'tracker'
+// so it shows on /plans, but only a priced tier unlocks the write routes — the
+// free experience is the public /tracker page, which needs no account at all.
 function trackerPlanIds() {
-  return new Set(PRICING_CATALOG.filter((p) => p.group === 'tracker').map((p) => p.id));
+  return new Set(
+    PRICING_CATALOG
+      .filter((p) => p.group === 'tracker' && (p.prices || []).some((pr) => Number(pr.amount) > 0))
+      .map((p) => p.id),
+  );
 }
 function planIncludesTracker(planId) {
   return trackerPlanIds().has(String(planId || '').toLowerCase());
@@ -1211,6 +1285,16 @@ function trackerEntitlementState(user) {
   if (!user) return { included: false, reason: 'no account' };
   try { if (isOwnerUser(user)) return { included: true, reason: 'owner account' }; } catch (_) { /* helper may load later */ }
   if (String(user.role || '').toLowerCase() === 'admin') return { included: true, reason: 'admin account' };
+  // The subscription's real catalog plan decides first (mirrors cliEntitlementState).
+  // users.plan holds a coarse accountPlan that cannot carry a tracker id, so the
+  // tracker plan is read from the subscription metadata's `catalog_plan`.
+  let state = null;
+  try { state = accessGuard.paidState(user.id); } catch (_) { state = null; }
+  if (state && state.source === 'stripe') {
+    const planForTracker = state.catalogPlan || state.plan;
+    const inc = !!state.paid && planIncludesTracker(planForTracker);
+    return { included: inc, reason: inc ? `plan ${planForTracker} includes the tracker` : 'your subscription does not include a tracker plan' };
+  }
   const inc = planIncludesTracker(user.plan);
   return { included: inc, reason: inc ? `plan ${user.plan} includes the tracker` : `plan ${user.plan || 'free'} does not include the tracker` };
 }
@@ -10873,9 +10957,12 @@ app.get('/api/stripe/plans', async (_req, res) => {
           ...(Number.isFinite(price.tokens) ? { tokens: price.tokens } : {}),
           ...(price.perSeat ? { perSeat: true, seatsIncluded: price.seatsIncluded || null } : {}),
           ...(price.inlineRecurring ? { inlineRecurring: true } : {}),
+          ...(price.note ? { note: price.note } : {}),
           ...(price.introAmount ? { introAmount: price.introAmount, introLabel: price.introLabel || null } : {}),
           ...(price.trialDays ? { trialDays: price.trialDays, introLabel: price.introLabel || null } : {}),
-          cliIncluded: planPriceHasCli(price),
+          // A tracker plan never carries the CLI (its accountPlan is under the $20
+          // line), so the card must not advertise it (§50 — never promise a grant).
+          cliIncluded: plan.group !== 'tracker' && planPriceHasCli(price),
         })),
     })),
   });

@@ -359,7 +359,7 @@ import Layout from '../layouts/Layout.astro';
         if (p.inlineRecurring) {
           const note = document.createElement('div');
           note.className = 'text-[11px] text-[#94a3b8]';
-          note.textContent = (p.tokens ? p.tokens + ' AI calls a month · ' : '') + 'capped monthly plan, cancel anytime';
+          note.textContent = p.note || ((p.tokens ? p.tokens + ' AI calls a month · ' : '') + 'capped monthly plan, cancel anytime');
           priceBox.appendChild(note);
         }
         // Over $20/month includes the CLI and its API (server decides this from
