@@ -66,6 +66,19 @@ import Layout from '../layouts/Layout.astro';
         </div>
       </section>
 
+      <!-- Top-coin bots — price/momentum sentinels for the majors -->
+      <section class="mb-6 rounded-2xl border border-[#1e1e2e] bg-[#111118] p-4 sm:p-5">
+        <div class="flex flex-wrap items-baseline justify-between gap-2 mb-3">
+          <h2 class="text-base font-semibold flex flex-wrap items-center gap-2">
+            <span class="text-[#f7931a]">🪙</span> Top coins <span class="text-xs font-normal text-[#64748b]">momentum sentinel · CoinGecko</span>
+          </h2>
+          <span id="coins-updated" class="text-[11px] text-[#64748b]">connecting…</span>
+        </div>
+        <div id="coins-panel" class="overflow-x-auto -mx-1 px-1">
+          <div class="text-sm text-[#94a3b8] px-1">Loading top coins…</div>
+        </div>
+      </section>
+
       <!-- Token cards -->
       <div id="cards" class="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
         <div class="rounded-2xl border border-[#1e1e2e] bg-[#111118] p-5 text-sm text-[#94a3b8]">Loading the sentinel…</div>
@@ -417,6 +430,88 @@ import Layout from '../layouts/Layout.astro';
         .catch(function () { renderMarket(null); });
     }
 
+    // ---- top-coin bots ------------------------------------------------
+    function verdictColor2(v) {
+      if (v === 'up-trend' || v === 'turning-up') return '#00ff41';
+      if (v === 'down-trend' || v === 'turning-down') return '#ef4444';
+      if (v === 'mixed') return '#f59e0b';
+      return '#94a3b8';
+    }
+
+    function renderCoins(st) {
+      var box = document.getElementById('coins-panel');
+      var upd = document.getElementById('coins-updated');
+      if (!box) return;
+      var coins = (st && st.coins) || [];
+      if (!coins.length) {
+        box.textContent = '';
+        var e = document.createElement('div');
+        e.className = 'text-sm text-[#94a3b8] px-1';
+        e.textContent = (st && st.lastError)
+          ? 'Coin bots are starting up — first live read lands within a minute.'
+          : 'Coin bots warming up — the top-coin board fills in on its own.';
+        box.appendChild(e);
+        if (upd) upd.textContent = (st && st.lastError) ? 'source error · retrying' : 'warming…';
+        return;
+      }
+
+      box.textContent = '';
+      var table = document.createElement('div');
+      table.className = 'min-w-[520px]';
+
+      // Header row
+      var head = document.createElement('div');
+      head.className = 'grid grid-cols-[2.2rem_1fr_5.5rem_4.5rem_4.5rem_5rem] gap-2 px-1 pb-1.5 text-[10px] uppercase tracking-wide text-[#64748b]';
+      ['#', 'Coin', 'Price', '1h', '24h', 'Momentum'].forEach(function (h) {
+        var c = document.createElement('div'); c.textContent = h;
+        if (h === 'Price' || h === '1h' || h === '24h') c.className = 'text-right';
+        if (h === 'Momentum') c.className = 'text-right';
+        head.appendChild(c);
+      });
+      table.appendChild(head);
+
+      coins.forEach(function (c) {
+        var row = document.createElement('div');
+        row.className = 'grid grid-cols-[2.2rem_1fr_5.5rem_4.5rem_4.5rem_5rem] gap-2 items-center border-t border-[#1e1e2e] py-1.5 px-1 text-xs';
+
+        var rank = document.createElement('div'); rank.className = 'text-[#64748b] font-mono'; rank.textContent = c.rank == null ? '—' : c.rank;
+        var name = document.createElement('div'); name.className = 'min-w-0 flex items-baseline gap-1.5';
+        var sym = document.createElement('span'); sym.className = 'font-semibold text-[#e2e8f0]'; sym.textContent = c.symbol || c.id;
+        var nm = document.createElement('span'); nm.className = 'text-[11px] text-[#64748b] truncate'; nm.textContent = c.name || '';
+        name.appendChild(sym); name.appendChild(nm);
+
+        var price = document.createElement('div'); price.className = 'text-right font-mono text-[#e2e8f0]'; price.textContent = bigUsd(c.priceUsd);
+        var h1 = document.createElement('div'); h1.className = 'text-right font-mono'; h1.style.color = pctColor(c.chg1hPct); h1.textContent = pct(c.chg1hPct);
+        var h24 = document.createElement('div'); h24.className = 'text-right font-mono'; h24.style.color = pctColor(c.chg24Pct); h24.textContent = pct(c.chg24Pct);
+        var vd = document.createElement('div'); vd.className = 'text-right';
+        var badge = document.createElement('span');
+        badge.className = 'inline-block rounded-full px-1.5 py-0.5 text-[10px] font-semibold';
+        badge.style.color = verdictColor2(c.verdict);
+        badge.style.border = '1px solid ' + verdictColor2(c.verdict) + '55';
+        badge.textContent = c.verdict || '—';
+        vd.appendChild(badge);
+
+        [rank, name, price, h1, h24, vd].forEach(function (el) { row.appendChild(el); });
+        table.appendChild(row);
+      });
+
+      box.appendChild(table);
+
+      if (upd) {
+        upd.textContent = (st.stale ? 'stale · last good ' : 'updated ') + ago(st.lastRunAt) +
+          (st.intervalMs ? ' · ' + Math.round(st.intervalMs / 1000) + 's cycle' : '') +
+          (st.coinCount ? ' · ' + st.coinCount + ' coins' : '');
+        upd.style.color = st.stale ? '#f59e0b' : '#64748b';
+      }
+    }
+
+    function loadCoins() {
+      fetch(API + '/api/tracker/coins', { cache: 'no-store' })
+        .then(function (r) { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); })
+        .then(renderCoins)
+        .catch(function () { renderCoins(null); });
+    }
+
     // ---- plans + value comparison ---------------------------------------
     var TIERS = [
       { id: 'watch',  name: 'Watch',  price: 0,   blurb: 'Daily digest, one token', feats: ['1 token', '15-min checks', 'Discord digest'] },
@@ -513,7 +608,7 @@ import Layout from '../layouts/Layout.astro';
       });
     })();
 
-    loadStatus(); loadAlerts(); loadMarket(); loadPlans(); calcValue();
-    setInterval(function () { loadStatus(); loadAlerts(); loadMarket(); }, 60000);
+    loadStatus(); loadAlerts(); loadMarket(); loadCoins(); loadPlans(); calcValue();
+    setInterval(function () { loadStatus(); loadAlerts(); loadMarket(); loadCoins(); }, 60000);
   </script>
 </Layout>

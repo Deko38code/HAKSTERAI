@@ -255,6 +255,7 @@ const bankSync = require('./bankSync');
 // append-only alerts (owner, 2026-11-30: "make and build a kim-chi bot to on
 // our platform"). Read-only public data; it never restarts anything (§37, §45).
 const kimchiBot = require('./kimchiBot');
+const coinBots = require('./coinBots');
 // Live Bitcoin / market / network statistics for the KIMCHI Bot (owner,
 // 2026-11-30: "have all bitcoin stats real time coin gecko etc"). One shared
 // CoinGecko + mempool.space snapshot per minute, cached and served to every
@@ -4628,6 +4629,39 @@ app.post('/api/tracker/watch', requireSignedIn, requireTrackerEntitlement, (req,
 app.delete('/api/tracker/watch/:address', requireSignedIn, requireTrackerEntitlement, (req, res) => {
   try { res.json(kimchiBot.removeToken(req.params.address)); }
   catch (err) { res.status(400).json({ error: err && err.message }); }
+});
+
+// ── Top-coin bots — price/momentum sentinels for the majors (owner 2026-11-30:
+// "build bitcoin bots for top coins"). One CoinGecko markets call per cycle
+// covers every coin; reads are public so /tracker works for anyone, and the
+// watch set (size + pinned/excluded coins) is owner-entitled to change. Every
+// value is measured or null — nothing is invented (§10, §13). No third-party
+// infrastructure is probed; public market data only.
+app.get('/api/tracker/coins', (_req, res) => {
+  try { res.json(coinBots.status()); }
+  catch (err) { res.status(500).json({ error: 'coin bots status unavailable', detail: err && err.message }); }
+});
+app.get('/api/tracker/coins/alerts', (req, res) => {
+  try { res.json({ alerts: coinBots.alerts(Number(req.query.limit) || 40) }); }
+  catch (err) { res.status(500).json({ error: 'coin bot alerts unavailable', detail: err && err.message }); }
+});
+app.get('/api/tracker/coins/health', (_req, res) => {
+  try { res.json(coinBots.health()); }
+  catch (err) { res.status(500).json({ error: 'coin bot health unavailable', detail: err && err.message }); }
+});
+app.get('/api/tracker/coins/:id', (req, res) => {
+  try {
+    const detail = coinBots.coin(req.params.id);
+    if (!detail) return res.status(404).json({ error: 'coin not watched' });
+    res.json(detail);
+  } catch (err) { res.status(500).json({ error: 'coin detail unavailable', detail: err && err.message }); }
+});
+app.post('/api/tracker/coins/config', requireSignedIn, requireTrackerEntitlement, (req, res) => {
+  try {
+    const body = req.body || {};
+    const next = coinBots.saveConfig({ topN: body.topN, extras: body.extras, exclude: body.exclude });
+    res.json({ ok: true, config: next });
+  } catch (err) { res.status(400).json({ error: err && err.message }); }
 });
 
 // ── Skills list for the command palette / dashboard ──
@@ -15354,6 +15388,16 @@ function startServer(delay = 2000) {
       if (ms && ms.running) console.log('  ✓ Market stats scheduled (Bitcoin + global + network, 60 s cache)');
     } catch (e) {
       console.warn('  ⚠ Market stats failed to start:', e.message);
+    }
+
+    // Top-coin bots — one CoinGecko markets call every 2 min for the majors
+    // (COIN_BOTS=off disables). Writes only its own data files and never
+    // restarts anything (§37, §45).
+    try {
+      const cbs = coinBots.start({ intervalMs: 120 * 1000 });
+      if (cbs && cbs.running) console.log('  ✓ Coin bots scheduled (top coins, 2-min cycle)');
+    } catch (e) {
+      console.warn('  ⚠ Coin bots failed to start:', e.message);
     }
 
     // Start the continuous git exposure watcher (6h interval, ~/bin/secret-scan.sh)
