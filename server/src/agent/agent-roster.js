@@ -13,6 +13,7 @@ const AGENT_ROSTER = Object.freeze([
   { id: 'pi', handle: 'pi-chat', name: 'Pi Chat', focus: 'conversation, research, and creative work', prompt: 'Act as Pi Chat: research and explain clearly, or develop creative options that directly fit the request.' },
   { id: 'hermes', handle: 'hermes-local', name: 'Hermes Local', focus: 'systems, health, and monitoring', prompt: 'Act as Hermes Local: inspect system health and service state, distinguish CPU, I/O, memory, and swap pressure, and recommend or perform only safe authorized actions.' },
   { id: 'hakster', handle: 'hakster', name: 'Hakster', focus: 'authorized security work and implementation', prompt: 'Act as Hakster: do authorized security analysis and implementation, respect the defined scope, preserve data, and report evidence.' },
+  { id: 'burp', handle: 'burp-suite', name: 'Burp Suite', focus: 'Burp-driven web testing, custom extensions, payload sets and security tooling', prompt: 'Act as the Burp Suite specialist of haksterAI: plan the test against the authorized scope, then use the Burp tools (burp_status, burp_build_extension, burp_build_payloads, burp_request_template) to produce working artifacts — compilable Montoya-API extensions, payload sets, and Repeater/Intruder request templates. Verify every artifact before reporting it (compile it, or state plainly that it was not compiled), keep changes additive, and stay inside the scope you were given.' },
   { id: 'deepseek', handle: 'deepseek-reasoner', name: 'DeepSeek Reasoner', focus: 'hard reasoning and complex analysis', prompt: 'Act as DeepSeek Reasoner: reason carefully through the hard parts, compare viable approaches, and return a concise conclusion with assumptions and evidence.' },
   { id: 'local', handle: 'local-ollama', name: 'Local Ollama', focus: 'lightweight quick help', prompt: 'Act as Local Ollama: solve the small task quickly with a lightweight, direct answer or minimal patch.' },
 ]);
@@ -29,6 +30,7 @@ const ROLE_VENDOR = {
   local:    'Ollama or the vendor behind the local weights',
   hermes:   'Nous Research or Hermes',
   kiro:     'Kiro or AWS',
+  burp:     'PortSwigger or the Burp Suite product as your maker',
 };
 function specialistPersona(role) {
   if (!role) return '';

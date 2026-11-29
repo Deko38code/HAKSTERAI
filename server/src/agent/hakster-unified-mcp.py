@@ -369,6 +369,48 @@ def get_tool_list() -> list[dict]:
                 },
             },
         },
+        {
+            "name": "burp_status",
+            "description": "Report live Burp Suite state honestly: which Burp endpoints are listening (MCP server extension :9876, Pro REST API :1337, local + Parrot) and where a burpsuite binary is installed. Read-only probe; starts nothing.",
+            "inputSchema": {"type": "object", "properties": {}, "additionalProperties": False},
+        },
+        {
+            "name": "burp_build_extension",
+            "description": "Generate a complete, compilable Burp Suite extension (Montoya API) for a purpose: http-listener, scanner-check, context-menu, intruder-payload, suite-tab. Returns Java source plus a build script. Load the built jar via Extensions -> Add -> Java.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "purpose": {"type": "string", "description": "http-listener | scanner-check | context-menu | intruder-payload | suite-tab"},
+                    "class_name": {"type": "string", "description": "Optional Java class name (default derived from purpose)."},
+                    "payloads": {"type": "array", "items": {"type": "string"}, "description": "For intruder-payload: the payload list to embed."},
+                },
+                "required": ["purpose"],
+                "additionalProperties": False,
+            },
+        },
+        {
+            "name": "burp_build_payloads",
+            "description": "Return a tested payload set for a vulnerability class (sqli, xss, ssti, ssrf, lfi, openredirect, cmdinj, xxe, nosqli, crlf) with URL-encoded variants. Use 'list' to enumerate kinds.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "kind": {"type": "string", "description": "Vulnerability class, or 'list'."},
+                    "encoded": {"type": "boolean", "description": "Include URL-encoded variants (default true).", "default": True},
+                },
+                "required": ["kind"],
+                "additionalProperties": False,
+            },
+        },
+        {
+            "name": "burp_request_template",
+            "description": "Return a raw HTTP request template for Burp Repeater, by kind: get, post-form, post-json, post-xml, multipart, websocket. Use 'list' to enumerate kinds.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {"kind": {"type": "string", "description": "Template kind, or 'list'."}},
+                "required": ["kind"],
+                "additionalProperties": False,
+            },
+        },
     ])
 
     # Add browser tools
@@ -692,6 +734,46 @@ def handle_tool(name: str, args: dict) -> dict:
             return {"content": [{"type": "text", "text": out}]}
         except Exception as e:
             return {"content": [{"type": "text", "text": f"Failed to start registrar: {e}"}], "isError": True}
+
+
+    # ── Burp Suite toolkit ────────────────────────────────────────────────
+    if name == "burp_status":
+        try:
+            import burp_toolkit
+            return {"content": [{"type": "text", "text": json.dumps(burp_toolkit.burp_status(), indent=2)}]}
+        except Exception as e:
+            return {"content": [{"type": "text", "text": f"burp_status error: {e}"}], "isError": True}
+
+    if name == "burp_build_extension":
+        try:
+            import burp_toolkit
+            ext = burp_toolkit.build_extension(
+                args.get("purpose", ""),
+                args.get("class_name"),
+                args.get("payloads"),
+            )
+            out = (f"# {ext['filename']} ({ext['api']})\n\n```java\n{ext['source']}\n```\n\n"
+                   f"## build.sh\n\n```sh\n{ext['build_script']}\n```\n")
+            return {"content": [{"type": "text", "text": out}]}
+        except Exception as e:
+            return {"content": [{"type": "text", "text": f"burp_build_extension error: {e}"}], "isError": True}
+
+    if name == "burp_build_payloads":
+        try:
+            import burp_toolkit
+            enc = args.get("encoded", True)
+            return {"content": [{"type": "text", "text": json.dumps(
+                burp_toolkit.build_payloads(args.get("kind", ""), bool(enc)), indent=2)}]}
+        except Exception as e:
+            return {"content": [{"type": "text", "text": f"burp_build_payloads error: {e}"}], "isError": True}
+
+    if name == "burp_request_template":
+        try:
+            import burp_toolkit
+            return {"content": [{"type": "text", "text": json.dumps(
+                burp_toolkit.request_template(args.get("kind", "")), indent=2)}]}
+        except Exception as e:
+            return {"content": [{"type": "text", "text": f"burp_request_template error: {e}"}], "isError": True}
 
 
     # Browser + captcha tools (all in BROWSER_TOOLS)

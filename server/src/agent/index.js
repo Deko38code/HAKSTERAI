@@ -4185,7 +4185,7 @@ let TOOLS = [
               properties: {
                 goal: { type: 'string', description: 'What this sub-agent should accomplish' },
                 name: { type: 'string', description: 'Short name for this task (e.g. "check-ports", "fix-auth")' },
-                agent_type: { type: 'string', enum: AGENT_TYPES, description: 'Optional specialist: claude, kiro, codex, copilot, phantom, phantom-claw, phantom-cli, pi, hermes, hakster, deepseek, or local.' },
+                agent_type: { type: 'string', enum: AGENT_TYPES, description: 'Optional specialist: claude, kiro, codex, copilot, phantom, phantom-claw, phantom-cli, pi, hermes, hakster, burp, deepseek, or local.' },
               },
               required: ['goal'],
             },

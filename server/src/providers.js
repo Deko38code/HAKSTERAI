@@ -2606,7 +2606,7 @@ const AGENT_TOOLS = [
         type: 'object',
         properties: {
           task: { type: 'string', description: 'The task description for the sub-agent' },
-          agent_type: { type: 'string', enum: require('./agent/agent-roster').AGENT_TYPES, description: 'Optional role ID: claude, kiro, codex, copilot, phantom, phantom-claw, phantom-cli, pi, hermes, hakster, deepseek, local.' },
+          agent_type: { type: 'string', enum: require('./agent/agent-roster').AGENT_TYPES, description: 'Optional role ID: claude, kiro, codex, copilot, phantom, phantom-claw, phantom-cli, pi, hermes, hakster, burp, deepseek, local.' },
         },
         required: ['task'],
       },
