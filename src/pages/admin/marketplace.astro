@@ -1,0 +1,170 @@
+---
+import Layout from '../../layouts/Layout.astro';
+---
+
+<Layout title="Admin — Marketplace Security | haksterAi" description="Owner-only read-only posture audit of the Telegram marketplace: no unverified, unpriceable or placeholder listings are public.">
+  <main class="mx-auto min-h-screen max-w-7xl px-5 pb-16 pt-28 text-slate-100">
+    <nav class="mb-5 text-sm text-slate-500"><a href="/" class="hover:text-violet-300">Home</a><span class="px-2">›</span><span class="text-amber-300">Admin</span><span class="px-2">›</span><span class="text-slate-300">Marketplace Security</span></nav>
+
+    <section class="rounded-3xl border border-violet-300/20 bg-gradient-to-br from-[#17151f] to-[#0c0c12] p-5 sm:p-8">
+      <div class="flex flex-wrap items-start justify-between gap-4">
+        <div class="min-w-0">
+          <p class="mb-2 text-xs font-bold uppercase tracking-[.25em] text-violet-300">Owner-only controls</p>
+          <h1 class="text-2xl font-bold sm:text-3xl">🛡️ Marketplace Security</h1>
+          <p class="mt-3 max-w-3xl text-sm leading-6 text-slate-400">
+            A read-only posture audit of the Telegram marketplace. It changes no listing, price,
+            consent or file — it only reports what is live: every public item is complete and
+            HTTPS, nothing public is a placeholder or a self-test row, prices come from the
+            catalogue, published <code class="text-slate-300">site_url</code>s answer, and no
+            backup file is served from <code class="text-slate-300">public/</code>.
+          </p>
+        </div>
+        <span id="ms-auth" class="shrink-0 rounded-full border border-white/10 bg-white/5 px-3 py-1.5 text-xs text-slate-400">Verifying owner…</span>
+      </div>
+
+      <div class="mt-6 flex flex-wrap items-center gap-3">
+        <button id="ms-run" type="button" class="min-h-11 rounded-xl bg-violet-500 px-5 py-2.5 text-sm font-bold text-white hover:bg-violet-400 disabled:cursor-not-allowed disabled:opacity-40" disabled>Re-check now (fresh)</button>
+        <span id="ms-meta" role="status" aria-live="polite" class="text-xs text-slate-400">Loading the last audit…</span>
+      </div>
+
+      <div id="ms-verdict" class="mt-5 hidden rounded-xl border p-4 text-sm"></div>
+
+      <div id="ms-summary" class="mt-5 grid grid-cols-2 gap-3 sm:grid-cols-4" aria-label="Marketplace counts"></div>
+
+      <h2 class="mt-7 text-sm font-bold uppercase tracking-wider text-slate-400">Checks</h2>
+      <ul id="ms-checks" class="mt-3 space-y-2" aria-label="Posture checks"></ul>
+
+      <div id="ms-findings" class="mt-5 hidden rounded-xl border border-amber-300/20 bg-amber-300/5 p-4"></div>
+
+      <p class="mt-6 rounded-xl border border-white/10 bg-black/20 p-3 text-xs leading-5 text-slate-400">
+        Read-only by construction: this page calls <code class="text-slate-300">GET /api/admin/security/marketplace</code>
+        with your owner key and renders the answer. Nothing here can publish, edit or delete a listing,
+        and the audit never writes to the catalogue, to Junkalot, to PhantomIDE or to another project.
+      </p>
+    </section>
+  </main>
+
+  <script>
+    const apiBase = window.location.port === '4321' ? 'http://localhost:3579' : '';
+    const token = localStorage.getItem('hakster_google_token') || localStorage.getItem('hakster_api_key') || '';
+    const authBadge = document.getElementById('ms-auth') as HTMLSpanElement;
+    const runBtn = document.getElementById('ms-run') as HTMLButtonElement;
+    const meta = document.getElementById('ms-meta') as HTMLSpanElement;
+    const verdict = document.getElementById('ms-verdict') as HTMLDivElement;
+    const summary = document.getElementById('ms-summary') as HTMLDivElement;
+    const checksEl = document.getElementById('ms-checks') as HTMLUListElement;
+    const findingsEl = document.getElementById('ms-findings') as HTMLDivElement;
+
+    const STATE_STYLE: Record<string, string> = {
+      ok: 'border-[#00ff41]/40 bg-[#00ff41]/10 text-[#00ff41]',
+      warn: 'border-amber-300/40 bg-amber-300/10 text-amber-200',
+      fail: 'border-rose-400/40 bg-rose-400/10 text-rose-200',
+    };
+
+    function esc(value: unknown): string {
+      return String(value == null ? '' : value).replace(/[&<>"']/g, (c) => (
+        { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' } as Record<string, string>
+      )[c] || c);
+    }
+
+    function stamp(iso: string): string {
+      const d = new Date(iso);
+      if (isNaN(d.getTime())) return '';
+      const secs = Math.max(0, Math.round((Date.now() - d.getTime()) / 1000));
+      const rel = secs < 90 ? secs + 's ago' : secs < 5400 ? Math.round(secs / 60) + ' min ago' : Math.round(secs / 3600) + ' h ago';
+      return d.toISOString().slice(0, 16).replace('T', ' ') + ' UTC · ' + rel;
+    }
+
+    function renderSummary(rows: Record<string, number>): void {
+      const labels: Record<string, string> = {
+        items: 'Listings', public: 'Public', published: 'Published', hidden: 'Hidden',
+        drafts: 'Drafts', testRows: 'Test rows', servedBackups: 'Served backups', consents: 'Consents',
+      };
+      summary.innerHTML = Object.keys(labels)
+        .filter((k) => rows[k] != null)
+        .map((k) => (
+          '<div class="rounded-xl border border-white/10 bg-black/20 p-3">' +
+          '<div class="text-[10px] font-semibold uppercase tracking-wider text-slate-500">' + esc(labels[k]) + '</div>' +
+          '<div class="mt-1 text-xl font-bold text-slate-100">' + esc(rows[k]) + '</div></div>'
+        )).join('');
+    }
+
+    function renderChecks(rows: Array<Record<string, any>>): void {
+      checksEl.innerHTML = rows.map((c) => {
+        const state = String(c.state || 'warn');
+        const cls = STATE_STYLE[state] || STATE_STYLE.warn;
+        return '<li class="rounded-xl border border-white/10 bg-black/20 p-3">' +
+          '<div class="flex flex-wrap items-center gap-2">' +
+          '<span class="rounded-full border px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider ' + cls + '">' + esc(state) + '</span>' +
+          '<span class="min-w-0 flex-1 text-sm font-semibold text-slate-200">' + esc(c.label) + '</span></div>' +
+          '<p class="mt-1 break-words text-xs leading-5 text-slate-400">' + esc(c.detail) + '</p></li>';
+      }).join('');
+    }
+
+    async function load(fresh: boolean): Promise<void> {
+      runBtn.disabled = true;
+      meta.textContent = fresh ? 'Running a fresh audit…' : 'Loading the last audit…';
+      try {
+        const res = await fetch(apiBase + '/api/admin/security/marketplace' + (fresh ? '?fresh=1' : ''), {
+          headers: { 'x-api-key': token }, cache: 'no-store',
+        });
+        if (res.status === 401 || res.status === 403) {
+          authBadge.textContent = 'Owner key rejected — sign in as the owner';
+          authBadge.className = 'shrink-0 rounded-full border border-rose-400/40 bg-rose-400/10 px-3 py-1.5 text-xs text-rose-200';
+          meta.textContent = '';
+          return;
+        }
+        if (res.status === 404) {
+          authBadge.textContent = 'Owner';
+          authBadge.className = 'shrink-0 rounded-full border border-amber-300/40 bg-amber-300/10 px-3 py-1.5 text-xs text-amber-200';
+          meta.textContent = 'This audit route is not live on the running server yet — it ships with the next server restart.';
+          return;
+        }
+        if (!res.ok) throw new Error('HTTP ' + res.status);
+        const data = await res.json();
+        authBadge.textContent = 'Owner';
+        authBadge.className = 'shrink-0 rounded-full border border-[#00ff41]/40 bg-[#00ff41]/10 px-3 py-1.5 text-xs text-[#00ff41]';
+
+        const ok = !!data.ok;
+        verdict.className = 'mt-5 rounded-xl border p-4 text-sm ' + (ok
+          ? 'border-[#00ff41]/40 bg-[#00ff41]/10 text-[#b9ffd0]'
+          : 'border-rose-400/40 bg-rose-400/10 text-rose-100');
+        verdict.textContent = ok
+          ? (data.verified === false ? 'Audit ran; link checks were skipped, so the result is unverified.' : 'All checks passed.')
+          : 'One or more checks failed — see the findings below.';
+        verdict.classList.remove('hidden');
+
+        renderSummary(data.summary || {});
+        renderChecks(Array.isArray(data.checks) ? data.checks : []);
+
+        const findings = Array.isArray(data.findings) ? data.findings : [];
+        if (findings.length) {
+          findingsEl.classList.remove('hidden');
+          findingsEl.innerHTML = '<div class="text-xs font-bold uppercase tracking-wider text-amber-200">Findings</div>' +
+            '<ul class="mt-2 space-y-1 text-xs leading-5 text-amber-100/90">' +
+            findings.map((f: string) => '<li>• ' + esc(f) + '</li>').join('') + '</ul>';
+        } else {
+          findingsEl.classList.add('hidden');
+          findingsEl.innerHTML = '';
+        }
+
+        meta.textContent = 'Audit ' + stamp(String(data.at || '')) + ' · ' + (data.ms != null ? data.ms + ' ms' : '');
+      } catch (err: any) {
+        meta.textContent = 'Audit could not be loaded (' + String(err && err.message || 'network') + '). Try again in a moment.';
+      } finally {
+        runBtn.disabled = !token;
+      }
+    }
+
+    authBadge.addEventListener('click', () => load(true), { once: false });
+
+    if (!token) {
+      authBadge.textContent = 'Sign in as the owner to load the audit';
+      authBadge.className = 'shrink-0 rounded-full border border-amber-300/40 bg-amber-300/10 px-3 py-1.5 text-xs text-amber-200';
+      meta.textContent = '';
+    } else {
+      runBtn.addEventListener('click', () => load(true));
+      load(false);
+    }
+  </script>
+</Layout>
