@@ -645,7 +645,7 @@ import Layout from '../layouts/Layout.astro';
         row.className = 'flex flex-wrap items-center justify-between gap-2 sm:gap-3';
 
         const amount = document.createElement('div');
-        amount.className = 'text-xl font-bold whitespace-nowrap';
+        amount.className = 'text-xl font-bold whitespace-nowrap hkprice';
         amount.textContent = p.amount === 0 ? 'Free'
           : p.oneTime ? money(p.amount) + ' once'
           : p.perSeat ? money(p.amount) + '/seat/mo'
