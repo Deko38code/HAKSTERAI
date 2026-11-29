@@ -410,6 +410,9 @@ const IMAGE_REQUEST_TIMEOUT_MS = 85000;
 // Pollinations key answered 402 "Insufficient balance" in ~0.5 s and every
 // OpenRouter key answered 402 as well, so the operator saw an 85 s spinner
 // followed by a raw JSON blob — a stall with no true reason in it.
+// Corrected 2026-11-30: the free lane is a per-IP quota and DOES serve while the
+// key reads "Balance too low", so an empty account falls through to it (see
+// pollinationsImageFromUrl) rather than failing outright.
 const IMAGE_KEY_COOLDOWN_MS = 5 * 60 * 1000;
 let _pollinationsKeyBadUntil = 0;
 let _pollinationsKeyBadReason = '';
@@ -515,7 +518,26 @@ async function phantomImagegenGenerate({ prompt, model, size }) {
   };
 }
 
-async function pollinationsImageFetch({ prompt, model, size, quality, imageUrl, enhance = false, apiKey = '' }) {
+// Ask the same URL for the JSON refusal instead of the JPEG error card. Returns
+// { code, message } or null; never throws, never keeps a body.
+async function pollinationsRefusalJson(url, timeoutMs) {
+  try {
+    const response = await fetch(url, {
+      headers: { 'Accept': 'application/json', 'User-Agent': 'haksterAi/0.1 image-generator' },
+      signal: AbortSignal.timeout(Math.max(8000, Math.min(20000, Number(timeoutMs) || 20000))),
+    });
+    const text = await response.text();
+    if (!text || text.length > 4000) return null;
+    const parsed = JSON.parse(text);
+    const err = parsed && parsed.error;
+    if (err && typeof err === 'object') return { code: err.code || '', message: String(err.message || '') };
+    return null;
+  } catch (_) {
+    return null;
+  }
+}
+
+async function pollinationsImageFetch({ prompt, model, size, quality, imageUrl, enhance = false, apiKey = '', timeoutMs = IMAGE_REQUEST_TIMEOUT_MS }) {
   const dims = parseImageSize(size);
   const imageModel = (!model || model === 'dall-e-3' || model === 'gpt-image-1') ? (imageUrl ? 'kontext' : 'zimage') : model;
   const baseUrl = apiKey ? 'https://gen.pollinations.ai' : 'https://image.pollinations.ai';
@@ -535,11 +557,23 @@ async function pollinationsImageFetch({ prompt, model, size, quality, imageUrl, 
       'Accept': 'image/png,image/jpeg,image/*',
       'User-Agent': 'haksterAi/0.1 image-generator',
     },
-    signal: AbortSignal.timeout(IMAGE_REQUEST_TIMEOUT_MS),
+    // The edge proxy's 100 s budget covers the wait too, so the fetch shrinks by
+    // the time already spent waiting instead of stacking two full timeouts.
+    signal: AbortSignal.timeout(Math.max(15000, Number(timeoutMs) || IMAGE_REQUEST_TIMEOUT_MS)),
   });
   const contentType = response.headers.get('content-type') || '';
   if (!response.ok || !contentType.startsWith('image/')) {
-    const body = await response.text().catch(() => '');
+    let body = await response.text().catch(() => '');
+    // The lane content-negotiates: an `Accept: image/*` refusal comes back as a
+    // JPEG error card with no reason in it, while the same URL asked for JSON
+    // answers the real code and wait ("FREE_LIMIT · Retry after Ns"). Measured
+    // 2026-11-30 — this is why a rate-limited generation looked like a failure.
+    if (!response.ok && contentType.startsWith('image/')) {
+      const json = await pollinationsRefusalJson(url, timeoutMs);
+      if (json && json.message) {
+        body = JSON.stringify({ status: response.status, success: false, error: { code: json.code, message: json.message } });
+      }
+    }
     // A refused or over-quota request often answers with an image placeholder
     // (measured 2026-11-26: 402 with an 83,870-byte JPEG error card). A body is
     // therefore NOT evidence of a usable image, and its bytes must never be
@@ -549,6 +583,12 @@ async function pollinationsImageFetch({ prompt, model, size, quality, imageUrl, 
     const err = new Error(`Pollinations image generation failed (${response.status}): ${detail}`);
     err.status = response.status;
     err.body = binary ? '' : body;
+    // A rate-limit refusal is JSON carrying a machine code and a stated wait;
+    // keep both so the caller can retry at the right moment instead of failing.
+    try {
+      const parsed = JSON.parse(binary ? '{}' : (body || '{}'));
+      if (parsed && parsed.error && parsed.error.code) err.code = String(parsed.error.code);
+    } catch (_) { /* not JSON — nothing to classify */ }
     throw err;
   }
   return {
@@ -560,34 +600,117 @@ async function pollinationsImageFetch({ prompt, model, size, quality, imageUrl, 
   };
 }
 
+// The free lane is a per-IP quota, not the account's balance: measured
+// 2026-11-30 it served one image per 45 s per IP and answered 402
+// "FREE_LIMIT · Retry after Ns" when two generations landed close together. So
+// a $0.0000 key does NOT mean the free lane cannot pay (it served an image while
+// the key read "Balance too low"), and a burst must space itself instead of
+// surfacing to the operator as a failure.
+const FREE_LANE_MIN_INTERVAL_MS = 46000;
+// A retry is only worth waiting for inside the edge proxy's request budget
+// (Cloudflare answers 524 at ~100 s). The lane's own spacing is 46 s, so a
+// normal next call must be able to wait it out; anything longer is reported
+// with its seconds, never slept.
+const FREE_LANE_MAX_WAIT_MS = 50000;
+let _freeLaneNextAt = 0;
+let _freeLaneChain = Promise.resolve();
+
+function sleepMs(ms) {
+  return new Promise((resolve) => setTimeout(resolve, Math.max(0, ms)));
+}
+
+function freeLaneRetryMs(err) {
+  if (!err) return null;
+  if (err.code && err.code !== 'FREE_LIMIT') return null;
+  const fromText = (text) => {
+    const m = String(text || '').match(/retry after\s+(\d+)\s*s/i);
+    return m ? Number(m[1]) * 1000 : null;
+  };
+  try {
+    const parsed = JSON.parse(String(err.body || '{}'));
+    if (parsed && parsed.error) {
+      const ms = fromText(parsed.error.message);
+      if (ms != null) return ms;
+    }
+  } catch (_) { /* not JSON */ }
+  return fromText(err.message);
+}
+
+function freeLaneRateLimited(ms, why) {
+  const secs = Math.max(1, Math.ceil(Number(ms || 0) / 1000));
+  const err = new Error(`Pollinations free lane is rate limited (one image every 45 s per IP) — try again in ${secs} s.`);
+  if (why) err.cause = why;
+  err.rateLimited = true;
+  err.retryAfterMs = ms;
+  return err;
+}
+
+async function freeLaneFetchOnce(args, waitedMs = 0) {
+  const timeoutMs = Math.max(15000, IMAGE_REQUEST_TIMEOUT_MS - Math.max(0, Number(waitedMs) || 0));
+  const img = await pollinationsImageFetch({ ...args, apiKey: '', timeoutMs });
+  _freeLaneNextAt = Date.now() + FREE_LANE_MIN_INTERVAL_MS;
+  return img;
+}
+
+async function freeLaneImageFetch(args) {
+  const wait = _freeLaneNextAt - Date.now();
+  if (wait > FREE_LANE_MAX_WAIT_MS) throw freeLaneRateLimited(wait);
+  let waited = 0;
+  if (wait > 0) {
+    await sleepMs(wait);
+    waited = wait;
+  }
+  try {
+    return await freeLaneFetchOnce(args, waited);
+  } catch (err) {
+    const retryMs = freeLaneRetryMs(err);
+    if (retryMs == null) throw err;
+    if (retryMs > FREE_LANE_MAX_WAIT_MS) {
+      _freeLaneNextAt = Date.now() + retryMs;
+      throw freeLaneRateLimited(retryMs, err);
+    }
+    // Wait exactly as long as the lane asked, then try once more — that is the
+    // difference between a spurious 402 and a generation the operator never got.
+    _freeLaneNextAt = Date.now() + retryMs + 1500;
+    await sleepMs(retryMs + 1500);
+    return freeLaneFetchOnce(args, waited + retryMs + 1500);
+  }
+}
+
+function freeLaneSerial(fn) {
+  const run = _freeLaneChain.then(fn, fn);
+  _freeLaneChain = run.catch(() => {});
+  return run;
+}
+
 async function pollinationsImageFromUrl({ prompt, model, size, quality, imageUrl, enhance = false }) {
   const args = { prompt, model, size, quality, imageUrl, enhance };
   const keyUsable = pollinationsKeyUsable();
   const apiKey = keyUsable ? getPollinationsKey() : '';
+  let keyNote = '';
   if (apiKey) {
     try {
       return await pollinationsImageFetch({ ...args, apiKey });
     } catch (err) {
-      // A key that cannot pay is not a reason to fail the operator. Remember it
-      // (so the next click is instant) and retry once on the free lane.
+      // A key that cannot pay is not a reason to fail the operator: remember it
+      // (so the next click is instant) and use the free lane, which is metered
+      // per IP rather than by this account's balance.
       if (!isPollinationsKeyRefusal(err)) throw err;
       markPollinationsKeyBad(err.message);
-      // The free lane is the same account's unauthenticated door: when the
-      // refusal is account-level (no balance / quota gone) it cannot pay either,
-      // so answer now instead of spending another round trip on it.
-      if (/insufficient balance|no balance|quota|credit/i.test(String(err.message || ''))) throw err;
-      return pollinationsImageFetch({ ...args, apiKey: '' });
+      keyNote = `provider key skipped: ${err.message}`;
     }
+  } else if (!keyUsable && _pollinationsKeyBadReason) {
+    // The key is cooling down, so this is the free lane; if it fails too, say
+    // why the key was skipped so the real problem is visible.
+    keyNote = `provider key skipped: ${_pollinationsKeyBadReason}`;
   }
-  // The key is in cooldown, so this is the free lane. If it fails too, say why
-  // the key was skipped — otherwise the operator only sees the free lane's own
-  // refusal and cannot tell that their key is the real problem.
   try {
-    return await pollinationsImageFetch({ ...args, apiKey: '' });
+    return await freeLaneSerial(() => freeLaneImageFetch(args));
   } catch (err) {
-    if (!keyUsable && _pollinationsKeyBadReason && err && err.message) {
-      err.message = `${err.message} (provider key skipped: ${_pollinationsKeyBadReason})`;
-    }
+    // A plain rate-limit answer already says when to try again; do not bury it
+    // under a fallback that cannot pay.
+    if (err && err.rateLimited) throw err;
+    if (keyNote && err && err.message) err.message = `${err.message} (${keyNote})`;
     throw err;
   }
 }

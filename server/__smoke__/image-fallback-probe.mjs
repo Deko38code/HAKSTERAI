@@ -31,6 +31,9 @@ function check(name, ok, detail = '') {
   else { fail++; console.log(`  ✘ ${name}${detail ? ' — ' + detail : ''}`); }
 }
 
+// A real image body, so a successful retry can be told apart from a refusal.
+const JPEG_OK = Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10, 0x4a, 0x46, 0x49, 0x46, 0x00]), Buffer.alloc(64, 0x11)]);
+
 // A JPEG error card: exactly what the paywalled lane returns.
 const JPEG_CARD = Buffer.concat([
   Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10, 0x4a, 0x46, 0x49, 0x46, 0x00]),
@@ -95,7 +98,10 @@ console.log('account-level refusal (402 Insufficient balance)');
   check('call 1 fails truthfully instead of hanging', first.ok === false);
   check('refusal is reported as a 402', /\(402\)/.test(first.message || ''), first.message?.slice(0, 90));
   check('the keyed lane was tried', calls[0] === 'gen.pollinations.ai', calls.join(','));
-  check('the free lane is skipped for an empty account', !calls.includes('image.pollinations.ai'), calls.join(','));
+  // Corrected 2026-11-30: the free lane is a per-IP quota, not the account's
+  // balance. Measured live, a $0.0000 key still served one image per 45 s, so an
+  // empty account must fall through to it instead of failing outright.
+  check('the free lane is tried after an empty-balance key', calls.includes('image.pollinations.ai'), calls.join(','));
   check('no JPEG bytes in the message', !/JFIF|�/.test(first.message || '') && !/[\u0000-\u0008\u000e-\u001f]/.test(first.message || ''));
   check('no control bytes in the message', !/[\u0000-\u0008]/.test(first.message || ''));
   check('the fallback lane is named', /fallback \(PhantomIDE imagegen\) also failed/.test(first.message || ''), first.message?.slice(-80));
@@ -105,7 +111,9 @@ console.log('account-level refusal (402 Insufficient balance)');
   const second = await generate(P);
   check('call 2 still fails', second.ok === false);
   check('a refused key is not re-asked (cooldown)', !calls.includes('gen.pollinations.ai'), calls.join(','));
-  check('call 2 goes straight to the free lane', calls.length === 1 && calls[0] === 'image.pollinations.ai', calls.join(','));
+  // A refusal asked for JSON costs a second read of the same URL, so the count
+  // is not one — what matters is that the refused KEY is not re-asked.
+  check('call 2 goes straight to the free lane', calls[0] === 'image.pollinations.ai' && !calls.includes('gen.pollinations.ai'), calls.join(','));
   check('call 2 message has no binary body', !/JFIF/.test(second.message || ''));
 }
 
@@ -134,6 +142,42 @@ console.log('403 from the image lane');
   const res = await generate(P);
   check('403 reaches the fallback lane', /fallback \(PhantomIDE imagegen\) also failed/.test(res.message || ''), res.message?.slice(0, 120));
   check('403 message is text, not binary', !/JFIF/.test(res.message || ''));
+}
+
+// ── 7: a FREE_LIMIT is a wait to honour, not a failure to report ─────
+console.log('free lane rate limit (402 FREE_LIMIT)');
+{
+  const P = freshProviders();
+  const calls = [];
+  let freeCalls = 0;
+  global.fetch = async (input) => {
+    const url = String(input);
+    const host = new URL(url).host;
+    calls.push(host);
+    if (host === 'image.pollinations.ai') {
+      freeCalls++;
+      if (freeCalls === 1) {
+        return new Response(JSON.stringify({ status: 402, success: false, error: { code: 'FREE_LIMIT', message: 'Free limit reached: 1 image every 45 seconds per IP. Retry after 1s' } }),
+          { status: 402, headers: { 'content-type': 'application/json' } });
+      }
+      return new Response(JPEG_OK, { status: 200, headers: { 'content-type': 'image/jpeg' } });
+    }
+    return new Response(JSON.stringify({ error: { message: 'Balance too low' } }),
+      { status: 402, headers: { 'content-type': 'application/json' } });
+  };
+  const started = Date.now();
+  const res = await generate(P);
+  const waited = Date.now() - started;
+  check('a FREE_LIMIT is retried, not reported as a failure', res.ok === true, res.message?.slice(0, 120));
+  check('the retry waited the stated time', waited >= 1400, `waited ${waited} ms`);
+  check('exactly two free-lane calls were made', freeCalls === 2, `freeCalls=${freeCalls}`);
+
+  // A wait longer than the edge proxy's budget is reported with its seconds.
+  const P2 = freshProviders();
+  global.fetch = async () => new Response(JSON.stringify({ status: 402, success: false, error: { code: 'FREE_LIMIT', message: 'Retry after 300s' } }),
+    { status: 402, headers: { 'content-type': 'application/json' } });
+  const res2 = await generate(P2);
+  check('a long rate limit reports when to retry', res2.ok === false && /try again in 300 s/i.test(res2.message || ''), res2.message?.slice(0, 140));
 }
 
 global.fetch = realFetch;

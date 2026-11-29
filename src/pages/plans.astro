@@ -101,28 +101,6 @@ import Layout from '../layouts/Layout.astro';
     </div>
   </div>
 
-  <!-- Three dotted rows stepping out from every card edge (owner 2026-11-30),
-       green → purple → light blue to match the logo. The rings sit 12 px outside
-       the card, inside the page's 20 px gutter, so nothing overflows a phone;
-       the grid gap is gap-8 so neighbouring rings never touch. Global because
-       the cards are built by the script below, not by this markup. -->
-  <style is:global>
-    .plan-dotted { position: relative; }
-    .plan-dotted::before,
-    .plan-dotted::after { content: ''; position: absolute; border-radius: 1rem; pointer-events: none; }
-    .plan-dotted::before { inset: -4px; border: 2px dotted rgba(0, 255, 65, 0.55); }
-    .plan-dotted::after { inset: -8px; border: 2px dotted rgba(168, 85, 247, 0.55); }
-    .plan-dotted > .plan-dotted-outer {
-      position: absolute; inset: -12px; border-radius: 1rem; pointer-events: none;
-      border: 2px dotted rgba(125, 211, 252, 0.55);
-    }
-    @media (prefers-reduced-motion: no-preference) {
-      .plan-dotted:hover::before { border-color: rgba(0, 255, 65, 0.85); }
-      .plan-dotted:hover::after { border-color: rgba(168, 85, 247, 0.85); }
-      .plan-dotted:hover > .plan-dotted-outer { border-color: rgba(125, 211, 252, 0.85); }
-    }
-  </style>
-
   <!-- data-cfasync="false" keeps Cloudflare Rocket Loader from deferring this
        script: when rocket-loader.min.js fails to load (ad-blockers, DNS filters)
        every button on this page disappears with it. Verified 2026-11-21. -->
@@ -759,15 +737,10 @@ import Layout from '../layouts/Layout.astro';
         card.appendChild(a);
       }
 
-      // Three dotted rings outside the card edge (owner 2026-11-30) — the
-      // card border itself is untouched so team/offer/featured colours stay.
-      // ::before and ::after draw the green and purple rows; this element is
-      // the light-blue row outside them.
+      // Three dotted rings outside the card edge (owner 2026-11-30) — the rings
+      // and their colours live in src/styles/global.css (.plan-dotted), so the
+      // card border itself stays whatever its type set (team/offer/featured).
       card.classList.add('plan-dotted');
-      const ringOuter = document.createElement('div');
-      ringOuter.className = 'plan-dotted-outer';
-      ringOuter.setAttribute('aria-hidden', 'true');
-      card.appendChild(ringOuter);
 
       return card;
     }
