@@ -40,6 +40,32 @@ import Layout from '../layouts/Layout.astro';
         </div>
       </section>
 
+      <!-- Live Bitcoin / market stats (CoinGecko + mempool.space, 60 s cache) -->
+      <section class="mb-6 rounded-2xl border border-[#1e1e2e] bg-[#111118] p-4 sm:p-5">
+        <div class="flex flex-wrap items-baseline justify-between gap-2">
+          <h2 class="text-base font-semibold flex flex-wrap items-center gap-2">
+            <span class="text-[#f7931a]">₿</span> Bitcoin <span class="text-xs font-normal text-[#64748b]">live · CoinGecko + mempool.space</span>
+          </h2>
+          <span id="mkt-updated" class="text-[11px] text-[#64748b]">connecting…</span>
+        </div>
+        <div id="mkt-hero" class="mt-3 text-sm text-[#94a3b8]">Loading live market data…</div>
+        <div id="mkt-stats" class="mt-4 grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-4"></div>
+        <div class="mt-4 grid gap-3 lg:grid-cols-2">
+          <div class="rounded-xl border border-[#1e1e2e] bg-[#0d0d13] p-3 min-w-0">
+            <div class="text-[11px] font-semibold text-[#c4b5fd] mb-2">⛓ Bitcoin network</div>
+            <div id="mkt-network" class="space-y-1.5"></div>
+          </div>
+          <div class="rounded-xl border border-[#1e1e2e] bg-[#0d0d13] p-3 min-w-0">
+            <div class="text-[11px] font-semibold text-[#c4b5fd] mb-2">🌐 Global market</div>
+            <div id="mkt-global" class="space-y-1.5"></div>
+          </div>
+        </div>
+        <div class="mt-4 min-w-0">
+          <div class="text-[11px] font-semibold text-[#c4b5fd] mb-2">Top 10 by market cap</div>
+          <div id="mkt-top" class="overflow-x-auto -mx-1 px-1"></div>
+        </div>
+      </section>
+
       <!-- Token cards -->
       <div id="cards" class="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
         <div class="rounded-2xl border border-[#1e1e2e] bg-[#111118] p-5 text-sm text-[#94a3b8]">Loading the sentinel…</div>
@@ -204,6 +230,155 @@ import Layout from '../layouts/Layout.astro';
       });
     }
 
+    // ---- live Bitcoin / market stats -------------------------------------
+    function bigUsd(v) {
+      if (v == null || isNaN(v)) return '—';
+      var n = Number(v), a = Math.abs(n);
+      if (a >= 1e12) return '$' + (n / 1e12).toFixed(2) + 'T';
+      if (a >= 1e9) return '$' + (n / 1e9).toFixed(2) + 'B';
+      if (a >= 1e6) return '$' + (n / 1e6).toFixed(2) + 'M';
+      if (a >= 1000) return '$' + n.toLocaleString('en-US', { maximumFractionDigits: 0 });
+      return '$' + n.toFixed(a < 1 ? 4 : 2);
+    }
+    function compactNum(v, dp) {
+      if (v == null || isNaN(v)) return '—';
+      var n = Number(v), a = Math.abs(n);
+      if (a >= 1e9) return (n / 1e9).toFixed(2) + 'B';
+      if (a >= 1e6) return (n / 1e6).toFixed(2) + 'M';
+      if (a >= 1e3) return n.toLocaleString('en-US', { maximumFractionDigits: 0 });
+      return n.toFixed(dp == null ? 2 : dp);
+    }
+    function hashRate(hs) {
+      if (hs == null || isNaN(hs)) return '—';
+      var n = Number(hs);
+      if (n >= 1e18) return (n / 1e18).toFixed(1) + ' EH/s';
+      if (n >= 1e15) return (n / 1e15).toFixed(1) + ' PH/s';
+      return (n / 1e12).toFixed(1) + ' TH/s';
+    }
+    function diffT(d) { return (d == null || isNaN(d)) ? '—' : (Number(d) / 1e12).toFixed(2) + ' T'; }
+    function pctColor(v) { return (v == null || isNaN(v)) ? '#94a3b8' : (Number(v) >= 0 ? '#00ff41' : '#ef4444'); }
+
+    function tile(label, value, sub) {
+      var box = document.createElement('div');
+      box.className = 'min-w-0 rounded-xl border border-[#1e1e2e] bg-[#0d0d13] px-3 py-2';
+      var l = document.createElement('div'); l.className = 'text-[11px] text-[#64748b] truncate'; l.textContent = label;
+      var v = document.createElement('div'); v.className = 'font-mono text-sm text-[#e2e8f0] truncate'; v.textContent = value;
+      box.appendChild(l); box.appendChild(v);
+      if (sub) { var s = document.createElement('div'); s.className = 'text-[10px] mt-0.5 truncate'; s.style.color = sub.color || '#64748b'; s.textContent = sub.text; box.appendChild(s); }
+      return box;
+    }
+    function mline(label, value, color) {
+      var row = document.createElement('div');
+      row.className = 'flex items-baseline justify-between gap-3 text-xs';
+      var l = document.createElement('span'); l.className = 'text-[#64748b] shrink-0'; l.textContent = label;
+      var v = document.createElement('span'); v.className = 'font-mono text-right break-words'; v.style.color = color || '#e2e8f0'; v.textContent = value;
+      row.appendChild(l); row.appendChild(v); return row;
+    }
+
+    function renderMarket(m) {
+      var hero = document.getElementById('mkt-hero');
+      var stats = document.getElementById('mkt-stats');
+      var net = document.getElementById('mkt-network');
+      var glob = document.getElementById('mkt-global');
+      var topBox = document.getElementById('mkt-top');
+      var upd = document.getElementById('mkt-updated');
+
+      if (!m || !m.ok) {
+        hero.textContent = (m && m.warming)
+          ? 'Warming up — the first live snapshot lands within a minute.'
+          : 'Live market data is starting up; this panel fills in on its own.';
+        hero.style.color = '#94a3b8';
+        stats.textContent = ''; net.textContent = ''; glob.textContent = ''; topBox.textContent = '';
+        upd.textContent = (m && m.lastError) ? 'source error · retrying' : 'warming…';
+        return;
+      }
+
+      var b = m.bitcoin || {};
+      var g = m.global || {};
+      var nw = m.network || {};
+
+      // Hero: price + 24h change + rank + ATH distance.
+      hero.textContent = '';
+      var row = document.createElement('div');
+      row.className = 'flex flex-wrap items-baseline gap-x-4 gap-y-1';
+      var price = document.createElement('span');
+      price.className = 'text-2xl sm:text-3xl font-bold font-mono text-[#e2e8f0]';
+      price.textContent = bigUsd(b.priceUsd);
+      var chg = document.createElement('span');
+      chg.className = 'text-sm font-semibold';
+      chg.style.color = pctColor(b.chg24Pct);
+      chg.textContent = pct(b.chg24Pct) + ' 24h';
+      var rank = document.createElement('span');
+      rank.className = 'text-xs text-[#64748b]';
+      rank.textContent = b.rank ? ('rank #' + b.rank) : '';
+      row.appendChild(price); row.appendChild(chg); if (b.rank) row.appendChild(rank);
+      hero.appendChild(row);
+
+      // Bitcoin stat tiles.
+      stats.textContent = '';
+      var athSub = b.athChangePct == null ? null : { text: pct(b.athChangePct) + ' from ATH', color: pctColor(b.athChangePct) };
+      var supplySub = b.maxSupply ? { text: compactNum(b.circulatingSupply) + ' of ' + compactNum(b.maxSupply) + ' max' } : null;
+      [
+        tile('Market cap', bigUsd(b.marketCapUsd)),
+        tile('24h volume', bigUsd(b.volume24Usd)),
+        tile('24h high', bigUsd(b.high24Usd)),
+        tile('24h low', bigUsd(b.low24Usd)),
+        tile('All-time high', bigUsd(b.athUsd), athSub),
+        tile('Circulating supply', compactNum(b.circulatingSupply) + ' BTC', supplySub),
+        tile('7d change', pct(b.chg7dPct), pct(b.chg7dPct) == null ? null : { text: '30d ' + pct(b.chg30dPct), color: pctColor(b.chg30dPct) }),
+        tile('BTC dominance', g.btcDominancePct == null ? '—' : Number(g.btcDominancePct).toFixed(1) + '%', g.ethDominancePct == null ? null : { text: 'ETH ' + Number(g.ethDominancePct).toFixed(1) + '%' }),
+      ].forEach(function (el) { stats.appendChild(el); });
+
+      // Bitcoin network (mempool.space).
+      net.textContent = '';
+      if (!nw.unavailable || !nw.blockHeight) net.appendChild(mline('Block height', nw.blockHeight == null ? '—' : nw.blockHeight.toLocaleString('en-US')));
+      else net.appendChild(mline('Block height', '—'));
+      net.appendChild(mline('Hashrate', hashRate(nw.hashrateHs)));
+      net.appendChild(mline('Difficulty', diffT(nw.difficulty)));
+      if (nw.retarget) {
+        net.appendChild(mline('Retarget', (nw.retarget.progressPct == null ? '—' : Number(nw.retarget.progressPct).toFixed(1) + '%') + ' · ' +
+          (nw.retarget.difficultyChangePct == null ? '—' : pct(nw.retarget.difficultyChangePct)), pctColor(nw.retarget.difficultyChangePct)));
+      } else net.appendChild(mline('Retarget', '—'));
+      net.appendChild(mline('Fee · fastest', nw.feesSatVb && nw.feesSatVb.fastest != null ? nw.feesSatVb.fastest + ' sat/vB' : '—'));
+      net.appendChild(mline('Fee · ~30 min', nw.feesSatVb && nw.feesSatVb.halfHour != null ? nw.feesSatVb.halfHour + ' sat/vB' : '—'));
+      net.appendChild(mline('Mempool', nw.mempool && nw.mempool.txCount != null ? compactNum(nw.mempool.txCount) + ' tx' : '—'));
+
+      // Global market.
+      glob.textContent = '';
+      glob.appendChild(mline('Total market cap', bigUsd(g.totalMarketCapUsd)));
+      glob.appendChild(mline('24h volume', bigUsd(g.totalVolume24Usd)));
+      glob.appendChild(mline('BTC dominance', g.btcDominancePct == null ? '—' : Number(g.btcDominancePct).toFixed(1) + '%'));
+      glob.appendChild(mline('ETH dominance', g.ethDominancePct == null ? '—' : Number(g.ethDominancePct).toFixed(1) + '%'));
+      glob.appendChild(mline('Active coins', compactNum(g.activeCryptocurrencies)));
+      glob.appendChild(mline('24h market move', pct(g.marketCapChange24Pct), pctColor(g.marketCapChange24Pct)));
+
+      // Top 10 list.
+      topBox.textContent = '';
+      if (!m.top || !m.top.length) {
+        var none = document.createElement('div'); none.className = 'text-xs text-[#94a3b8]'; none.textContent = 'Top-coins list unavailable this cycle.'; topBox.appendChild(none);
+      } else {
+        m.top.forEach(function (c) {
+          var r = document.createElement('div');
+          r.className = 'flex items-center justify-between gap-2 border-t border-[#1e1e2e] first:border-t-0 py-1.5 text-xs';
+          var left = document.createElement('span'); left.className = 'min-w-0 truncate text-[#e2e8f0]';
+          left.textContent = (c.rank ? c.rank + '. ' : '') + (c.symbol ? c.symbol.toUpperCase() : (c.id || '—'));
+          var mid = document.createElement('span'); mid.className = 'font-mono text-[#94a3b8] shrink-0'; mid.textContent = bigUsd(c.priceUsd);
+          var right = document.createElement('span'); right.className = 'font-mono shrink-0 w-16 text-right'; right.style.color = pctColor(c.chg24Pct); right.textContent = pct(c.chg24Pct);
+          r.appendChild(left); r.appendChild(mid); r.appendChild(right); topBox.appendChild(r);
+        });
+      }
+
+      upd.textContent = (m.stale ? 'stale · last good ' : 'updated ') + ago(m.at) + (m.refreshMs ? ' · refresh ' + Math.round(m.refreshMs / 1000) + 's' : '');
+      upd.style.color = m.stale ? '#f59e0b' : '#64748b';
+    }
+
+    function loadMarket() {
+      fetch(API + '/api/tracker/market', { cache: 'no-store' })
+        .then(function (r) { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); })
+        .then(renderMarket)
+        .catch(function () { renderMarket(null); });
+    }
+
     function loadStatus() {
       fetch(API + '/api/tracker/status', { cache: 'no-store' })
         .then(function (r) { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); })
@@ -217,7 +392,7 @@ import Layout from '../layouts/Layout.astro';
         .catch(function () { renderAlerts([]); });
     }
 
-    loadStatus(); loadAlerts();
-    setInterval(function () { loadStatus(); loadAlerts(); }, 60000);
+    loadStatus(); loadAlerts(); loadMarket();
+    setInterval(function () { loadStatus(); loadAlerts(); loadMarket(); }, 60000);
   </script>
 </Layout>

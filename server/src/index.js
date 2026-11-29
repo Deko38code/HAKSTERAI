@@ -255,6 +255,11 @@ const bankSync = require('./bankSync');
 // append-only alerts (owner, 2026-11-30: "make and build a kim-chi bot to on
 // our platform"). Read-only public data; it never restarts anything (§37, §45).
 const kimchiBot = require('./kimchiBot');
+// Live Bitcoin / market / network statistics for the KIMCHI Bot (owner,
+// 2026-11-30: "have all bitcoin stats real time coin gecko etc"). One shared
+// CoinGecko + mempool.space snapshot per minute, cached and served to every
+// reader; never restarts anything (§37, §45), MARKET_STATS=off disables it.
+const marketStats = require('./marketStats');
 // Bots, build guards and agents: one feed, pulled from junkalot and phantomide
 // (owner SSH only — bot rows are never published), recorded here for every
 // Telegram delivery, and snapshotted back onto both Parrot admins.
@@ -4579,8 +4584,21 @@ app.post('/api/agent/memory-banks/sync', requireOwnerForbidden, async (req, res)
 // value is measured or null — nothing is invented (§10, §13). All data is
 // public on-chain / DexScreener; nothing probes third-party infrastructure.
 app.get('/api/tracker/status', (_req, res) => {
-  try { res.json(kimchiBot.status()); }
+  try {
+    const s = kimchiBot.status();
+    // Compact Bitcoin/market block read from the cached snapshot — no network
+    // call on this route, so the 60 s page poll stays cheap.
+    try { s.market = marketStats.summary(); } catch { s.market = { available: false }; }
+    res.json(s);
+  }
   catch (err) { res.status(500).json({ error: 'tracker status unavailable', detail: err && err.message }); }
+});
+// All live Bitcoin / global market / Bitcoin-network statistics. Public read,
+// one cached snapshot per minute; a section that failed says 'unavailable' and
+// keeps nulls rather than showing a stale number as fresh.
+app.get('/api/tracker/market', (_req, res) => {
+  try { res.json(marketStats.snapshot()); }
+  catch (err) { res.status(500).json({ error: 'market stats unavailable', detail: err && err.message }); }
 });
 app.get('/api/tracker/health', (_req, res) => {
   try { res.json(kimchiBot.health()); }
@@ -15326,6 +15344,15 @@ function startServer(delay = 2000) {
       if (kb && kb.running) console.log('  ✓ KIMCHI Bot scheduled (token sentinel, 90 s cycle)');
     } catch (e) {
       console.warn('  ⚠ KIMCHI Bot failed to start:', e.message);
+    }
+
+    // Market stats — one Bitcoin/market/network snapshot per minute for the
+    // tracker page (CoinGecko + mempool.space, cached; MARKET_STATS=off off).
+    try {
+      const ms = marketStats.start({ intervalMs: 60 * 1000 });
+      if (ms && ms.running) console.log('  ✓ Market stats scheduled (Bitcoin + global + network, 60 s cache)');
+    } catch (e) {
+      console.warn('  ⚠ Market stats failed to start:', e.message);
     }
 
     // Start the continuous git exposure watcher (6h interval, ~/bin/secret-scan.sh)
