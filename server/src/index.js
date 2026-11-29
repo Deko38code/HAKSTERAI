@@ -3001,10 +3001,81 @@ function isOwnerUser(user) {
 }
 
 const OWNER_REQUIRED = { error: 'Owner access required. Terminal, Hack Lab, and Command Center are restricted to configured owner emails.', redirect: '/' };
+
+// .. Owner-auth brute-force throttle (additive hardening, 2026-11-30) ........
+// A wrong key never gets past the gate, but without a counter a caller can keep
+// guessing keys indefinitely. Failures are counted per client IP in memory only
+// - nothing is written here, no config and no DB row is changed - and once a
+// bucket passes the threshold the gate answers 429 without doing any lookup
+// work. Loopback and private-LAN callers are exempt, so the TUI, local services
+// and the owner on his own network can never be locked out; a successful owner
+// auth always clears the bucket. Every denial is also filed to user_activity so
+// probing shows up in the panel's audit trail (§34: the refusal never names who
+// the admin is).
+const OWNER_AUTH_THRESHOLD = 12;
+const OWNER_AUTH_WINDOW_MS = 10 * 60 * 1000;
+const OWNER_AUTH_BLOCK_MS = 10 * 60 * 1000;
+const ownerAuthBuckets = new Map(); // ip -> { count, firstAt, untilAt }
+
+function ownerAuthIp(req) {
+  try { return ipSignupGuard.clientIp(req) || req.ip || ''; } catch (_) { return req.ip || ''; }
+}
+function ownerAuthExempt(ip) {
+  if (!ip) return true;
+  const v = String(ip).replace(/^::ffff:/, '');
+  return v === '127.0.0.1' || v === '::1' || v === 'localhost'
+    || /^10\./.test(v) || /^192\.168\./.test(v) || /^172\.(1[6-9]|2\d|3[01])\./.test(v);
+}
+function ownerAuthThrottled(req) {
+  const ip = ownerAuthIp(req);
+  if (ownerAuthExempt(ip)) return false;
+  const b = ownerAuthBuckets.get(ip);
+  if (!b || !b.untilAt) return false;
+  if (b.untilAt > Date.now()) return true;
+  ownerAuthBuckets.delete(ip);
+  return false;
+}
+function ownerAuthFailed(req, user) {
+  const ip = ownerAuthIp(req);
+  if (!ownerAuthExempt(ip)) {
+    const t = Date.now();
+    let b = ownerAuthBuckets.get(ip);
+    if (!b || t - b.firstAt > OWNER_AUTH_WINDOW_MS) b = { count: 0, firstAt: t, untilAt: 0 };
+    b.count += 1;
+    if (b.count >= OWNER_AUTH_THRESHOLD) b.untilAt = t + OWNER_AUTH_BLOCK_MS;
+    ownerAuthBuckets.set(ip, b);
+    if (b.count === OWNER_AUTH_THRESHOLD) {
+      console.warn('[owner-auth] ' + ip + ' reached ' + b.count + ' failed owner attempts - throttled ' + Math.round(OWNER_AUTH_BLOCK_MS / 60000) + 'm');
+    }
+    if (ownerAuthBuckets.size > 4096) {
+      const t2 = Date.now();
+      for (const [k, v] of ownerAuthBuckets) { if (!v.untilAt && t2 - v.firstAt > OWNER_AUTH_WINDOW_MS) ownerAuthBuckets.delete(k); }
+    }
+  }
+  try {
+    const db = getDb();
+    db.prepare(`INSERT INTO user_activity (user_id, action, ip_address, user_agent, endpoint, method, status_code, metadata)
+                VALUES (?, 'admin_auth_denied', ?, ?, ?, ?, 403, ?)`)
+      .run(
+        user && user.id ? user.id : null,
+        ip || null,
+        String(req.headers['user-agent'] || '').slice(0, 300),
+        String(req.originalUrl || req.url || '').split('?')[0].slice(0, 160),
+        req.method || 'GET',
+        JSON.stringify({ email: (user && user.email) || null })
+      );
+  } catch (_) { /* audit must never block the gate */ }
+}
+function ownerAuthPassed(req) {
+  ownerAuthBuckets.delete(ownerAuthIp(req));
+}
+
 function requireOwner(req, res, next) {
+  if (ownerAuthThrottled(req)) return res.status(429).json({ error: 'Too many failed owner attempts. Try again later.', retryAfter: Math.round(OWNER_AUTH_BLOCK_MS / 1000) });
   const user = getUserByApiKey(req);
-  if (!user) return res.status(401).json({ ...OWNER_REQUIRED, error: 'Sign in required', redirect: '/' });
-  if (!isOwnerUser(user)) return res.status(403).json(OWNER_REQUIRED);
+  if (!user) { ownerAuthFailed(req, null); return res.status(401).json({ ...OWNER_REQUIRED, error: 'Sign in required', redirect: '/' }); }
+  if (!isOwnerUser(user)) { ownerAuthFailed(req, user); return res.status(403).json(OWNER_REQUIRED); }
+  ownerAuthPassed(req);
   if (user.role !== 'admin') {
     try { getDb().prepare('UPDATE users SET role = ?, plan = ?, updated_at = unixepoch() WHERE id = ?').run('admin', 'enterprise', user.id); } catch {}
     user.role = 'admin'; user.plan = 'enterprise';
@@ -3019,8 +3090,10 @@ function requireOwner(req, res, next) {
 // this variant answers 403 to EVERY non-owner, signed out included, so a probe
 // reads "forbidden" and never learns that signing in would help.
 function requireOwnerForbidden(req, res, next) {
+  if (ownerAuthThrottled(req)) return res.status(429).json({ error: 'Too many failed owner attempts. Try again later.', retryAfter: Math.round(OWNER_AUTH_BLOCK_MS / 1000) });
   const user = getUserByApiKey(req);
-  if (!user || !isOwnerUser(user)) return res.status(403).json(OWNER_REQUIRED);
+  if (!user || !isOwnerUser(user)) { ownerAuthFailed(req, user || null); return res.status(403).json(OWNER_REQUIRED); }
+  ownerAuthPassed(req);
   if (user.role !== 'admin') {
     try { getDb().prepare('UPDATE users SET role = ?, plan = ?, updated_at = unixepoch() WHERE id = ?').run('admin', 'enterprise', user.id); } catch {}
     user.role = 'admin'; user.plan = 'enterprise';
@@ -14806,6 +14879,32 @@ app.get('/api/admin/license/document', requireOwner, (req, res) => {
   } catch (err) {
     return res.status(500).json({ error: 'Licence document unavailable' });
   }
+});
+
+// .. Admin surface hardening headers (additive, 2026-11-30) ..............
+// §34.4 requires every /admin page to answer noindex, nofollow, no-cache.
+// Registered BEFORE the gate below, so the gate's own 200 shell and every page
+// it hands over carry the same headers. Headers only: nothing is read, written
+// or blocked, and no page's body changes. `res.send`/`sendFile` set their own
+// Cache-Control afterwards, so the admin values are re-applied at writeHead —
+// that keeps an admin page out of any shared cache (Cloudflare included) and
+// out of another origin's frame. Requests outside /admin are untouched.
+app.use('/admin', (req, res, next) => {
+  const harden = () => {
+    try {
+      res.setHeader('X-Robots-Tag', 'noindex, nofollow, no-cache, noarchive');
+      res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, private');
+      res.setHeader('Pragma', 'no-cache');
+      res.setHeader('Referrer-Policy', 'no-referrer');
+      res.setHeader('X-Content-Type-Options', 'nosniff');
+      res.setHeader('X-Frame-Options', 'SAMEORIGIN');
+      res.setHeader('Permissions-Policy', 'geolocation=(), microphone=(), camera=()');
+    } catch (_) {}
+  };
+  harden();
+  const origWriteHead = res.writeHead;
+  res.writeHead = function (...args) { harden(); return origWriteHead.apply(this, args); };
+  next();
 });
 
 app.use('/admin', (req, res, next) => {
