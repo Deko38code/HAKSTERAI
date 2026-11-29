@@ -232,6 +232,14 @@ function proxyHttp(req, res, side, index) {
     host: t.host, port: t.port, path: req.url, method: req.method, headers,
     timeout: stream ? 0 : UPSTREAM_TIMEOUT_MS,
   }, (ur) => {
+    // 2026-11-30: a retried request reuses this same `res`, and a late response
+    // from the abandoned first attempt called writeHead a second time —
+    // ERR_HTTP_HEADERS_SENT went uncaught and crashed the router, dropping
+    // haksterai.com's door every time. Never write twice; drop the late upstream.
+    if (res.headersSent || res.writableEnded) {
+      try { ur.destroy(); } catch { /* already gone */ }
+      return;
+    }
     state.served[side] += 1;
     if (side === 'peer' && state.servedByPeer[index] !== undefined) state.servedByPeer[index] += 1;
     // Lets anyone (and the tests) see which box actually answered.
@@ -250,8 +258,10 @@ function proxyHttp(req, res, side, index) {
   up.on('error', (err) => {
     state.served.failed += 1;
     log(`upstream ${side}${side === 'peer' ? `#${index}` : ''} failed for ${req.method} ${req.url}: ${err.message}`);
-    // One immediate retry on the other side, but never for a body we may have consumed.
-    if ((req.method === 'GET' || req.method === 'HEAD')) {
+    // One immediate retry on the other side, but never for a body we may have
+    // consumed — and never once a response has already gone out to the client
+    // (a retry after writeHead is the exact double-write that crashed the door).
+    if (!res.headersSent && !res.writableEnded && (req.method === 'GET' || req.method === 'HEAD')) {
       if (side === 'primary') {
         const other = alivePeerIndex();
         if (other >= 0) { proxyHttp(req, res, 'peer', other); return; }
@@ -259,7 +269,7 @@ function proxyHttp(req, res, side, index) {
         proxyHttp(req, res, 'primary', -1); return;
       }
     }
-    if (!res.headersSent) {
+    if (!res.headersSent && !res.writableEnded) {
       res.writeHead(502, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' });
       res.end(JSON.stringify({ error: 'upstream unavailable', node: side }));
     } else {
@@ -475,3 +485,15 @@ for (const sig of ['SIGINT', 'SIGTERM']) {
     setTimeout(() => process.exit(0), 2000).unref();
   });
 }
+
+// Backstop: a thin stateless proxy must never die on one bad response. The
+// guards above stop the known double-write (ERR_HTTP_HEADERS_SENT), but any
+// other stray error mid-proxy would still take haksterai.com's door down and
+// cost PM2 a restart. Log it and keep serving — a lost response is one bad
+// request; a dead router is the whole site.
+process.on('uncaughtException', (err) => {
+  try { log(`uncaught (kept alive): ${(err && err.message) || err}`); } catch { /* never block */ }
+});
+process.on('unhandledRejection', (err) => {
+  try { log(`unhandled rejection (kept alive): ${(err && err.message) || err}`); } catch { /* never block */ }
+});
