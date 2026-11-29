@@ -33,9 +33,26 @@ const MAX_OUTPUT = 512 * 1024;
 let currentRun = null;              // in-flight promise
 let lastResult = null;              // most recent completed result
 
+// ── hard per-check deadline (2026-11-29) ──────────────────────────────
+// The dashboard POSTs a panel run on open. A single wedged child (apt waiting
+// on the dpkg lock, a stalled curl) held one run open for 246s, and because
+// runAutoAgent() hands every caller the same in-flight promise, every later
+// dashboard open re-joined it and hung too. Each check now answers at its own
+// deadline no matter what its child process does.
+const RUN_DEADLINE_MS = 25000;
+
+function withDeadline(promise, id, ms = RUN_DEADLINE_MS) {
+  let timer = null;
+  const expired = new Promise((resolve) => {
+    timer = setTimeout(() => resolve({ id, label: id, state: 'info', detail: `check timed out after ${ms}ms`, timedOut: true }), ms);
+    if (typeof timer.unref === 'function') timer.unref();
+  });
+  return Promise.race([Promise.resolve(promise).finally(() => clearTimeout(timer)), expired]);
+}
+
 function run(cmd, args, timeout = 15000) {
   return new Promise((resolve) => {
-    execFile(cmd, args, { timeout, maxBuffer: MAX_OUTPUT }, (err, stdout, stderr) => {
+    execFile(cmd, args, { timeout, maxBuffer: MAX_OUTPUT, killSignal: 'SIGKILL' }, (err, stdout, stderr) => {
       const out = String(stdout || '');
       const errText = String(stderr || (err && err.message) || '');
       resolve({ ok: !err, out, err: errText, needsRoot: /permission denied|operation not permitted|must be root|you need to be root/i.test(errText + out) });
@@ -380,7 +397,7 @@ async function doRun(trigger) {
   // that appends every fresh event (timestamp, kind, user, IP) to the append-only
   // login-events.jsonl, updates the learned baseline, and returns new anomalies.
   // Deduped by line hash, so startup + panel opens can never double-log.
-  const log = await collectDellLogins();
+  const log = await withDeadline(collectDellLogins(), 'logins', 15000);
   let newAnomalies = [];
   if (log.ok) {
     try { newAnomalies = loginAudit.updateBaseline(log.events) || []; }
@@ -388,7 +405,12 @@ async function doRun(trigger) {
   }
 
   const [ports, firewall, updates, accounts, code, stripe] = await Promise.all([
-    checkPorts(), checkFirewall(), checkUpdates(), checkAccounts(), checkCodeAudit(), checkStripe(),
+    withDeadline(checkPorts(), 'ports'),
+    withDeadline(checkFirewall(), 'firewall'),
+    withDeadline(checkUpdates(), 'updates'),
+    withDeadline(checkAccounts(), 'accounts'),
+    withDeadline(checkCodeAudit(), 'code'),
+    withDeadline(checkStripe(), 'stripe'),
   ]);
   const ssh = sshFromLog(log);
   const ip = auditIps(ssh, newAnomalies);

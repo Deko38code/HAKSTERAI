@@ -9184,16 +9184,20 @@ app.get('/api/admin/autoagent', requireOwner, (_req, res) => {
   res.json(autoAgent.getState());
 });
 
-app.post('/api/admin/autoagent/run', requireOwner, async (req, res) => {
+// 2026-11-29 (owner: "it keeps timing out"): this route used to AWAIT the whole
+// security + IP sweep and answer with its result. One wedged check made a panel
+// run last 246s; runAutoAgent() hands every caller the same in-flight promise,
+// so each later dashboard open re-joined that run and hung with it — through the
+// tunnel that surfaced as a Cloudflare error page. The run now starts in the
+// background and the request answers immediately with the last completed sweep;
+// the panel's own 20s live refresh picks up the fresh result when it lands.
+app.post('/api/admin/autoagent/run', requireOwner, (req, res) => {
   res.set('Cache-Control', 'no-store, no-cache, must-revalidate');
   const trigger = ['startup', 'panel', 'manual'].includes(req.body?.trigger) ? req.body.trigger : 'manual';
-  try {
-    const result = await autoAgent.runAutoAgent({ trigger, force: trigger === 'manual' });
-    res.json(result);
-  } catch (err) {
-    console.error('[autoagent] run error:', err);
-    res.status(500).json({ error: 'auto agent run failed', detail: err.message });
-  }
+  const before = autoAgent.getState();
+  autoAgent.runAutoAgent({ trigger, force: trigger === 'manual' })
+    .catch((err) => console.error('[autoagent] background run failed:', err && err.message));
+  res.status(202).json({ ...(before.last || {}), running: true, reused: Boolean(before.running), nextRunInMs: before.throttleMs });
 });
 
 // ── Infrastructure security agents (owner-only, read-only) ──────────
