@@ -161,13 +161,19 @@ async function scanTree(repoPath) {
 }
 
 async function scanSince(repoPath, fromRev, toRev) {
-  if (!fromRev || !toRev || fromRev === toRev) return [];
+  // Returns { findings, covered }. `covered` says the prevHead..head range was a
+  // real ancestor range we scanned — so a full tree re-sweep is NOT needed for it.
+  // It is independent of whether any secret was found (a clean range is still
+  // "covered"); conflating the two would force a full sweep on every commit.
+  if (!fromRev || !toRev) return { findings: [], covered: false };
+  if (fromRev === toRev) return { findings: [], covered: true };
   if (!(await isAncestor(repoPath, fromRev, toRev))) {
-    // History was rewritten (rebase/force-push) — fall back to the full tree.
-    return [];
+    // History was rewritten (rebase/force-push) — the cached tree may not
+    // describe HEAD any more, so this range is not covered.
+    return { findings: [], covered: false };
   }
   const r = await run(SCANNER, ['--commits', `${fromRev}..${toRev}`]);
-  return parseScannerOutput(r.stdout + '\n' + r.stderr);
+  return { findings: parseScannerOutput(r.stdout + '\n' + r.stderr), covered: true };
 }
 
 async function sensitiveTracked(repoPath) {
@@ -249,6 +255,10 @@ async function checkRepo(repo, previous) {
     error: null,
     head: null,
     findings: [],
+    // Findings from the full `--tree --deep` sweep only, cached so a restart
+    // does not re-read the whole tree for content that has not changed.
+    treeFindings: [],
+    lastFullScan: null,
     newCommitsScanned: false,
     sensitiveFiles: [],
     visibility: null,
@@ -270,16 +280,42 @@ async function checkRepo(repo, previous) {
   const prevHead = previous && previous.head ? previous.head : null;
   result.head = await currentHead(repo.path);
 
-  const tree = await scanTree(repo.path);
-  if (tree.timedOut) {
-    result.ok = false;
-    result.error = 'scan timed out';
-  }
-  result.findings.push(...tree.findings);
+  // Incremental first: cheap (git objects for changed files only), and it also
+  // proves whether a HEAD move was fully covered without a full re-sweep.
+  const sinceRes = await scanSince(repo.path, prevHead, result.head);
+  const since = sinceRes.findings;
+  result.newCommitsScanned = Boolean(prevHead && result.head && prevHead !== result.head && sinceRes.covered);
 
-  const since = await scanSince(repo.path, prevHead, result.head);
-  if (since.length) result.newCommitsScanned = true;
-  result.findings.push(...since);
+  // The full `--tree --deep` sweep re-reads every tracked file on disk — the
+  // expensive pass (~minutes on the big home repo). Run it only when actually
+  // due, never merely because the process restarted:
+  //   • no previous state, or no stored tree findings to trust yet;
+  //   • the deep re-sweep interval has elapsed (wall-clock, survives restarts);
+  //   • HEAD moved but the incremental scan could not cover it (history rewrite),
+  //     so the cached tree findings may no longer describe the tree.
+  const lastFull = previous && previous.lastFullScan ? Date.parse(previous.lastFullScan) : 0;
+  const haveTreeFindings = Array.isArray(previous && previous.treeFindings);
+  const fullDue =
+    !previous ||
+    !haveTreeFindings ||
+    !(Date.now() - (Number.isNaN(lastFull) ? 0 : lastFull) < INTERVAL_MS) ||
+    (prevHead !== result.head && !sinceRes.covered);
+
+  let treeFindings;
+  if (fullDue) {
+    const tree = await scanTree(repo.path);
+    if (tree.timedOut) {
+      result.ok = false;
+      result.error = 'scan timed out';
+    }
+    treeFindings = tree.findings;
+    result.lastFullScan = new Date().toISOString();
+  } else {
+    treeFindings = previous.treeFindings;
+    result.lastFullScan = previous.lastFullScan;
+  }
+  result.treeFindings = treeFindings;
+  result.findings.push(...treeFindings, ...since);
 
   result.sensitiveFiles = await sensitiveTracked(repo.path);
   result.visibility = await githubVisibility(repo.github);
@@ -478,6 +514,10 @@ async function runExposureScan(opts = {}) {
         head: r.head,
         signature: sig,
         findings: r.findings.slice(0, 200),
+        // Full-sweep findings and when they were taken, so the next pass can
+        // skip the deep re-read when nothing has changed and the interval is fresh.
+        treeFindings: (r.treeFindings || []).slice(0, 200),
+        lastFullScan: r.lastFullScan || null,
         sensitiveFiles: r.sensitiveFiles.slice(0, 200),
         visibility: r.visibility ? r.visibility.visibility : 'unknown',
         lastRun: new Date().toISOString(),
