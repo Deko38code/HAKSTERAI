@@ -2833,10 +2833,12 @@ const haksterBuildId = typeof __HAKSTER_BUILD_ID__ !== 'undefined' ? __HAKSTER_B
         if (path === '/') return;
         // /admin pages stay visually concealed until the server verifies the owner.
         if (path === '/admin' || path.startsWith('/admin/')) return;
-        // Public surfaces: pricing and passkey sign-in have to work while signed
-        // out. Pricing is advertised to visitors who have no account yet, and the
-        // passkey page is how a passwordless account signs back in.
-        if (['/plans', '/plans/', '/passkey', '/passkey/'].includes(path)) return;
+        // Public surfaces: pricing, passkey sign-in and the tracker have to work
+        // while signed out. Pricing is advertised to visitors who have no account
+        // yet, the passkey page is how a passwordless account signs back in, and
+        // /tracker is the public sentinel page — its reads are public by design
+        // and only its watchlist writes need a signed-in Tracker plan.
+        if (['/plans', '/plans/', '/passkey', '/passkey/', '/tracker', '/tracker/'].includes(path)) return;
         const token = localStorage.getItem('hakster_google_token') || localStorage.getItem('hakster_api_key');
         const authParam = new URLSearchParams(window.location.search).get('google_auth');
         if (!token && !authParam) {
