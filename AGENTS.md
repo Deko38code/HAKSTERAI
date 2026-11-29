@@ -1180,3 +1180,36 @@ lost); a full tree sync in **5.7 s**, equal, **0** writes needed; `bankSync.heal
 local 438 · peer 438 · roots {banks:438} · equal true`; a cross-box throwaway `users/u1/banks` root synced
 and stayed out of the box root; `bank-sync-probe.mjs` **41/41**, `memory-bank-sync-probe.mjs` **17/17**,
 CLI suite **446/446**; CLI **0.3.129** with `ui-fb.mjs` rebuilt (§50.2).
+
+---
+
+## Section 55 Added — No Bot Is Ever Deleted, Bots Are Only Ever Added (2026-11-30)
+
+_Appended 2026-11-30 at the owner's direction ("add rule that we never delete any bot only add"). Nothing
+above this line was rewritten, reordered or removed. Backup before the append:
+`AGENTS.md.bak-20261129T192533Z` (90,657 B, sha256 `448fcde1e5f1…`, hash-verified identical); master-rulebook
+backup `CLAUDE.md.bak-20261129T192533Z` (136,734 B, sha256 `3fb59d592a0f…`)._
+
+`/home/ghost/CLAUDE.md` is now **§1–§55**. §55 is **"No Bot Is Ever Deleted — Bots Are Only Ever Added"**.
+What it makes binding here:
+
+1. **Bots are append-only.** The Telegram fleet (`telegramBots.js`, tokens 1–8), the ad bots
+   (`adBots.js`), the Kimchi/coin bots (`kimchiBot.js`, `coinBots.js`) and any bot added later are only
+   ever added to. No bot is deleted from a registry, removed from a fleet slot, disabled, revoked, unbound
+   from a channel, or dropped from its state file. A bot no longer wanted stays running and is reported;
+   retiring one is the owner's decision naming that exact bot (§15).
+2. **Guard, refusal only.** `cli/src/bot-delete-guard.js` (`guardBotDelete`) refuses — never rewrites — a
+   destructive shell op (`rm`, `mv`, `shred`, `truncate`, `find -delete`, `git rm`) on a bot registry or
+   state file (`server/data/ad-bots.json`, `server/data/kimchi-bot/**`,
+   `server/data/telegram_chat_ids.json`), a command that drops a `*BOT_TOKEN*` assignment, a delete-style
+   tool on a bot path, or a file write that removes a bot identity already on disk; additive writes pass.
+   Wired into both tool surfaces after the self-config guard: `cli/tools.js` (`cliExecuteTool`) and
+   `server/src/providers.js` (`executeAgentTool`).
+3. **A token or a slot is the bot** — removing either is a deletion and is refused; no token is ever
+   printed, logged or put in argv while refusing (§9, §23, §31).
+4. **Pinned by** `server/__smoke__/bot-delete-guard-probe.mjs` — refuses the registry deletes, a token
+   removal and a dropping write; allows an additive write and an unrelated `rm`. A change to the guard is
+   done only when that probe passes (§13, §50.1).
+5. **Nothing else moves** — no model, route, provider order, rate, plan or allowance (§19.3, §22.4, §26);
+   no bot's token, channel or schedule changes; nothing is written into Junkalot, PhantomIDE or another
+   project (§16). Adding a bot stays a normal change.

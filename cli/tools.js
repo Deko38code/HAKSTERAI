@@ -664,6 +664,9 @@ async function cliExecuteTool(name, args, trustCfg) {
     // env file — it never rewrites anything itself.
     const selfRefusal = require('./src/self-config-guard').guardSelfConfig(name, args, trustCfg && trustCfg.cwd);
     if (selfRefusal) return { ok: false, output: '', error: selfRefusal };
+    // A bot is only ever ADDED, never deleted (CLAUDE.md §55, owner 2026-11-30).
+    const botRefusal = require('./src/bot-delete-guard').guardBotDelete(name, args, trustCfg && trustCfg.cwd);
+    if (botRefusal) return { ok: false, output: '', error: botRefusal };
     switch (name) {
       case 'read_file':
       case 'hak_read': {

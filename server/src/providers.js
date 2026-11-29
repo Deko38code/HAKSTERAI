@@ -3612,6 +3612,18 @@ async function executeAgentTool(name, args, cwd, provider, model, onStream, allo
     // CLI-side guard and the repo lock test still cover the same surface.
   }
 
+  // ── Bot-delete guard (CLAUDE.md §55; owner 2026-11-30: "we never delete any
+  // bot only add"). Refuses a tool call that would delete bot material — a
+  // registry or state file, a *BOT_TOKEN* assignment, a bot entry already on
+  // disk. It refuses; it never rewrites anything, and adding a bot passes.
+  try {
+    const { guardBotDelete } = require('../../cli/src/bot-delete-guard');
+    const botRefusal = guardBotDelete(name, args, cwd);
+    if (botRefusal) return botRefusal;
+  } catch (_botGuardErr) {
+    // Same rule as above: a guard that cannot load must not take the loop down.
+  }
+
   function resolveSafe(p) {
     return path.resolve(cwd, p);
   }
