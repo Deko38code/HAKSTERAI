@@ -1213,3 +1213,42 @@ What it makes binding here:
 5. **Nothing else moves** — no model, route, provider order, rate, plan or allowance (§19.3, §22.4, §26);
    no bot's token, channel or schedule changes; nothing is written into Junkalot, PhantomIDE or another
    project (§16). Adding a bot stays a normal change.
+
+
+---
+
+## Section 56 Added — The Pricing Cards Are Never Broken, And Every Change Is A Fix-Forward Add (2026-11-30)
+
+_Appended 2026-11-30 at the owner's direction ("add rule we never break prices cards etc always add
+fix"). Nothing above this line was rewritten, reordered or removed — an appended entry, exactly as
+§35–§55 were. Backup before the append, hash-verified identical: `AGENTS.md.bak-20261129T200702Z`
+(93,106 B, sha256 `bde4cdc3…`); master-rulebook backup `CLAUDE.md.bak-20261129T200702Z` (140,214 B,
+sha256 `245cb2dc…`)._
+
+`/home/ghost/CLAUDE.md` is now **§1–§56**. §56 is **"The Pricing Cards Are Never Broken, And Every Change
+Is A Fix-Forward Add"** — §49's never-break rule applied to the pricing surface. What it makes binding
+here:
+
+1. **Additive only.** A card's price, allowance, renewal term, name, dotted triple-ring border, branded
+   embedded-checkout shell, hosted fallback and responsive layout already work and are never removed to
+   make room for a new behaviour — it is added beside them, never by rewriting the block that renders and
+   charges.
+2. **Printed price equals charged amount.** The visible amount and renewal term come from the live
+   catalogue (`server/src/index.js` price ids / `inlineRecurring`), never a hard-coded template string; a
+   "$0.65 once" card opens a 65¢ one-time session and a "$X/mo" card is recurring at that amount. The
+   renewal sentence stays catalogue-derived so it is never false while a one-time pack is on sale.
+3. **Nothing a card has is dropped** — the dotted triple rings, the checkout shell, the hosted fallback,
+   the catalogue-built order summary and the full grid all stay; removing one to simplify an edit is a
+   setback (§47.2, §50.5) and does not ship.
+4. **Fix forward.** A broken card (lost price, colliding ring, non-mounting checkout, overflow) is
+   restored and the restoration is stated — never "close enough", never a redesign that drops the broken
+   part, never a half-wired card behind a fake button.
+5. **Verified on the real surface** — served page fetched and measured (§13, §50.1): card count unchanged,
+   printed price equal to the session amount, 0 px horizontal overflow at the §18 viewports
+   (360×640, 390×844, 414×896, 1440×900, 1920×1080), rings not touching a neighbour, embedded Stripe form
+   actually mounted. The template file or a local build is not the reading.
+6. **Prices are the owner's.** Changing cost, inclusions or renewal is a separate, explicitly approved
+   change (§19.4, §26), never a side effect of a layout edit; the catalogue stays the one source of both
+   the printed price and the charged amount.
+7. **Every pricing surface we serve, scoped per project** (§16), with no model, route, provider order,
+   rate, plan or allowance change (§19.3, §22.4, §26). `/plans` is the reference implementation.
