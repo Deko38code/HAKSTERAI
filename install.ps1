@@ -32,6 +32,16 @@
   try { [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12 } catch { }
 
   $Origin = '__ORIGIN__'
+  # A LAN door answers plain http on a private address; an https origin there has
+  # no TLS listener, so the very first download fails before anything installs
+  # (owner, 2026-11-29 - connecting the Windows box to the Dell). A public
+  # hostname still gets https.
+  if ($Origin -match '^https://') {
+    $_h = ($Origin -replace '^https://', '') -replace '[:/].*$', ''
+    if ($_h -match '^(10\.|192\.168\.|172\.(1[6-9]|2[0-9]|3[01])\.|127\.|169\.254\.|localhost$)' -or $_h -notmatch '\.') {
+      $Origin = 'http://' + $Origin.Substring(8)
+    }
+  }
   $NodeVersion = if ($env:HAKSTER_NODE_VERSION) { $env:HAKSTER_NODE_VERSION } else { 'v24.22.3' }
   $BunVersion = if ($env:HAKSTER_BUN_VERSION) { $env:HAKSTER_BUN_VERSION } else { '1.4.5' }
   # $Runtime / $NpmPrefix are set by the install-root block below, which decides

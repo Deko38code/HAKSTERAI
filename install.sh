@@ -29,6 +29,26 @@
 # has stays exactly where it is and is the one used.
 set -eu
 ORIGIN="__ORIGIN__"
+# A LAN door answers plain http on a private address; an https origin there has
+# no TLS listener, so the very first download fails (owner, 2026-11-29 - connecting
+# the Windows box to the Dell). Follow the scheme the door actually speaks; a
+# public hostname keeps https.
+case "$ORIGIN" in
+  https://*)
+    _rest="${ORIGIN#https://}"
+    case "$_rest" in
+      \[*\]:*) _h="${_rest%%\]:*}]" ;;
+      *:*)      _h="${_rest%%:*}" ;;
+      *)        _h="$_rest" ;;
+    esac
+    case "$_h" in
+      10.*|192.168.*|172.1[6-9].*|172.2[0-9].*|172.3[01].*|127.*|169.254.*|localhost|"[::1]")
+        ORIGIN="http://$_rest" ;;
+      *.*) ;;                                        # real hostname -> https
+      *) ORIGIN="http://$_rest" ;;                   # dotless LAN host, e.g. vb
+    esac ;;
+esac
+unset _rest _h 2>/dev/null || true
 NODE_VERSION="${HAKSTER_NODE_VERSION:-v24.22.3}"
 BUN_VERSION="${HAKSTER_BUN_VERSION:-1.4.5}"
 
