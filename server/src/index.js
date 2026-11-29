@@ -10818,6 +10818,7 @@ app.get('/api/stripe/plans', async (_req, res) => {
       name: plan.name,
       description: plan.description,
       features: plan.features,
+      ...(plan.group ? { group: plan.group } : {}),
       ...(Array.isArray(plan.perks) && plan.perks.length ? { perks: plan.perks } : {}),
       prices: plan.prices
         // A $0 free tier has no price object to check out, but it still needs to

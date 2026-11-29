@@ -79,6 +79,42 @@ import Layout from '../layouts/Layout.astro';
         </div>
       </section>
 
+      <!-- Plans + what-it's-worth comparison -->
+      <section class="mt-8" id="plans-wrap">
+        <div class="flex flex-wrap items-baseline justify-between gap-2 mb-3">
+          <h2 class="text-base font-semibold flex items-center gap-2">💳 Tracker plans <span class="text-xs font-normal text-[#64748b]">one engine, four ways to run it</span></h2>
+          <a href="/plans" class="text-xs text-[#00ff41] hover:text-[#7c3aed] transition-colors">see all plans →</a>
+        </div>
+        <div id="tier-grid" class="grid gap-4 sm:grid-cols-2 lg:grid-cols-4"></div>
+
+        <div class="mt-4 rounded-2xl border border-[#1e1e2e] bg-[#111118] p-4 sm:p-5">
+          <div class="flex flex-wrap items-baseline justify-between gap-2">
+            <h3 class="text-sm font-semibold flex items-center gap-2">📈 What it's worth <span class="text-[11px] font-normal text-[#64748b]">run the numbers on real moves</span></h3>
+            <span class="text-[11px] text-[#64748b]">illustration, not a forecast</span>
+          </div>
+          <div class="mt-3 flex flex-wrap items-end gap-4">
+            <label class="text-xs text-[#94a3b8]">Your position size
+              <div class="mt-1 flex items-center gap-1">
+                <span class="text-[#64748b]">$</span>
+                <input id="pos-input" type="number" min="0" step="100" value="1000" class="w-28 rounded-lg border border-[#1e1e2e] bg-[#0d0d13] px-2 py-1 font-mono text-sm text-[#e2e8f0] focus:border-[#00ff41] outline-none" />
+              </div>
+            </label>
+            <label class="text-xs text-[#94a3b8]">Move to protect
+              <div class="mt-1 flex items-center gap-1">
+                <input id="mv-input" type="number" min="0" step="1" value="7" class="w-20 rounded-lg border border-[#1e1e2e] bg-[#0d0d13] px-2 py-1 font-mono text-sm text-[#e2e8f0] focus:border-[#00ff41] outline-none" />
+                <span class="text-[#64748b]">%</span>
+              </div>
+            </label>
+            <button id="mv-auto" type="button" class="rounded-lg border border-[#00ff41]/40 bg-[#00ff41]/[0.06] px-3 py-1.5 text-xs font-semibold text-[#00ff41] hover:bg-[#00ff41]/[0.12] transition-colors">use live 24h move</button>
+          </div>
+          <div id="mv-out" class="mt-4 grid grid-cols-2 gap-2 sm:grid-cols-4"></div>
+          <p class="mt-3 text-[11px] text-[#64748b] max-w-2xl">
+            The math is straight: a position × a measured move = the dollars a single early warning protects.
+            It compares that exposure to the plan cost — it does not promise a return. Real markets move both ways.
+          </p>
+        </div>
+      </section>
+
       <p class="mt-8 text-xs text-[#64748b] max-w-2xl">
         The bot runs on the HaksterAI platform on its own cycle and writes only its own append-only history.
         A value it could not read this cycle is shown as “—” — never a guess. Watchlist changes need a signed-in
@@ -189,10 +225,12 @@ import Layout from '../layouts/Layout.astro';
       else { dot.style.background = '#f59e0b'; state.textContent = 'idle'; state.style.color = '#f59e0b'; }
 
       cards.textContent = '';
-      if (!st.tokens || !st.tokens.length) {
-        var e = document.createElement('div'); e.className = 'rounded-2xl border border-[#1e1e2e] bg-[#111118] p-5 text-sm text-[#94a3b8]'; e.textContent = 'No tokens watched yet.'; cards.appendChild(e); return;
+      latestTokens = (st && st.tokens) || [];
+      if (!latestTokens.length) {
+        var e = document.createElement('div'); e.className = 'rounded-2xl border border-[#1e1e2e] bg-[#111118] p-5 text-sm text-[#94a3b8]'; e.textContent = 'No tokens watched yet.'; cards.appendChild(e); calcValue(); return;
       }
-      st.tokens.forEach(function (t) { cards.appendChild(tokenCard(t)); });
+      latestTokens.forEach(function (t) { cards.appendChild(tokenCard(t)); });
+      calcValue();
     }
 
     function renderPending() {
@@ -379,6 +417,76 @@ import Layout from '../layouts/Layout.astro';
         .catch(function () { renderMarket(null); });
     }
 
+    // ---- plans + value comparison ---------------------------------------
+    var TIERS = [
+      { id: 'watch',  name: 'Watch',  price: 0,   blurb: 'Daily digest, one token', feats: ['1 token', '15-min checks', 'Discord digest'] },
+      { id: 'pro',    name: 'Pro',    price: 29,  blurb: 'Your watchlist, always on', feats: ['10 tokens', '15-s checks', 'Discord + Telegram + webhook', 'Wallet + cadence alerts'] },
+      { id: 'desk',   name: 'Desk',   price: 79,  blurb: 'For traders who need 5 s', feats: ['50 tokens', '5-s checks', 'Custom thresholds', 'API access'] },
+      { id: 'custom', name: 'Custom', price: 199, blurb: 'Dedicated instance', feats: ['Unlimited tokens', 'Multi-wallet', 'White-label feed', 'Priority delivery'] },
+    ];
+    var latestTokens = [];
+
+    function renderTiers(plans) {
+      var grid = document.getElementById('tier-grid');
+      if (!grid) return;
+      grid.textContent = '';
+      // If the server publishes tracker-group plans with real prices, use them.
+      var live = (plans || []).filter(function (p) { return p.group === 'tracker'; });
+      var tiers = live.length ? live.map(function (p) {
+        var pr = (p.prices || [])[0] || {};
+        return { id: p.id, name: p.name, price: pr.amount || 0, feats: p.features || [], blurb: p.description || '', planned: false };
+      }) : TIERS.map(function (t) { return { id: t.id, name: t.name, price: t.price, blurb: t.blurb, feats: t.feats, planned: true }; });
+
+      tiers.forEach(function (t) {
+        var card = document.createElement('div');
+        card.className = 'rounded-2xl border p-4 flex flex-col';
+        card.style.borderColor = t.price >= 79 ? 'rgba(0,255,65,0.35)' : '#1e1e2e';
+        card.style.background = '#111118';
+        var head = document.createElement('div'); head.className = 'flex items-baseline justify-between gap-2';
+        var nm = document.createElement('div'); nm.className = 'font-semibold text-[#e2e8f0]'; nm.textContent = t.name;
+        var pr = document.createElement('div'); pr.className = 'font-mono text-sm text-[#00ff41]';
+        pr.textContent = t.price ? '$' + t.price + '/mo' : 'Free';
+        head.appendChild(nm); head.appendChild(pr); card.appendChild(head);
+        if (t.blurb) { var bl = document.createElement('div'); bl.className = 'mt-1 text-[11px] text-[#64748b]'; bl.textContent = t.blurb; card.appendChild(bl); }
+        var ul = document.createElement('ul'); ul.className = 'mt-2 space-y-1 text-[11px] text-[#94a3b8]';
+        (t.feats || []).forEach(function (f) { var li = document.createElement('li'); li.textContent = '• ' + f; ul.appendChild(li); });
+        card.appendChild(ul);
+        if (t.planned) { var tag = document.createElement('div'); tag.className = 'mt-3 text-[10px] font-semibold text-[#f59e0b]'; tag.textContent = 'planned pricing'; card.appendChild(tag); }
+        grid.appendChild(card);
+      });
+    }
+
+    function liveMove() {
+      var t = latestTokens && latestTokens[0];
+      return (t && t.chgH24 != null) ? Math.abs(Number(t.chgH24)) : null;
+    }
+
+    function calcValue() {
+      var posEl = document.getElementById('pos-input');
+      var mvEl = document.getElementById('mv-input');
+      var out = document.getElementById('mv-out');
+      if (!posEl || !mvEl || !out) return;
+      var pos = Math.max(0, Number(posEl.value) || 0);
+      var mv = Math.abs(Number(mvEl.value) || 0);
+      var exposure = pos * mv / 100;
+      var proCost = 29;
+      out.textContent = '';
+      var mult = exposure / proCost;
+      [
+        tile('Position', '$' + pos.toLocaleString('en-US', { maximumFractionDigits: 0 })),
+        tile('Move protected', mv.toFixed(1) + '%'),
+        tile('Exposure at risk', '$' + exposure.toLocaleString('en-US', { maximumFractionDigits: 0 }), { text: 'dollars a warning protects', color: '#94a3b8' }),
+        tile('vs Pro ($29/mo)', mult >= 1 ? mult.toFixed(1) + '× the plan' : '$' + exposure.toFixed(2), { text: mult >= 1 ? 'one move vs one month' : 'below one month', color: '#7c3aed' }),
+      ].forEach(function (el) { out.appendChild(el); });
+    }
+
+    function loadPlans() {
+      fetch(API + '/api/stripe/plans', { cache: 'no-store' })
+        .then(function (r) { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); })
+        .then(function (d) { renderTiers((d && d.plans) || []); })
+        .catch(function () { renderTiers([]); });
+    }
+
     function loadStatus() {
       fetch(API + '/api/tracker/status', { cache: 'no-store' })
         .then(function (r) { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); })
@@ -392,7 +500,20 @@ import Layout from '../layouts/Layout.astro';
         .catch(function () { renderAlerts([]); });
     }
 
-    loadStatus(); loadAlerts(); loadMarket();
+    // Wire the value calculator (inputs + live-move button).
+    (function bindCalc() {
+      var posEl = document.getElementById('pos-input');
+      var mvEl = document.getElementById('mv-input');
+      var auto = document.getElementById('mv-auto');
+      if (posEl) posEl.addEventListener('input', calcValue);
+      if (mvEl) mvEl.addEventListener('input', calcValue);
+      if (auto) auto.addEventListener('click', function () {
+        var m = liveMove();
+        if (m != null && mvEl) { mvEl.value = m.toFixed(1); calcValue(); }
+      });
+    })();
+
+    loadStatus(); loadAlerts(); loadMarket(); loadPlans(); calcValue();
     setInterval(function () { loadStatus(); loadAlerts(); loadMarket(); }, 60000);
   </script>
 </Layout>
