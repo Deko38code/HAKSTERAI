@@ -405,6 +405,59 @@ function stopAutoSync() {
   state.enabled = false;
 }
 
+let _kickTimer = null;
+
+/**
+ * Debounced heal, for the moment something is written into the banks.
+ *
+ * A finished run files a recap; the standby is then one entry behind until the
+ * interval timer notices — up to 10 minutes, which is what the operator sees as
+ * `487 / 486` in the ◈ header. This coalesces a burst of writes into one
+ * measurement a few seconds later, and syncs only when the two boxes actually
+ * differ. It never runs on top of another sync (the script's own lock would
+ * exit 4 and write nothing), never restarts anything, and still reports a peer
+ * it could not reach — it does not claim equality it did not measure (§10, §13).
+ */
+function requestSync(opts = {}) {
+  if (process.env.HK_BANK_SYNC === 'off') return { scheduled: false, reason: 'disabled' };
+  const delayMs = Math.max(1000, Number(opts.delayMs) || 4000);
+  if (_kickTimer) return { scheduled: true, coalesced: true, delayMs };
+
+  const kick = setTimeout(async () => {
+    _kickTimer = null;
+    if (_busy) {
+      // The interval tick is mid-sync; it re-measures and will carry this write.
+      appendLog('post-write check skipped: a sync is already running');
+      return;
+    }
+    _busy = true;
+    try {
+      const h = await health({ budgetMs: 8000 });
+      state.lastRunAt = new Date().toISOString();
+      if (!h.peer.reachable) {
+        state.lastResult = `peer-${h.peer.pending ? 'pending' : 'unreachable'}`;
+        appendLog('post-write check: peer unreachable, left to the interval');
+        return;
+      }
+      if (h.equal) {
+        state.lastResult = `equal ${h.local.total}/${h.peer.total}`;
+        return;
+      }
+      state.lastResult = `drift ${h.local.total}/${h.peer.total} — syncing`;
+      appendLog(`post-write drift local=${h.local.total} peer=${h.peer.total} files=${Object.keys(h.drift.files).join(',') || 'total'}`);
+      const res = await syncNow();
+      appendLog(`post-write sync ${res.ok ? 'equal' : 'INCOMPLETE'} local=${res.after && res.after.local ? res.after.local.total : '?'} peer=${res.after && res.after.peer ? res.after.peer.total : '?'}`);
+    } catch (err) {
+      state.lastResult = `error ${String((err && err.message) || err).slice(0, 120)}`;
+    } finally {
+      _busy = false;
+    }
+  }, delayMs);
+  _kickTimer = kick;
+  try { if (typeof kick.unref === 'function') kick.unref(); } catch { /* Bun timers */ }
+  return { scheduled: true, coalesced: false, delayMs };
+}
+
 module.exports = {
   PEER,
   LOG_PATH,
@@ -418,6 +471,7 @@ module.exports = {
   driftBetween,
   health,
   syncNow,
+  requestSync,
   startAutoSync,
   stopAutoSync,
   state,

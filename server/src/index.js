@@ -4684,7 +4684,14 @@ app.post('/api/agent/session-summary', (req, res) => {
         expiresAt: null,
       });
     } catch (_e) { /* the raw memories are already written; the keyed pointer is a convenience */ }
-    res.status(201).json({ ok: true, recapId: result.id, written: result.written, entries: result.entries, line: result.line });
+    // This run just banked new lessons; the standby is one entry behind until
+    // something notices. Ask for a debounced union so both boxes agree within
+    // seconds instead of on the 10-minute interval (§53, §54). Fire-and-forget:
+    // it measures first, syncs only on real drift, and a failure to schedule is
+    // never a failure of the recap.
+    let bankSyncScheduled = null;
+    try { bankSyncScheduled = bankSync.requestSync({ delayMs: 4000 }); } catch (_e) { bankSyncScheduled = null; }
+    res.status(201).json({ ok: true, recapId: result.id, written: result.written, entries: result.entries, line: result.line, bankSync: bankSyncScheduled });
   } catch (err) {
     res.status(400).json({ ok: false, error: err.message });
   }
@@ -7433,7 +7440,11 @@ ${dirListing}
           // Autolearn: record session-end consolidation
           try {
             autolearn.initMemory(workDir);
-            autolearn.consolidateMemories(workDir);
+            const endConsolidation = autolearn.consolidateMemories(workDir);
+            // A session-end consolidation just banked lessons on this box; ask for
+            // a debounced union so the standby catches up in seconds rather than on
+            // the 10-minute interval (§53, §54). Measured first, syncs only on drift.
+            if (endConsolidation && endConsolidation.consolidated > 0) bankSync.requestSync();
           } catch(_e) {}
           lastConsolidationTurn = turn;
         }
@@ -8080,6 +8091,8 @@ ${dirListing}
             if (consolidationResult && consolidationResult.consolidated > 0) {
               rawMemoryCount = 0; // reset after consolidation
               lastConsolidationTurn = turn;
+              // Debounced union so the peer gets what this run just banked (§53, §54).
+              try { bankSync.requestSync(); } catch (_e) {}
               // Tell the client what was actually learned, from the result's own
               // counts — the TUI's 🧠/✦ autolearn meter moves on this event, so
               // it reports learning that happened rather than a decoration
