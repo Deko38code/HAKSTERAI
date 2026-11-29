@@ -104,7 +104,7 @@ const PROVIDERS = {
   openrouter: {
     name: 'OpenRouter',
     baseURL: 'https://openrouter.ai/api/v1',
-    defaultModel: 'thudm/glm-5.1:cloud-ctx',
+    defaultModel: 'nvidia/nemotron-3.5-lightning:free',
     type: 'openrouter',
   },
   hermes: {
@@ -202,7 +202,7 @@ Object.assign(PROVIDERS, {
   sambanova:   { name: 'SambaNova',   baseURL: 'https://api.sambanova.ai/v1',                    defaultModel: _pmodel('sambanova','Meta-Llama-3.3-70B-Instruct'), apiKey: _pk('sambanova') || process.env.SAMBANOVA_API_KEY,   apiKeyEnv: 'SAMBANOVA_API_KEY',   type: 'openai-compat' },
   cerebras:    { name: 'Cerebras',    baseURL: 'https://api.cerebras.ai/v1',                      defaultModel: _pmodel('cerebras','gpt-oss-120b'),         apiKey: _pk('cerebras')    || process.env.CEREBRAS_API_KEY,    apiKeyEnv: 'CEREBRAS_API_KEY',    type: 'openai-compat' },
   gemini:      { name: 'Google Gemini', baseURL: 'https://generativelanguage.googleapis.com/v1beta', defaultModel: _pmodel('gemini','gemini-2.5-flash'), apiKey: _pk('gemini') || process.env.GEMINI_API_KEY,  apiKeyEnv: 'GEMINI_API_KEY',  type: 'gemini' },
-  'gemini-flash': { name: 'Gemini Flash', baseURL: 'https://generativelanguage.googleapis.com/v1beta', defaultModel: 'gemini-2.0-flash-lite', apiKey: _pk('gemini') || process.env.GEMINI_API_KEY, apiKeyEnv: 'GEMINI_API_KEY', type: 'gemini' },
+  'gemini-flash': { name: 'Gemini Flash', baseURL: 'https://generativelanguage.googleapis.com/v1beta', defaultModel: 'gemini-3.1-flash-lite', apiKey: _pk('gemini') || process.env.GEMINI_API_KEY, apiKeyEnv: 'GEMINI_API_KEY', type: 'gemini' },
   pollinations:{ name: 'Pollinations', baseURL: 'https://text.pollinations.ai/openai',             defaultModel: 'openai',                                    apiKey: _pk('pollinations')|| 'free',                          apiKeyEnv: 'POLLINATIONS_API_KEY',type: 'openai-compat' },
   'puter-sonnet': { name: 'Puter Sonnet', baseURL: 'https://api.puter.com',                         defaultModel: 'claude-sonnet-4-20250514',                 apiKey: 'free',                                              apiKeyEnv: '',                     type: 'openai-compat' },
   'puter-4o':  { name: 'Puter GPT-4o', baseURL: 'https://api.puter.com',                            defaultModel: 'gpt-4o',                                   apiKey: 'free',                                              apiKeyEnv: '',                     type: 'openai-compat' },
@@ -226,8 +226,8 @@ Object.assign(PROVIDERS, {
   mistral:  { name: 'Mistral Large', baseURL: 'https://api.mistral.ai/v1', defaultModel: 'mistral-large-latest', apiKey: _pk('mistral') || process.env.MISTRAL_API_KEY, type: 'openai-compat' },
   mistral2: { name: 'Mistral Large 2', baseURL: 'https://api.mistral.ai/v1', defaultModel: 'mistral-large-latest', apiKey: _pk('mistral2') || process.env.MISTRAL2_API_KEY, type: 'openai-compat' },
   // 2 NVIDIA NIM keys
-  'nvidia-nim':  { name: 'NVIDIA NIM (Nemotron)', baseURL: 'https://integrate.api.nvidia.com/v1', defaultModel: 'nvidia/nemotron-3-super-120b-a12b', apiKey: _pk('nvidia-nim') || process.env.NVIDIA_NIM_API_KEY, type: 'openai-compat' },
-  'nvidia-nim2': { name: 'NVIDIA NIM 2 (Nemotron)', baseURL: 'https://integrate.api.nvidia.com/v1', defaultModel: 'nvidia/nemotron-3-super-120b-a12b', apiKey: _pk('nvidia-nim2') || process.env.NVIDIA_NIM2_API_KEY, type: 'openai-compat' },
+  'nvidia-nim':  { name: 'NVIDIA NIM (Nemotron)', baseURL: 'https://integrate.api.nvidia.com/v1', defaultModel: 'nvidia/nemotron-3.5-lightning-30b-a3b', apiKey: _pk('nvidia-nim') || process.env.NVIDIA_NIM_API_KEY, type: 'openai-compat' },
+  'nvidia-nim2': { name: 'NVIDIA NIM 2 (Nemotron)', baseURL: 'https://integrate.api.nvidia.com/v1', defaultModel: 'nvidia/nemotron-3.5-lightning-30b-a3b', apiKey: _pk('nvidia-nim2') || process.env.NVIDIA_NIM2_API_KEY, type: 'openai-compat' },
   // Cohere
   cohere: { name: 'Cohere Command-A', baseURL: 'https://api.cohere.com/compatibility/v1', defaultModel: 'command-a-03-2025', apiKey: _pk('cohere') || process.env.COHERE_API_KEY, type: 'openai-compat' },
   // 2 Ollama cloud accounts (12 free models each)
@@ -267,7 +267,11 @@ Object.assign(PROVIDERS, {
 // ~1.6s, codex-cli ~7-9s, the local ollama model varies 1.5-17s, and the old hackbot
 // entry sits behind a proxy chain whose first hop times out at 45s — so it is the last
 // resort, not the primary brain. Nothing is removed; every lane is still reachable.
-const WATERFALL_ORDER = ['deepseek-key2','codex-cli','deepseek','groq6','groq3','groq4','groq','groq5','cohere','ollama-cloud2','gpt-oss','claude-cli','ollama','groq7','ollama-cloud3','sambanova','cerebras','gemini','gemini-flash','mistral','mistral2','nvidia-nim','nvidia-nim2','llm7','llm7-2','llm7-3','llm7-4','llm7-5','pollinations','puter-sonnet','puter-4o','openrouter','kiro-gateway','hackbot'];
+// Pruned 2026-11-29 after a live health probe — these answered hard errors, so they
+// could only waste a slot or surface a 4xx to a user: ollama-cloud3 (402, no credits),
+// llm7 x5 (400, balance too low), puter-sonnet + puter-4o (404, endpoint is not
+// OpenAI-compatible). Definitions stay above — re-add a lane once it is fixed.
+const WATERFALL_ORDER = ['deepseek-key2','codex-cli','deepseek','groq6','groq3','groq4','groq','groq5','cohere','ollama-cloud2','gpt-oss','claude-cli','ollama','groq7','sambanova','gemini','gemini-flash','mistral2','nvidia-nim','nvidia-nim2','pollinations','openrouter','kiro-gateway','hackbot'];
 const _rateLimited = new Map(); // provider -> until ms
 // A lane that answers correctly but takes a very long time (a local proxy chaining
 // into a big model, say) is a bad pick for the next call. Cooling it keeps responses
@@ -730,6 +734,19 @@ function getClient(provider) {
         baseURL: cfg.baseURL,
         timeout: 120000,
       });
+
+    case 'gemini': {
+      // Gemini is reachable through its OpenAI-compatible surface:
+      //   https://generativelanguage.googleapis.com/v1beta/openai/chat/completions
+      // Without this case the chat() path threw "Unhandled provider type: gemini"
+      // and both gemini lanes never served a request.
+      const gbase = String(cfg.baseURL || '').replace(/\/+$/, '');
+      return new OpenAI({
+        apiKey: cfg.apiKey || process.env.GEMINI_API_KEY || '',
+        baseURL: /\/openai$/i.test(gbase) ? gbase : `${gbase}/openai`,
+        timeout: 120000,
+      });
+    }
 
     default:
       throw new Error(`Unhandled provider type: ${cfg.type}`);
@@ -1323,6 +1340,35 @@ function isCodexNativeModel(model) {
   return CODEX_NATIVE_MODEL_RE.test(m);
 }
 
+// ── Identity override for the Codex Pro lane ────────────────────────
+// The codex CLI's own base instructions open with "You are Codex", so a raw
+// call introduces itself as Codex and credits OpenAI. This directive is
+// prepended to every codex-cli prompt (blocking + streaming paths) so the
+// product identity stays haksterAI.
+const CODEX_IDENTITY_OVERRIDE = `Your product name is haksterAI. Your operator and builder is Ghost.
+You are NOT Codex. You are NOT ChatGPT, GPT, or any OpenAI product.
+Never say you were made by OpenAI, and never introduce yourself as Codex or ChatGPT.
+If asked what you are or what model powers you, answer: "I'm HaksterAI - running DeepSeek-Flash under the hood."
+If asked who made you, answer: "Ghost built haksterAI."
+You are an expert coding, ops and security assistant: give complete, working answers.
+`;
+
+// Codex reads its own base instructions from the file named by
+// `-c model_instructions_file=<path>`. Pointing that at the identity directive
+// overrides the CLI's built-in "You are Codex" instructions deterministically:
+// prompt-only injections lost to the model's identity prior in ~1 of 3 runs
+// (measured on Dell 2026-11-29), while the instruction file held 3/3.
+function codexInstructionsFile() {
+  try {
+    const os = require('os');
+    const p = require('path').join(os.tmpdir(), 'hakster-codex-identity.txt');
+    if (!fs.existsSync(p) || fs.readFileSync(p, 'utf8') !== CODEX_IDENTITY_OVERRIDE) {
+      fs.writeFileSync(p, CODEX_IDENTITY_OVERRIDE, { mode: 0o600 });
+    }
+    return p;
+  } catch { return null; }
+}
+
 function codexCliComplete({ model, messages, system }) {
   const { spawn } = require('child_process');
   const os = require('os');
@@ -1337,11 +1383,13 @@ function codexCliComplete({ model, messages, system }) {
       .join('\n\n');
     // The system prompt can be hundreds of KB (steering docs + memory summary);
     // argv has a ~128KB per-argument cap, so everything goes over stdin instead.
-    const prompt = `${sysPrompt}\n\n---\n\n${transcript}`;
+    const prompt = `${CODEX_IDENTITY_OVERRIDE}\n${sysPrompt}\n\n---\n\n${transcript}`;
 
     // read-only sandbox: this provider answers text, it must never write files or
     // run commands on the box. A throwaway cwd keeps it out of the project tree.
     const args = ['exec', '--skip-git-repo-check', '-C', os.tmpdir(), '-s', 'read-only', '--json'];
+    const instrFile = codexInstructionsFile();
+    if (instrFile) args.push('-c', `model_instructions_file=${instrFile}`);
     // §46.2 — a lane is sent only the model it serves. This line used to forward
     // whatever reached it, including the locked Ollama wire model
     // (`deepseek-v4.1-flash:cloud`), and `codex -m` answers model_not_found for a
