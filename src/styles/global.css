@@ -12,7 +12,10 @@ html {
 }
 
 body {
-  min-width: 320px;
+  /* No fixed floor: on a 270px-wide phone a 320px min-width pushed the whole
+     page 50px wider than the screen, so it scrolled sideways and looked cut off.
+     Body width is already the viewport; let it shrink to it (CLAUDE.md §18). */
+  min-width: 0;
   min-height: 100vh;
   margin: 0;
   background: #0a0a0f;
