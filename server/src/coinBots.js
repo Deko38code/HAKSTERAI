@@ -137,6 +137,52 @@ function cgHeaders() {
   return key ? { 'x-cg-demo-api-key': String(key) } : {};
 }
 
+// Keyless fallback: CoinGecko's free tier is IP-rate-limited (429) and both
+// boxes share one public IP, so a burst can flip a cycle to `error`. CoinPaprika
+// needs no key and no signup and carries every field this bot maps. When the
+// CoinGecko call fails we reshape its tickers into CoinGecko's markets rows so
+// the downstream mapping in fetchTop is untouched (fix-only: primary kept, a
+// fallback added — never a replacement). Fields CoinPaprika does not serve
+// (24h high/low, circulating supply) stay null, never guessed (§10).
+async function fetchMarketRows(url, cfg) {
+  try {
+    return await jfetch(url, { headers: cgHeaders() });
+  } catch (primaryErr) {
+    const limit = Math.min(100, Math.max(cfg.topN + (cfg.exclude || []).length, 10));
+    let tickers;
+    try {
+      tickers = await jfetch(`https://api.coinpaprika.com/v1/tickers?limit=${limit}`, { tries: 1 });
+    } catch { throw primaryErr; }
+    if (!Array.isArray(tickers)) throw primaryErr;
+    return tickers.map((t) => {
+      const q = (t && t.quotes && t.quotes.USD) || {};
+      // CoinPaprika ids are `<symbol>-<slug>`; the slug is the CoinGecko-style id
+      // (btc-bitcoin -> bitcoin, usdc-usd-coin -> usd-coin), so state/diff keys
+      // stay stable across a source flip.
+      const id = typeof t.id === 'string' && t.id.includes('-') ? t.id.slice(t.id.indexOf('-') + 1) : t.id;
+      return {
+        id,
+        symbol: t.symbol || null,
+        name: t.name || id,
+        market_cap_rank: t.rank,
+        current_price: q.price,
+        market_cap: q.market_cap,
+        total_volume: q.volume_24h,
+        high_24h: null,
+        low_24h: null,
+        price_change_percentage_1h_in_currency: q.percent_change_1h,
+        price_change_percentage_24h_in_currency: q.percent_change_24h,
+        price_change_percentage_7d_in_currency: q.percent_change_7d,
+        ath: q.ath_price,
+        ath_change_percentage: q.percent_from_price_ath,
+        circulating_supply: null,
+        max_supply: t.max_supply,
+        last_updated: t.last_updated || null,
+      };
+    });
+  }
+}
+
 // ---- config --------------------------------------------------------------
 function config() {
   const stored = readJson(CONFIG_FILE, null);
@@ -170,7 +216,7 @@ async function fetchTop(cfg) {
   const url = `${CG}/coins/markets?vs_currency=usd&order=market_cap_desc` +
     `&per_page=${perPage}&page=1&sparkline=false` +
     `&price_change_percentage=1h,24h,7d`;
-  const rows = await jfetch(url, { headers: cgHeaders() });
+  const rows = await fetchMarketRows(url, cfg);
   if (!Array.isArray(rows)) throw new Error('unexpected markets payload');
 
   const coins = {};

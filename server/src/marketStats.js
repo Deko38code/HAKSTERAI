@@ -97,8 +97,57 @@ function cgHeaders() {
   return key ? { 'x-cg-demo-api-key': String(key) } : {};
 }
 
+// Keyless CoinPaprika fallbacks (no key, no signup). CoinGecko's free tier is
+// IP-rate-limited and both boxes share one public IP, so a section read can 429.
+// Each mapper returns the same shape its CoinGecko reader returns; a field
+// CoinPaprika does not serve (24h high/low, circulating supply, ETH dominance)
+// stays null — never guessed (§10, §13). The CoinGecko reader is kept as the
+// primary and only backed up when it fails (fix-only rule).
+async function bitcoinFromPaprika() {
+  const t = await jfetch('https://api.coinpaprika.com/v1/tickers/btc-bitcoin', { tries: 1 });
+  const q = (t && t.quotes && t.quotes.USD) || {};
+  return {
+    id: 'bitcoin', symbol: (t && t.symbol) || null, name: (t && t.name) || 'Bitcoin',
+    rank: n(t && t.rank),
+    priceUsd: n(q.price), marketCapUsd: n(q.market_cap), volume24Usd: n(q.volume_24h),
+    high24Usd: null, low24Usd: null,
+    chg24Pct: n(q.percent_change_24h), chg7dPct: n(q.percent_change_7d),
+    chg30dPct: n(q.percent_change_30d), chg1yPct: n(q.percent_change_1y),
+    athUsd: n(q.ath_price), athChangePct: n(q.percent_from_price_ath),
+    athDate: q.ath_date || null,
+    atlUsd: null, atlDate: null,
+    circulatingSupply: null, totalSupply: n(t && t.total_supply), maxSupply: n(t && t.max_supply),
+    fdvUsd: null, marketCapRank24hChange: null,
+    sourceUpdatedAt: (t && t.last_updated) || null,
+  };
+}
+async function globalFromPaprika() {
+  const g = await jfetch('https://api.coinpaprika.com/v1/global', { tries: 1 });
+  return {
+    totalMarketCapUsd: n(g.market_cap_usd), totalVolume24Usd: n(g.volume_24h_usd),
+    btcDominancePct: n(g.bitcoin_dominance_percentage), ethDominancePct: null,
+    activeCryptocurrencies: n(g.cryptocurrencies_number), markets: null,
+    marketCapChange24Pct: n(g.market_cap_change_24h),
+    sourceUpdatedAt: g.last_updated ? new Date(g.last_updated * 1000).toISOString() : null,
+  };
+}
+async function topFromPaprika() {
+  const rows = await jfetch('https://api.coinpaprika.com/v1/tickers?limit=10', { tries: 1 });
+  if (!Array.isArray(rows)) return [];
+  return rows.map((t) => {
+    const q = (t && t.quotes && t.quotes.USD) || {};
+    const id = typeof t.id === 'string' && t.id.includes('-') ? t.id.slice(t.id.indexOf('-') + 1) : t.id;
+    return {
+      rank: n(t.rank), id, symbol: t.symbol || null, name: t.name || null,
+      priceUsd: n(q.price), marketCapUsd: n(q.market_cap),
+      volume24Usd: n(q.volume_24h), chg24Pct: n(q.percent_change_24h),
+    };
+  });
+}
+
 // ---- section readers (each null-safe, each may fail alone) ---------------
-async function readBitcoin() {
+async function readBitcoin() { try { return await readBitcoinCG(); } catch { return bitcoinFromPaprika(); } }
+async function readBitcoinCG() {
   const d = await jfetch(
     `${CG}/coins/bitcoin?localization=false&tickers=false&community_data=false&developer_data=false&sparkline=false`,
     { headers: cgHeaders() },
@@ -132,7 +181,8 @@ async function readBitcoin() {
   };
 }
 
-async function readGlobal() {
+async function readGlobal() { try { return await readGlobalCG(); } catch { return globalFromPaprika(); } }
+async function readGlobalCG() {
   const d = await jfetch(`${CG}/global`, { headers: cgHeaders() });
   const g = d.data || {};
   return {
@@ -147,7 +197,8 @@ async function readGlobal() {
   };
 }
 
-async function readTop() {
+async function readTop() { try { return await readTopCG(); } catch { return topFromPaprika(); } }
+async function readTopCG() {
   const rows = await jfetch(
     `${CG}/coins/markets?vs_currency=usd&order=market_cap_desc&per_page=10&page=1&sparkline=false&price_change_percentage=24h`,
     { headers: cgHeaders() },
