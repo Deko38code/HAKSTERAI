@@ -96,3 +96,50 @@ html::-webkit-scrollbar-corner { background: #14141d; }
   inset: -13px;
   border: 2px dotted rgba(0, 255, 65, 0.45);
 }
+
+/* ── Our checkout shell (owner 2026-11-30) ────────────────────────────────────
+   The chrome around Stripe's embedded Checkout on the featured plan card. The
+   shell is ours; the form inside is Stripe's, mounted into .hkpay-form. */
+.hkpay {
+  border: 1px solid rgba(124, 58, 237, 0.45);
+  border-radius: 14px;
+  background: linear-gradient(180deg, rgba(124, 58, 237, 0.10), rgba(10, 10, 15, 0.92));
+  overflow: hidden;
+}
+.hkpay-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 10px 12px;
+  border-bottom: 1px solid rgba(124, 58, 237, 0.25);
+  background: rgba(10, 10, 15, 0.65);
+}
+.hkpay-brand { font-size: 12px; font-weight: 800; letter-spacing: .04em; color: #e2e8f0; }
+.hkpay-lock { font-size: 10px; font-weight: 600; color: #00ff41; white-space: nowrap; }
+.hkpay-sum { padding: 10px 12px 6px; }
+.hkpay-sum-row { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
+.hkpay-sum-name { font-size: 12px; font-weight: 600; color: #e2e8f0; }
+.hkpay-sum-price { font-size: 14px; font-weight: 700; color: #c084fc; white-space: nowrap; }
+.hkpay-sum-terms { margin-top: 2px; font-size: 10.5px; color: #94a3b8; }
+.hkpay-form { min-height: 68px; }
+.hkpay-form-ready { background: #fff; min-height: 140px; }
+.hkpay-loading {
+  display: block;
+  padding: 24px 12px;
+  text-align: center;
+  font-size: 11px;
+  color: #94a3b8;
+}
+.hkpay-foot {
+  padding: 8px 12px 10px;
+  border-top: 1px solid rgba(124, 58, 237, 0.15);
+  font-size: 10px;
+  line-height: 1.45;
+  color: #64748b;
+}
+/* A phone-width card must never push the shell wider than the column (§18). */
+@media (max-width: 480px) {
+  .hkpay-head, .hkpay-sum, .hkpay-foot { padding-left: 10px; padding-right: 10px; }
+  .hkpay-sum-price { font-size: 13px; }
+}
