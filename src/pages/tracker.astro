@@ -274,7 +274,9 @@ import Layout from '../layouts/Layout.astro';
         var body = document.createElement('div'); body.className = 'min-w-0';
         var msg = document.createElement('div'); msg.className = 'text-sm text-[#e2e8f0] break-words'; msg.textContent = a.msg || a.kind || 'change';
         var meta = document.createElement('div'); meta.className = 'text-[11px] text-[#64748b] mt-0.5';
-        meta.textContent = (a.label ? a.label + ' · ' : '') + (a.kind || '') + ' · ' + ago(a.at);
+        // Show which bot raised it so the feeds (KIMCHI + top coins) read as one.
+        var src = a.source === 'coins' ? 'top coins' : a.source === 'kimchi' ? 'KIMCHI' : '';
+        meta.textContent = (src ? src + ' · ' : '') + (a.label ? a.label + ' · ' : '') + (a.kind || '') + ' · ' + ago(a.at);
         body.appendChild(msg); body.appendChild(meta);
         row.appendChild(tag); row.appendChild(body);
         alertsBox.appendChild(row);

@@ -4674,6 +4674,18 @@ app.get('/api/tracker/status', (_req, res) => {
     // Compact Bitcoin/market block read from the cached snapshot — no network
     // call on this route, so the 60 s page poll stays cheap.
     try { s.market = marketStats.summary(); } catch { s.market = { available: false }; }
+    // Top-coin sentinel rides along as a compact summary (not its full coin
+    // array, which the page already reads from /api/tracker/coins) so one
+    // status call describes every bot on the page (owner 2026-11-30: "add new
+    // bot with the others"). Reads state only — no network.
+    try {
+      const cs = coinBots.status();
+      s.coins = {
+        ok: cs.ok, running: cs.running, intervalMs: cs.intervalMs,
+        nextRunAt: cs.nextRunAt, lastRunAt: cs.lastRunAt, lastError: cs.lastError,
+        cycles: cs.cycles, stale: cs.stale, coinCount: cs.coinCount,
+      };
+    } catch { s.coins = { available: false }; }
     res.json(s);
   }
   catch (err) { res.status(500).json({ error: 'tracker status unavailable', detail: err && err.message }); }
@@ -4690,7 +4702,23 @@ app.get('/api/tracker/health', (_req, res) => {
   catch (err) { res.status(500).json({ error: 'tracker health unavailable', detail: err && err.message }); }
 });
 app.get('/api/tracker/alerts', (req, res) => {
-  try { res.json({ alerts: kimchiBot.alerts(Number(req.query.limit) || 40) }); }
+  try {
+    // One append-only feed for every bot on this page — KIMCHI and the
+    // top-coin sentinels — merged newest-first and tagged with its source so
+    // the new bot appears with the others instead of on a route nobody reads
+    // (owner 2026-11-30). Shape is unchanged ({alerts:[…]}) plus a `source`
+    // field, so existing consumers keep working.
+    const limit = Math.max(1, Math.min(Number(req.query.limit) || 40, 200));
+    const per = Math.max(limit, 40);
+    const tag = (a, source) => ({ ...a, source });
+    const kimchi = kimchiBot.alerts(per).map((a) => tag(a, 'kimchi'));
+    let coins = [];
+    try { coins = coinBots.alerts(per).map((a) => tag(a, 'coins')); } catch { /* coin feed optional */ }
+    const merged = kimchi.concat(coins)
+      .sort((a, b) => String(b.at || '').localeCompare(String(a.at || '')))
+      .slice(0, limit);
+    res.json({ alerts: merged });
+  }
   catch (err) { res.status(500).json({ error: 'tracker alerts unavailable', detail: err && err.message }); }
 });
 app.get('/api/tracker/token/:address', (req, res) => {
