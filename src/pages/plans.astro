@@ -70,7 +70,7 @@ import Layout from '../layouts/Layout.astro';
       </p>
 
       <div id="msg" class="hidden mb-6 rounded-xl border px-4 py-3 text-sm"></div>
-      <div id="plan-grid" class="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+      <div id="plan-grid" class="grid gap-8 sm:grid-cols-2 lg:grid-cols-3">
         <div class="rounded-2xl border border-[#1e1e2e] bg-[#111118] p-5 text-sm text-[#94a3b8]">Loading live prices...</div>
       </div>
 
@@ -100,6 +100,28 @@ import Layout from '../layouts/Layout.astro';
       </p>
     </div>
   </div>
+
+  <!-- Three dotted rows stepping out from every card edge (owner 2026-11-30),
+       green → purple → light blue to match the logo. The rings sit 12 px outside
+       the card, inside the page's 20 px gutter, so nothing overflows a phone;
+       the grid gap is gap-8 so neighbouring rings never touch. Global because
+       the cards are built by the script below, not by this markup. -->
+  <style is:global>
+    .plan-dotted { position: relative; }
+    .plan-dotted::before,
+    .plan-dotted::after { content: ''; position: absolute; border-radius: 1rem; pointer-events: none; }
+    .plan-dotted::before { inset: -4px; border: 2px dotted rgba(0, 255, 65, 0.55); }
+    .plan-dotted::after { inset: -8px; border: 2px dotted rgba(168, 85, 247, 0.55); }
+    .plan-dotted > .plan-dotted-outer {
+      position: absolute; inset: -12px; border-radius: 1rem; pointer-events: none;
+      border: 2px dotted rgba(125, 211, 252, 0.55);
+    }
+    @media (prefers-reduced-motion: no-preference) {
+      .plan-dotted:hover::before { border-color: rgba(0, 255, 65, 0.85); }
+      .plan-dotted:hover::after { border-color: rgba(168, 85, 247, 0.85); }
+      .plan-dotted:hover > .plan-dotted-outer { border-color: rgba(125, 211, 252, 0.85); }
+    }
+  </style>
 
   <!-- data-cfasync="false" keeps Cloudflare Rocket Loader from deferring this
        script: when rocket-loader.min.js fails to load (ad-blockers, DNS filters)
@@ -736,6 +758,16 @@ import Layout from '../layouts/Layout.astro';
         a.textContent = 'Start free';
         card.appendChild(a);
       }
+
+      // Three dotted rings outside the card edge (owner 2026-11-30) — the
+      // card border itself is untouched so team/offer/featured colours stay.
+      // ::before and ::after draw the green and purple rows; this element is
+      // the light-blue row outside them.
+      card.classList.add('plan-dotted');
+      const ringOuter = document.createElement('div');
+      ringOuter.className = 'plan-dotted-outer';
+      ringOuter.setAttribute('aria-hidden', 'true');
+      card.appendChild(ringOuter);
 
       return card;
     }

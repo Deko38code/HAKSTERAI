@@ -69,3 +69,30 @@ html::-webkit-scrollbar-corner { background: #14141d; }
 }
 [data-scroll-hint="x"]::-webkit-scrollbar { height: 8px; }
 [data-scroll-hint="x"]::-webkit-scrollbar-thumb { background: #7c3aed; border-width: 0; }
+
+/* Pricing cards: three dotted rings standing just off the card edge —
+   purple, light blue and green, echoing the logo palette (owner 2026-11-30:
+   "3 rows thick edge out ... light blue or purple to match logo and green").
+   The rings are drawn OUTSIDE the card, so the card's own border, padding,
+   colours and the embedded Stripe form inside it are untouched. The plan
+   grid's gap is wide enough (gap-8) that neighbouring rings never collide. */
+.plan-dotted {
+  position: relative;
+  outline: 2px dotted rgba(124, 58, 237, 0.65);
+  outline-offset: 3px;
+}
+.plan-dotted::before,
+.plan-dotted::after {
+  content: "";
+  position: absolute;
+  pointer-events: none;
+  border-radius: inherit;
+}
+.plan-dotted::before {
+  inset: -8px;
+  border: 2px dotted rgba(96, 165, 250, 0.55);
+}
+.plan-dotted::after {
+  inset: -13px;
+  border: 2px dotted rgba(0, 255, 65, 0.45);
+}
