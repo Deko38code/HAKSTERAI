@@ -2,6 +2,14 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { createMeter } from '../../../smartness.mjs';
 import { attemptsFor } from '../../../src/models/ladder.js';
 import { applySteer } from '../utils/steer-rounds.js';
+import {
+  MAX_MESSAGES,
+  RESULT_MAX_CHARS,
+  OLD_RESULT_KEEP,
+  clampResult,
+  compactMessage,
+  trimMessages,
+} from '../utils/message-store.js';
 
 /* useAgentStream — the TUI's one connection to the agent.
  *
@@ -172,6 +180,10 @@ export function useAgentStream({
   // state variable inside it would replay the history from when it was built.
   const messagesRef = useRef([]);
   useEffect(() => { messagesRef.current = messages; }, [messages]);
+  // Everything ever appended, including turns the bounded store has since
+  // dropped — so the transcript can report how many earlier turns exist instead
+  // of silently understating them once the store trims (utils/message-store.js).
+  const appendedRef = useRef(0);
   const onSteerUndeliveredRef = useRef(onSteerUndelivered);
   useEffect(() => { onSteerUndeliveredRef.current = onSteerUndelivered; }, [onSteerUndelivered]);
   const [todos, setTodos] = useState([]);
@@ -353,8 +365,14 @@ export function useAgentStream({
     });
   }, []);
 
+  /* The store is bounded (utils/message-store.js): the transcript mounts the
+   * newest 40 turns, so keeping every turn of every run alive bought nothing
+   * and cost a long session hundreds of megabytes of heap. `appendedRef` counts
+   * everything ever appended so the window can still say truthfully how many
+   * turns are no longer in the list. */
   const append = useCallback((entry) => {
-    setMessages((prev) => [...prev, entry]);
+    appendedRef.current += 1;
+    setMessages((prev) => trimMessages([...prev, entry], MAX_MESSAGES));
   }, []);
 
   /* One system line, owned by the transcript because the transcript is owned
@@ -377,11 +395,19 @@ export function useAgentStream({
    * `rounds` keeps the real order; `text`/`thinking`/`tools` stay as the flat
    * totals the rest of the UI (live output, meters) already reads. */
   const withRound = useCallback((m, opensNew, mutate) => {
-    const rounds = Array.isArray(m.rounds)
-      ? m.rounds.map((r) => ({ ...r, tools: Array.isArray(r.tools) ? r.tools.slice() : [] }))
-      : [];
+    // Only the round being written is cloned. The old code copied every round
+    // and every tool array on EVERY streamed token — on a long turn that is
+    // hundreds of allocations per delta, all promoted, for objects nothing
+    // mutates. Earlier rounds are never written in place (withToolResult and
+    // applySteer clone the rounds they touch, thinking_end copies its own), so
+    // sharing them with the previous message is safe.
+    const prevRounds = Array.isArray(m.rounds) ? m.rounds : [];
+    const rounds = prevRounds.slice();
     let cur = rounds[rounds.length - 1];
-    if (!cur || opensNew(cur)) {
+    if (cur && !opensNew(cur)) {
+      cur = { ...cur, tools: Array.isArray(cur.tools) ? cur.tools.slice() : [] };
+      rounds[rounds.length - 1] = cur;
+    } else {
       cur = { text: '', thinking: '', tools: [] };
       rounds.push(cur);
     }
@@ -415,21 +441,30 @@ export function useAgentStream({
     // makes the number drift while the transcript is scrolled.
     const settled = (entry) => ({
       ...entry,
-      result,
+      // One call's own result is capped while its run is live (message-store):
+      // a card draws the first three lines, so 256 KB is already far more than
+      // the pane can scroll — the cut is stated inside the value.
+      result: clampResult(result, RESULT_MAX_CHARS),
       ms: Math.max(0, Date.now() - (Number(entry.t0) || Date.now())),
       ...(mcp ? { mcp: true } : {}),
     });
     const tools = m.tools.slice();
     const idx = pick(tools);
     if (idx !== -1) tools[idx] = settled(tools[idx]);
-    const rounds = Array.isArray(m.rounds)
-      ? m.rounds.map((r) => {
-        const rt = Array.isArray(r.tools) ? r.tools.slice() : [];
+    // Clone only the rounds that actually hold this call — the rest are shared
+    // with the previous message and are never written in place.
+    const rounds = Array.isArray(m.rounds) ? m.rounds.slice() : m.rounds;
+    if (Array.isArray(rounds)) {
+      for (let i = 0; i < rounds.length; i += 1) {
+        const rt = Array.isArray(rounds[i] && rounds[i].tools) ? rounds[i].tools : [];
+        if (!rt.length) continue;
         const at = pick(rt);
-        if (at !== -1) rt[at] = settled(rt[at]);
-        return { ...r, tools: rt };
-      })
-      : m.rounds;
+        if (at === -1) continue;
+        const nextTools = rt.slice();
+        nextTools[at] = settled(nextTools[at]);
+        rounds[i] = { ...rounds[i], tools: nextTools };
+      }
+    }
     return { ...m, tools, rounds };
   }, []);
 
@@ -559,6 +594,13 @@ export function useAgentStream({
       // smartness and points carry over, exactly as the old CLI's did.
       try { meterRef.current.resetTask(); syncMeters(); } catch { /* metering is best-effort */ }
       toolMetaRef.current.clear();
+      // The previous run is over (a new one is starting), so anything still
+      // waiting for a result can never receive one: settle it as a stated
+      // error, which also stops its 300 ms spinner for good. Then compact the
+      // older turns' results to what the cards can actually draw — between
+      // runs is the only moment when no pane is scrolling them
+      // (utils/message-store.js).
+      setMessages((prev) => prev.map((m) => compactMessage(m, OLD_RESULT_KEEP)));
       failuresRef.current = [];
       learnedAtStartRef.current = { ...learnedRef.current };
       // This run's recap id. It is written under every memory entry the run
@@ -1308,6 +1350,8 @@ export function useAgentStream({
     abort();
     setPending(null);
     setMessages([]);
+    // A cleared session has no earlier turns: the counter starts over with it.
+    appendedRef.current = 0;
     setTodos([]);
     setError(null);
     setElapsedMs(0);
@@ -1335,6 +1379,9 @@ export function useAgentStream({
 
   return {
     messages,
+    // Turns the bounded store no longer holds, so the transcript's "earlier
+    // turns" row stays truthful after a trim (utils/message-store.js).
+    droppedTurns: Math.max(0, appendedRef.current - messages.length),
     todos,
     status,
     error,

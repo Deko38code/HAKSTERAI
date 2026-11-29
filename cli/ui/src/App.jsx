@@ -2773,6 +2773,7 @@ export default function App({ version = '0.1.0' }) {
             <box style={{ flexGrow: 1, flexShrink: 0, overflow: 'hidden' }}>
               <Transcript
                 messages={agent.messages}
+                dropped={agent.droppedTurns}
                 width={mainW}
                 height={transcriptRowsFinal}
                 grow

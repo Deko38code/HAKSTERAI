@@ -6377,7 +6377,7 @@ function turnWeight(message) {
   }
   return n;
 }
-function Transcript({ messages = [], width, height, emptyHint, scrollRef, live = false, expandThinking = false, liveLabel = true, outputLabel = "\u25B6 Output", grow = false }) {
+function Transcript({ messages = [], dropped = 0, width, height, emptyHint, scrollRef, live = false, expandThinking = false, liveLabel = true, outputLabel = "\u25B6 Output", grow = false }) {
   const list = Array.isArray(messages) ? messages : [];
   const budget = Math.max(1, Number(height) || 20);
   const frame = grow ? { flexGrow: 1, flexShrink: 0, minHeight: budget } : { height: budget, flexShrink: 0 };
@@ -6385,7 +6385,7 @@ function Transcript({ messages = [], width, height, emptyHint, scrollRef, live =
   const boxRef = useRef8(null);
   const [follow, setFollow] = useState12(true);
   const capped = list.slice(-MAX_TURNS);
-  const hidden = list.length - capped.length;
+  const hidden = list.length - capped.length + Math.max(0, Number(dropped) || 0);
   const listSig = `${capped.reduce((n, m) => n + turnWeight(m) + 7, 0)}:${capped.length}:${hidden}`;
   const setBox = (node) => {
     boxRef.current = node;
@@ -6504,6 +6504,82 @@ function applySteer(message, text, supersede = false) {
   return { ...m, rounds, text: rounds.map((r) => String(r && r.text || "")).join("") };
 }
 
+// src/utils/message-store.js
+var MAX_MESSAGES = 120;
+var RESULT_MAX_CHARS = 262144;
+var OLD_RESULT_KEEP = 12e3;
+var STALE_RESULT = "Error: no result \u2014 the run ended before this call returned";
+function clampResult(text, keep = RESULT_MAX_CHARS) {
+  const s = String(text == null ? "" : text);
+  const limit = Number(keep);
+  if (!Number.isFinite(limit) || limit <= 0 || s.length <= limit) return s;
+  const marker = `
+\u2026 [${s.length - limit} chars trimmed from this output]
+`;
+  if (marker.length >= limit) return s.slice(0, limit);
+  const room = limit - marker.length;
+  const head = Math.ceil(room * 0.75);
+  const tail = room - head;
+  return `${s.slice(0, head)}${marker}${tail > 0 ? s.slice(s.length - tail) : ""}`;
+}
+function settleStaleCalls(message) {
+  const m = message || {};
+  const stale = (t) => t && (t.result === null || t.result === void 0) ? { ...t, result: STALE_RESULT, ms: t.ms != null ? t.ms : null, settledLate: true } : t;
+  let touched = false;
+  const tools = Array.isArray(m.tools) ? m.tools.map((t) => {
+    const next = stale(t);
+    if (next !== t) touched = true;
+    return next;
+  }) : m.tools;
+  const rounds = Array.isArray(m.rounds) ? m.rounds.map((r) => {
+    if (!r || !Array.isArray(r.tools) || !r.tools.length) return r;
+    let changed = false;
+    const rt = r.tools.map((t) => {
+      const next = stale(t);
+      if (next !== t) changed = true;
+      return next;
+    });
+    if (!changed) return r;
+    touched = true;
+    return { ...r, tools: rt };
+  }) : m.rounds;
+  return touched ? { ...m, tools, rounds } : m;
+}
+function compactMessage(message, keep = OLD_RESULT_KEEP) {
+  const settled = settleStaleCalls(message);
+  const m = settled || {};
+  const trim = (t) => {
+    if (!t || typeof t.result !== "string") return t;
+    const next = clampResult(t.result, keep);
+    return next === t.result ? t : { ...t, result: next };
+  };
+  let touched = false;
+  const tools = Array.isArray(m.tools) ? m.tools.map((t) => {
+    const next = trim(t);
+    if (next !== t) touched = true;
+    return next;
+  }) : m.tools;
+  const rounds = Array.isArray(m.rounds) ? m.rounds.map((r) => {
+    if (!r || !Array.isArray(r.tools) || !r.tools.length) return r;
+    let changed = false;
+    const rt = r.tools.map((t) => {
+      const next = trim(t);
+      if (next !== t) changed = true;
+      return next;
+    });
+    if (!changed) return r;
+    touched = true;
+    return { ...r, tools: rt };
+  }) : m.rounds;
+  if (!touched) return settled || message;
+  return { ...m, tools, rounds };
+}
+function trimMessages(list, max = MAX_MESSAGES) {
+  const arr = Array.isArray(list) ? list : [];
+  if (!Number.isFinite(max) || max <= 0 || arr.length <= max) return arr;
+  return arr.slice(arr.length - max);
+}
+
 // src/hooks/useAgentStream.js
 var DEFAULT_API2 = process.env.HAKSTER_API_URL || "http://localhost:3579";
 var DEFAULT_TIMEOUT_MS = Math.max(3e4, Number(process.env.HAKSTER_AGENT_TIMEOUT_MS) || 3e5);
@@ -6596,6 +6672,7 @@ function useAgentStream({
   useEffect12(() => {
     messagesRef.current = messages;
   }, [messages]);
+  const appendedRef = useRef9(0);
   const onSteerUndeliveredRef = useRef9(onSteerUndelivered);
   useEffect12(() => {
     onSteerUndeliveredRef.current = onSteerUndelivered;
@@ -6683,7 +6760,8 @@ function useAgentStream({
     });
   }, []);
   const append = useCallback3((entry) => {
-    setMessages((prev) => [...prev, entry]);
+    appendedRef.current += 1;
+    setMessages((prev) => trimMessages([...prev, entry], MAX_MESSAGES));
   }, []);
   const note = useCallback3((text, tone = "sys") => {
     const body = String(text == null ? "" : text).trim();
@@ -6691,9 +6769,13 @@ function useAgentStream({
     append({ id: nextId("sys"), role: "system", tone, text: body });
   }, [append]);
   const withRound = useCallback3((m, opensNew, mutate) => {
-    const rounds = Array.isArray(m.rounds) ? m.rounds.map((r) => ({ ...r, tools: Array.isArray(r.tools) ? r.tools.slice() : [] })) : [];
+    const prevRounds = Array.isArray(m.rounds) ? m.rounds : [];
+    const rounds = prevRounds.slice();
     let cur = rounds[rounds.length - 1];
-    if (!cur || opensNew(cur)) {
+    if (cur && !opensNew(cur)) {
+      cur = { ...cur, tools: Array.isArray(cur.tools) ? cur.tools.slice() : [] };
+      rounds[rounds.length - 1] = cur;
+    } else {
       cur = { text: "", thinking: "", tools: [] };
       rounds.push(cur);
     }
@@ -6718,19 +6800,28 @@ function useAgentStream({
     };
     const settled = (entry) => ({
       ...entry,
-      result,
+      // One call's own result is capped while its run is live (message-store):
+      // a card draws the first three lines, so 256 KB is already far more than
+      // the pane can scroll — the cut is stated inside the value.
+      result: clampResult(result, RESULT_MAX_CHARS),
       ms: Math.max(0, Date.now() - (Number(entry.t0) || Date.now())),
       ...mcp ? { mcp: true } : {}
     });
     const tools = m.tools.slice();
     const idx = pick(tools);
     if (idx !== -1) tools[idx] = settled(tools[idx]);
-    const rounds = Array.isArray(m.rounds) ? m.rounds.map((r) => {
-      const rt = Array.isArray(r.tools) ? r.tools.slice() : [];
-      const at = pick(rt);
-      if (at !== -1) rt[at] = settled(rt[at]);
-      return { ...r, tools: rt };
-    }) : m.rounds;
+    const rounds = Array.isArray(m.rounds) ? m.rounds.slice() : m.rounds;
+    if (Array.isArray(rounds)) {
+      for (let i = 0; i < rounds.length; i += 1) {
+        const rt = Array.isArray(rounds[i] && rounds[i].tools) ? rounds[i].tools : [];
+        if (!rt.length) continue;
+        const at = pick(rt);
+        if (at === -1) continue;
+        const nextTools = rt.slice();
+        nextTools[at] = settled(nextTools[at]);
+        rounds[i] = { ...rounds[i], tools: nextTools };
+      }
+    }
     return { ...m, tools, rounds };
   }, []);
   const abort = useCallback3(() => {
@@ -6833,6 +6924,7 @@ function useAgentStream({
       } catch {
       }
       toolMetaRef.current.clear();
+      setMessages((prev) => prev.map((m) => compactMessage(m, OLD_RESULT_KEEP)));
       failuresRef.current = [];
       learnedAtStartRef.current = { ...learnedRef.current };
       const recapId = `#${Date.now().toString(36).slice(-6)}`;
@@ -7370,6 +7462,7 @@ function useAgentStream({
     abort();
     setPending(null);
     setMessages([]);
+    appendedRef.current = 0;
     setTodos([]);
     setError(null);
     setElapsedMs(0);
@@ -7390,6 +7483,9 @@ function useAgentStream({
   const busy = status === "connecting" || status === "reconnecting" || status === "streaming" || status === "thinking" || status === "approval";
   return {
     messages,
+    // Turns the bounded store no longer holds, so the transcript's "earlier
+    // turns" row stays truthful after a trim (utils/message-store.js).
+    droppedTurns: Math.max(0, appendedRef.current - messages.length),
     todos,
     status,
     error,
@@ -10310,6 +10406,7 @@ function App({ version = "0.1.0" }) {
           Transcript_default,
           {
             messages: agent.messages,
+            dropped: agent.droppedTurns,
             width: mainW,
             height: transcriptRowsFinal,
             grow: true,

@@ -77,7 +77,7 @@ function turnWeight(message) {
   return n;
 }
 
-function Transcript({ messages = [], width, height, emptyHint, scrollRef, live = false, expandThinking = false, liveLabel = true, outputLabel = '▶ Output', grow = false }) {
+function Transcript({ messages = [], dropped = 0, width, height, emptyHint, scrollRef, live = false, expandThinking = false, liveLabel = true, outputLabel = '▶ Output', grow = false }) {
   const list = Array.isArray(messages) ? messages : [];
   const budget = Math.max(1, Number(height) || 20);
   // Owner, 2026-11-25: "fix the input bar to always on startup be at bottom not
@@ -99,7 +99,9 @@ function Transcript({ messages = [], width, height, emptyHint, scrollRef, live =
   // so "is it at the bottom?" is false exactly when we need it to be true.
   const [follow, setFollow] = useState(true);
   const capped = list.slice(-MAX_TURNS);
-  const hidden = list.length - capped.length;
+  // `dropped` is what the bounded store has already let go (message-store.js),
+  // so the row keeps counting the whole session, not just what survived the cap.
+  const hidden = (list.length - capped.length) + Math.max(0, Number(dropped) || 0);
   // Signature of everything on screen, not just the newest turn: a tool result
   // can land in an earlier round, a compaction can rewrite rows above the tail,
   // and the window has to keep up with either. Built over the capped list so it
