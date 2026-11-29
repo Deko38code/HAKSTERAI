@@ -1587,6 +1587,9 @@ app.use(serverBuild.track());
 // paid plans never actually apply.
 app.use((req, res, next) => {
   if (req.path === '/api/stripe/webhook') return next();
+  // Same reason for the Bitcoin provider callback: the HMAC is verified over the
+  // untouched raw bytes, so it must not be parsed first.
+  if (req.path === '/api/btc/webhook') return next();
   // Same limit as the JSON parser further down (`JSON_BODY_LIMIT` / 50mb).
   // This parser runs first, so leaving it on express's 100 kB default meant
   // every image attachment over ~75 kB was answered with a 413 before any
@@ -2180,6 +2183,117 @@ async function applyCreditPurchase(stripe, db, session) {
     console.error('[stripe] credit pack alert failed:', notifyErr.message);
   }
   console.log(`[stripe] credit pack applied: ${packId} +${tokens} calls, balance ${balance}, user ${userId}`);
+}
+
+// ── Bitcoin → the same plan tables Stripe writes (owner, 2026-11-30) ─────────
+// A verified BTC invoice applies the catalog plan through the SAME rows the
+// Stripe webhook maintains, so entitlement (the CLI gate, the tracker gate, the
+// dashboard) reads a BTC purchase identically to a card purchase. Idempotent on
+// the provider invoice id, so a webhook redelivery or the reconciler can never
+// double-apply. BTC is push-payment: the subscription row carries
+// cancel_at_period_end = 1 and metadata.renews = false — the customer bought a
+// term, not a silent auto-debit. It records; it never bills (CLAUDE.md §19.3).
+const BTC_ALLOWED_PLANS = new Set(['free', 'lite', 'starter', 'starter_plus', 'pro', 'enterprise']);
+function applyBtcPlanPaid(db, invoice) {
+  const planId = String(invoice && invoice.planId || '');
+  const plan = PRICING_CATALOG.find((p) => p.id === planId);
+  if (!plan) {
+    const e = new Error(`BTC invoice ${invoice && invoice.id} references unknown plan ${planId}`);
+    e.permanent = true; throw e;
+  }
+  const price = (plan.prices || []).find((pr) => pr.id === invoice.priceId) || (plan.prices || [])[0];
+  if (!price) { const e = new Error(`BTC invoice ${invoice.id}: plan ${planId} has no price`); e.permanent = true; throw e; }
+  const accountPlan = plan.accountPlan || planId;
+  if (!BTC_ALLOWED_PLANS.has(accountPlan)) {
+    // Never write a plan that breaks users.plan's CHECK — a catalog mistake is a
+    // permanent error, not a partial write.
+    const e = new Error(`BTC plan ${planId} maps to accountPlan "${accountPlan}" which users.plan does not allow`);
+    e.permanent = true; throw e;
+  }
+
+  // Resolve the buyer: the signed-in account, or the email captured at checkout
+  // (created here on first paid invoice — the payment is the proof, not a login).
+  let user = invoice.userId ? db.prepare('SELECT * FROM users WHERE id = ?').get(invoice.userId) : null;
+  if (!user && invoice.email) {
+    user = db.prepare('SELECT * FROM users WHERE lower(email) = ? ORDER BY created_at ASC LIMIT 1').get(String(invoice.email).toLowerCase());
+    if (!user) user = createGuestUser(db, invoice.email);
+  }
+  if (!user) { const e = new Error(`BTC invoice ${invoice.id} has no user and no email`); e.permanent = true; throw e; }
+  const userId = user.id;
+
+  const providerSubId = `${invoice.provider}:${invoice.providerInvoiceId}`;
+  const already = db.prepare('SELECT id FROM subscriptions WHERE provider_sub_id = ?').get(providerSubId)
+    || db.prepare('SELECT id FROM payments WHERE provider_id = ?').get(String(invoice.providerInvoiceId));
+  if (already) {
+    console.log(`[btc] invoice ${invoice.id} already applied for user ${userId}; no-op`);
+    return { applied: false, alreadyApplied: true, planId, userId };
+  }
+
+  const now = Math.floor(Date.now() / 1000);
+  const cycle = price.billingCycle || invoice.billingCycle || 'monthly';
+  const amountDollars = Number(invoice.amountUsd) || 0;
+  const receiptId = 'rcpt_' + crypto.randomBytes(16).toString('hex');
+  const oneTime = cycle === 'one_time' || (Number(price.tokens) > 0 && !price.billingCycle);
+
+  db.transaction(() => {
+    if (oneTime) {
+      // A credit pack: grant calls, leave the plan alone — exactly what the
+      // Stripe credit-pack path does.
+      db.prepare(`INSERT INTO payments (id, user_id, amount, currency, plan, billing_cycle, status, payment_method, provider_id, description, metadata, completed_at)
+        SELECT ?, ?, ?, ?, ?, 'one_time', 'completed', 'crypto', ?, ?, ?, unixepoch()
+        WHERE NOT EXISTS (SELECT 1 FROM payments WHERE provider_id = ?)`)
+        .run(receiptId, userId, amountDollars, invoice.currency || 'usd', planId,
+          String(invoice.providerInvoiceId), `${planId} — paid in BTC`,
+          JSON.stringify({ provider: invoice.provider, btc_invoice: invoice.id, amount_btc: invoice.amountBtc || null, txid: invoice.txid || null, email: user.email || '' }),
+          String(invoice.providerInvoiceId));
+      return;
+    }
+    const days = cycle === 'yearly' ? 365 : 30;
+    const periodEnd = now + days * 86400;
+    db.prepare('UPDATE users SET plan = ?, usage_count = 0, usage_reset_at = 0, updated_at = unixepoch() WHERE id = ?')
+      .run(accountPlan, userId);
+    db.prepare("UPDATE subscriptions SET status = 'expired', updated_at = unixepoch() WHERE user_id = ? AND status = 'active' AND COALESCE(provider_sub_id,'') <> ?")
+      .run(userId, providerSubId);
+    db.prepare(`INSERT INTO subscriptions (id, user_id, plan, billing_cycle, status, current_period_start, current_period_end, cancel_at_period_end, provider_sub_id, metadata)
+      VALUES (?, ?, ?, ?, 'active', ?, ?, 1, ?, ?)`)
+      .run('btcsub_' + crypto.randomBytes(10).toString('hex'), userId, accountPlan, cycle, now, periodEnd, providerSubId,
+        JSON.stringify({ provider: invoice.provider, catalog_plan: planId, price_id: price.id, btc_invoice: invoice.id, amount_usd: amountDollars, amount_btc: invoice.amountBtc || null, txid: invoice.txid || null, renews: false, paid_in: 'btc' }));
+    db.prepare(`INSERT INTO payments (id, user_id, amount, currency, plan, billing_cycle, status, payment_method, provider_id, description, metadata, completed_at)
+      SELECT ?, ?, ?, ?, ?, ?, 'completed', 'crypto', ?, ?, ?, unixepoch()
+      WHERE NOT EXISTS (SELECT 1 FROM payments WHERE provider_id = ?)`)
+      .run(receiptId, userId, amountDollars, invoice.currency || 'usd', planId, cycle,
+        String(invoice.providerInvoiceId), `${plan.name} — paid in BTC`,
+        JSON.stringify({ provider: invoice.provider, btc_invoice: invoice.id, amount_btc: invoice.amountBtc || null, txid: invoice.txid || null, email: user.email || '', period_end: periodEnd }),
+        String(invoice.providerInvoiceId));
+  })();
+
+  if (oneTime) {
+    const tokens = Math.max(0, Math.round(Number(price.tokens) || 0));
+    try { if (tokens) grantTokenCredits(db, userId, tokens, `btc:${planId}`, String(invoice.providerInvoiceId)); } catch (e) { console.error('[btc] credit grant failed:', e.message); }
+  }
+
+  const amountText = `USD ${amountDollars.toFixed(2)} (${invoice.amountBtc ? invoice.amountBtc + ' BTC' : 'BTC'})`;
+  try { notifPush(`₿ BTC payment ${amountText} · ${plan.name}`, { type: 'notify', priority: 'high', source: 'btc' }); } catch (_) {}
+  try {
+    require('./telegramSiteKeys').logPurchase({
+      event: 'plan.purchase', paymentId: receiptId, providerId: String(invoice.providerInvoiceId),
+      userId, email: user.email || user.username, plan: planId, billingCycle: cycle,
+      amount: amountText, currency: 'usd', mode: 'live', note: `paid in BTC via ${invoice.provider}`,
+    });
+  } catch (e) { console.error('[btc] purchase ledger write failed:', e.message); }
+  try {
+    telegramBots.sendPaymentAlert([
+      `*₿ Bitcoin payment received*`,
+      `Plan: ${plan.name} (${planId})`,
+      `Amount: ${amountText}`,
+      `Customer: ${user.email || user.username} (user ${userId})`,
+      `Provider: ${invoice.provider} · ${invoice.providerInvoiceId}`,
+      oneTime ? 'Credit pack — calls granted' : `Term: ${cycle} (no auto-renew)`,
+    ].join('\n')).catch(() => {});
+  } catch (_) {}
+
+  console.log(`[btc] applied ${planId} to user ${userId} from ${invoice.provider} invoice ${invoice.id}`);
+  return { applied: true, alreadyApplied: false, planId, userId };
 }
 
 // Stripe's newer API moved two fields this server depends on: the billing
@@ -4774,6 +4888,117 @@ app.post('/api/tracker/coins/config', requireSignedIn, requireTrackerEntitlement
     const next = coinBots.saveConfig({ topN: body.topN, extras: body.extras, exclude: body.exclude });
     res.json({ ok: true, config: next });
   } catch (err) { res.status(400).json({ error: err && err.message }); }
+});
+
+// ── Bitcoin payments (owner, 2026-11-30: "real btc payments … with our stripe")
+// The Bitcoin half of the same billing system. Every priced catalog plan can be
+// bought in BTC; a verified invoice applies the plan through applyBtcPlanPaid,
+// which writes the same rows Stripe's webhook does. No provider configured means
+// every route answers 503 and names the env var — a paid invoice is never faked.
+const btcPayments = require('./btcPayments');
+app.get('/api/btc/status', (_req, res) => {
+  try { res.json(btcPayments.status()); }
+  catch (err) { res.status(500).json({ error: 'btc status unavailable', detail: err && err.message }); }
+});
+app.get('/api/btc/plans', (_req, res) => {
+  try {
+    const st = btcPayments.status();
+    const plans = [];
+    for (const plan of PRICING_CATALOG) {
+      for (const price of plan.prices || []) {
+        if (!(Number(price.amount) > 0)) continue;
+        plans.push({
+          planId: plan.id, planName: plan.name, priceId: price.id, name: price.name,
+          amount: price.amount, currency: price.currency || 'usd',
+          billingCycle: price.billingCycle, group: plan.group || 'haksterai',
+        });
+      }
+    }
+    res.json({ configured: st.configured, provider: st.provider, providers: st.providers, network: st.onchain, plans });
+  } catch (err) { res.status(500).json({ error: 'btc plans unavailable', detail: err && err.message }); }
+});
+app.post('/api/btc/checkout', async (req, res) => {
+  if (!btcPayments.status().configured) {
+    return res.status(503).json({
+      error: 'Bitcoin payments are not configured yet.',
+      configure: ['BTCPAY_URL', 'BTCPAY_STORE_ID', 'BTCPAY_API_KEY', 'BTCPAY_WEBHOOK_SECRET', 'COINBASE_COMMERCE_API_KEY', 'OPENNODE_API_KEY', 'BTC_ONCHAIN_XPUB'],
+    });
+  }
+  const body = req.body || {};
+  const plan = PRICING_CATALOG.find((p) => p.id === String(body.planId || ''));
+  if (!plan) return res.status(400).json({ error: 'unknown planId' });
+  const price = (plan.prices || []).find((pr) => pr.id === body.priceId)
+    || (plan.prices || []).find((pr) => Number(pr.amount) > 0);
+  if (!price || !(Number(price.amount) > 0)) return res.status(400).json({ error: 'plan has no payable price' });
+  const user = getUserByApiKey(req);
+  const email = String(body.email || '').trim();
+  if (!user && !(email && /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email))) {
+    return res.status(400).json({ error: 'Sign in, or provide an email so the paid plan can be attached to an account.' });
+  }
+  const fwdProto = String(req.headers['x-forwarded-proto'] || '').split(',')[0].trim();
+  const origin = req.headers.origin || `${/^https?$/.test(fwdProto) ? fwdProto : req.protocol}://${req.get('host')}`;
+  try {
+    const invoice = await btcPayments.createInvoice({
+      plan, price, amountCents: Number(price.amount), currency: price.currency || 'usd',
+      user, email: user ? null : email, origin,
+      description: `${plan.name} — ${price.name || price.billingCycle || 'plan'}`,
+    });
+    res.json({
+      ok: true, invoiceId: invoice.id, provider: invoice.provider,
+      payUrl: invoice.payUrl, address: invoice.address, network: invoice.network || null,
+      amountBtc: invoice.amountBtc, amountUsd: invoice.amountUsd,
+      expiresAt: invoice.expiresAt, status: invoice.status,
+    });
+  } catch (err) {
+    const code = err.code === 'not_configured' || err.code === 'no_price' ? 503 : 400;
+    res.status(code).json({ error: err.message });
+  }
+});
+app.get('/api/btc/invoice/:id', async (req, res) => {
+  try {
+    let inv = btcPayments.getInvoice(req.params.id);
+    if (!inv) return res.status(404).json({ error: 'invoice not found' });
+    // Nudge a check for a pending hosted/on-chain invoice, then apply if paid.
+    if (inv.status === 'pending') inv = await btcPayments.reconcile(inv.id);
+    if (inv.status === 'paid' && !inv.applied) {
+      try {
+        const r = applyBtcPlanPaid(getDb(), inv);
+        if (r.applied || r.alreadyApplied) inv = btcPayments.updateInvoice(inv.id, { applied: true, appliedAt: new Date().toISOString() });
+      } catch (e) { console.error('[btc] apply on status failed:', e.message); }
+    }
+    res.json({
+      id: inv.id, status: inv.status, provider: inv.provider, planId: inv.planId,
+      amountUsd: inv.amountUsd, amountBtc: inv.amountBtc, address: inv.address,
+      payUrl: inv.payUrl, txid: inv.txid, confirmations: inv.confirmations,
+      expiresAt: inv.expiresAt, applied: !!inv.applied,
+    });
+  } catch (err) { res.status(500).json({ error: 'btc invoice unavailable', detail: err && err.message }); }
+});
+// Provider callback. Raw body (see the express.json skip above) so the HMAC is
+// verified over the untouched bytes. A signature failure is a 400, never a pass.
+app.post('/api/btc/webhook', express.raw({ type: '*/*' }), async (req, res) => {
+  try {
+    if (!btcPayments.status().configured) return res.status(503).send('btc not configured');
+    const ev = btcPayments.verifyWebhook({ headers: req.headers, rawBody: req.body });
+    if (!ev.ok) { console.warn('[btc] webhook rejected:', ev.error); return res.status(400).send('bad request'); }
+    if (!ev.providerInvoiceId) return res.status(400).send('missing invoice id');
+    const inv = btcPayments.findByProviderId(ev.provider, ev.providerInvoiceId);
+    if (!inv) { console.warn('[btc] webhook for unknown invoice', ev.provider); return res.status(200).send('ignored'); }
+    if (ev.type === 'paid') {
+      if (!inv.applied) {
+        const r = applyBtcPlanPaid(getDb(), inv);
+        btcPayments.markPaid(inv.id, { applied: !!(r.applied || r.alreadyApplied), appliedAt: new Date().toISOString() });
+      } else {
+        btcPayments.markPaid(inv.id);
+      }
+    } else if (ev.type === 'expired') {
+      btcPayments.markStatus(inv.id, 'expired');
+    }
+    res.status(200).send('ok');
+  } catch (err) {
+    console.error('[btc] webhook error:', err.message);
+    res.status(500).send('error');
+  }
 });
 
 // ── Skills list for the command palette / dashboard ──
@@ -15513,6 +15738,24 @@ function startServer(delay = 2000) {
       if (cbs && cbs.running) console.log('  ✓ Coin bots scheduled (top coins, 3-min cycle)');
     } catch (e) {
       console.warn('  ⚠ Coin bots failed to start:', e.message);
+    }
+
+    // Bitcoin payment reconciler — on-chain invoices have no webhook, so a
+    // 60 s cycle checks pending invoices and applies a paid plan through the
+    // same applier the webhook uses (idempotent, so both can run safely).
+    // BTC_RECONCILE=off disables; nothing restarts here (§37, §45).
+    try {
+      const btcPay = require('./btcPayments');
+      const br = btcPay.startReconciler({
+        onPaid: (inv) => {
+          const r = applyBtcPlanPaid(getDb(), inv);
+          return !!(r && (r.applied || r.alreadyApplied));
+        },
+      });
+      if (br && br.running) console.log(`  ✓ BTC payments reconciler scheduled (${btcPay.status().provider || 'no provider configured'})`);
+      else if (br && br.disabled) console.log('  · BTC payments reconciler disabled (BTC_RECONCILE=off)');
+    } catch (e) {
+      console.warn('  ⚠ BTC reconciler failed to start:', e.message);
     }
 
     // Start the continuous git exposure watcher (6h interval, ~/bin/secret-scan.sh)

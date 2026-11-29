@@ -56,9 +56,11 @@ import Layout from '../layouts/Layout.astro';
         </div>
       </section>
       <p class="text-sm text-[#94a3b8] mb-8 max-w-2xl">
-        Every plan is billed through Stripe. Prices below are read live from Stripe, so what you
-        see here is exactly what checkout charges. No account needed to pay — we create one from
-        the email you use at checkout. Cancel any time from the
+        Pay by card through Stripe, or in Bitcoin. Prices below are read live from our catalog, so
+        what you see here is exactly what checkout charges. A Bitcoin payment is a prepaid term —
+        30 days on a monthly plan, 365 on a yearly one — that never auto-renews. No account needed to
+        pay: we create one from the email you use, and a Bitcoin purchase grants the same account as a
+        card. Card subscriptions cancel any time from the
         <a href="https://billing.stripe.com/p/login/fZu3cv4lqaqncMIauIbMQ00" target="_blank" rel="noopener" class="text-[#a855f7] hover:underline">billing portal</a>.
       </p>
 
@@ -89,9 +91,11 @@ import Layout from '../layouts/Layout.astro';
       </div>
 
       <p class="mt-8 text-xs text-[#64748b]">
-        All prices in USD. Subscriptions renew automatically until cancelled. The Starter Plus
-        intro price applies to the first month only; the regular monthly price starts on month two.
-        Questions about a larger team? <a href="/#contact" class="text-[#a855f7] hover:underline">Talk to us</a>.
+        All prices in USD. Card subscriptions renew automatically until cancelled. A Bitcoin payment
+        is prepaid for its term (30 days monthly, 365 yearly) and never renews on its own — buy again
+        when you want another term. The Starter Plus intro price applies to the first month only; the
+        regular monthly price starts on month two. Questions about a larger team?
+        <a href="/#contact" class="text-[#a855f7] hover:underline">Talk to us</a>.
       </p>
     </div>
   </div>
@@ -103,6 +107,12 @@ import Layout from '../layouts/Layout.astro';
     const API = location.port === '4321' ? 'http://localhost:3579' : '';
     const msg = document.getElementById('msg');
     const grid = document.getElementById('plan-grid');
+    // Whether Bitcoin is payable is decided by the server's own provider config,
+    // so the ₿ buttons appear only when a payment can actually be created.
+    const btcReady = fetch(API + '/api/btc/status', { cache: 'no-store' })
+      .then(function (r) { return r.ok ? r.json() : null; })
+      .then(function (s) { return (s && s.configured) ? s : null; })
+      .catch(function () { return null; });
     // The MCP belt is advertised first, so it loads first and never blocks the
     // price grid. Names come from the server's own config; nothing is invented.
     (function loadMcpBelt() {
@@ -207,6 +217,127 @@ import Layout from '../layouts/Layout.astro';
       btn.disabled = false;
     }
 
+    // ── Bitcoin checkout ────────────────────────────────────────────────────
+    // A BTC purchase applies through the same account/plan path the card uses
+    // (server: applyBtcPlanPaid), so the CLI and tracker gates read it the same
+    // way. When no provider key is configured the server answers 503 and we show
+    // nothing rather than a button that cannot work — no reading, no claim.
+    async function startBtcCheckout(planId, priceId, planName, btn) {
+      const token = authToken();
+      let email = '';
+      if (!token) {
+        email = (window.prompt('Email for your receipt and account (same as you would sign in with):') || '').trim();
+        if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) { say('Enter a valid email, or sign in first.', 'bad'); return; }
+      }
+      btn.disabled = true;
+      say('Creating a Bitcoin invoice…', 'ok');
+      try {
+        const res = await fetch(API + '/api/btc/checkout', {
+          method: 'POST',
+          headers: Object.assign({ 'Content-Type': 'application/json' }, token ? { 'x-api-key': token } : {}),
+          body: JSON.stringify({ planId: planId, priceId: priceId, email: email }),
+        });
+        const data = await res.json();
+        if (!res.ok) { say(data.error || 'Could not start Bitcoin checkout.', 'bad'); btn.disabled = false; return; }
+        showBtcPanel(data, planName, !token);
+      } catch (e) {
+        say('Network error — try again.', 'bad');
+        btn.disabled = false;
+      }
+    }
+
+    function showBtcPanel(data, planName, guest) {
+      const old = document.getElementById('btc-panel');
+      if (old) old.remove();
+      const panel = document.createElement('div');
+      panel.id = 'btc-panel';
+      panel.className = 'mb-6 rounded-2xl border border-[#f7931a]/50 bg-[#111118] p-5 shadow-[0_0_40px_rgba(247,147,26,0.14)]';
+
+      const h = document.createElement('h2');
+      h.className = 'text-base font-semibold text-[#f7931a]';
+      h.textContent = '₿ Pay with Bitcoin — ' + (planName || 'your plan');
+      panel.appendChild(h);
+
+      if (data.payUrl) {
+        const a = document.createElement('a');
+        a.href = data.payUrl;
+        a.target = '_blank';
+        a.rel = 'noopener noreferrer';
+        a.className = 'mt-3 inline-flex min-h-11 items-center justify-center rounded-lg bg-[#f7931a] px-4 py-2.5 text-sm font-semibold text-black hover:bg-[#e08313] transition-colors';
+        a.textContent = 'Open Bitcoin checkout →';
+        panel.appendChild(a);
+      }
+
+      if (data.address) {
+        const addrBox = document.createElement('div');
+        addrBox.className = 'mt-3 rounded-lg border border-[#1e1e2e] bg-[#0a0a0f] p-3';
+        const lbl = document.createElement('div');
+        lbl.className = 'text-[11px] uppercase tracking-wide text-[#94a3b8]';
+        lbl.textContent = 'Send exactly ' + (data.amountBtc || '') + ' BTC' + (data.network ? ' · ' + data.network : '') + ' to:';
+        addrBox.appendChild(lbl);
+        const addr = document.createElement('code');
+        addr.className = 'mt-1 block break-all text-[13px] text-[#a7f3d0]';
+        addr.textContent = data.address;
+        addrBox.appendChild(addr);
+        const copy = document.createElement('button');
+        copy.type = 'button';
+        copy.className = 'mt-2 min-h-9 rounded-lg border border-[#f7931a]/40 px-2.5 py-1 text-[11px] font-semibold text-[#f7931a] hover:bg-[#f7931a]/10';
+        copy.textContent = 'Copy address';
+        copy.addEventListener('click', async function () {
+          try { await navigator.clipboard.writeText(data.address); copy.textContent = 'Copied'; }
+          catch (_) { copy.textContent = 'Select it'; }
+          setTimeout(function () { copy.textContent = 'Copy address'; }, 1800);
+        });
+        addrBox.appendChild(copy);
+        panel.appendChild(addrBox);
+      }
+
+      const status = document.createElement('div');
+      status.id = 'btc-status';
+      status.className = 'mt-3 text-xs text-[#94a3b8]';
+      status.textContent = 'Waiting for payment… this page updates itself.';
+      panel.appendChild(status);
+
+      if (data.expiresAt) {
+        const exp = document.createElement('div');
+        exp.className = 'mt-1 text-[11px] text-[#64748b]';
+        exp.textContent = 'Invoice expires ' + new Date(data.expiresAt).toLocaleString() + '.';
+        panel.appendChild(exp);
+      }
+
+      const planGrid = document.getElementById('plan-grid');
+      planGrid.parentNode.insertBefore(panel, planGrid);
+      panel.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      pollBtc(data.invoiceId, planName, guest);
+    }
+
+    function pollBtc(invoiceId, planName, guest) {
+      let tries = 0;
+      const tick = async function () {
+        tries++;
+        const el = document.getElementById('btc-status');
+        if (!el) return; // panel was dismissed
+        try {
+          const r = await fetch(API + '/api/btc/invoice/' + encodeURIComponent(invoiceId), { cache: 'no-store' });
+          const d = await r.json();
+          if (d.applied || d.status === 'paid') {
+            el.className = 'mt-3 text-sm font-semibold text-[#00ff41]';
+            el.textContent = '✅ Payment received — your ' + (planName || '') + ' plan is active.'
+              + (guest ? ' Sign in with the email you paid with to get your API key.' : ' Reload your dashboard to see it.');
+            return;
+          }
+          if (d.status === 'expired') {
+            el.className = 'mt-3 text-sm text-[#fca5a5]';
+            el.textContent = 'This invoice expired. Start a new one above.';
+            return;
+          }
+          el.textContent = 'Waiting for payment… ' + ((d.confirmations || 0) > 0 ? '(' + d.confirmations + ' confirmation' + (d.confirmations === 1 ? '' : 's') + ')' : 'not seen on-chain yet');
+        } catch (_) { /* network blip — keep polling */ }
+        if (tries < 240) setTimeout(tick, 8000); // ~30 min
+      };
+      setTimeout(tick, 4000);
+    }
+
     function clearCheckoutParams() {
       const params = new URLSearchParams(location.search);
       params.delete('checkout');
@@ -265,7 +396,7 @@ import Layout from '../layouts/Layout.astro';
     }
     claimCheckout();
 
-    function planCard(plan) {
+    function planCard(plan, btc) {
       const card = document.createElement('div');
       card.className = 'rounded-2xl border border-[#1e1e2e] bg-[#111118] p-5 flex flex-col';
       // Team cards get the site's green accent so the team range stands out
@@ -350,6 +481,20 @@ import Layout from '../layouts/Layout.astro';
         }
         priceBox.appendChild(row);
 
+        // Bitcoin option — only when a provider is configured (server-decided),
+        // so the button never appears on a page where it could not work.
+        if (p.amount > 0 && btc) {
+          const btcBtn = document.createElement('button');
+          btcBtn.type = 'button';
+          btcBtn.className = 'min-h-9 w-full rounded-lg border border-[#f7931a]/50 px-3 py-1.5 text-[11px] font-semibold text-[#f7931a] hover:bg-[#f7931a]/10 transition-colors disabled:opacity-50';
+          btcBtn.textContent = p.oneTime ? '₿ Pay once with Bitcoin' : '₿ Pay with Bitcoin (prepaid, no auto-renew)';
+          const btcPriceKey = p.priceId || p.id;
+          btcBtn.addEventListener('click', function () {
+            startBtcCheckout(plan.id, btcPriceKey, plan.name || plan.id, btcBtn);
+          });
+          priceBox.appendChild(btcBtn);
+        }
+
         if (p.oneTime && p.tokens) {
           const note = document.createElement('div');
           note.className = 'text-[11px] text-[#94a3b8]';
@@ -413,13 +558,18 @@ import Layout from '../layouts/Layout.astro';
     // from Stripe. One slow first attempt must not leave the page buttonless, so
     // retry a few times before showing an error.
     function loadPlans(attempt) {
-      return fetch(API + '/api/stripe/plans', { headers: { accept: 'application/json' } })
-        .then(function (r) { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); })
-        .then(function (data) {
+      return Promise.all([
+        fetch(API + '/api/stripe/plans', { headers: { accept: 'application/json' } })
+          .then(function (r) { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); }),
+        btcReady,
+      ])
+        .then(function (out) {
+          const data = out[0];
+          const btc = out[1];
           const plans = (data && data.plans) || [];
           if (!plans.length) throw new Error('empty catalog');
           grid.textContent = '';
-          plans.forEach(function (plan) { grid.appendChild(planCard(plan)); });
+          plans.forEach(function (plan) { grid.appendChild(planCard(plan, btc)); });
         })
         .catch(function (err) {
           if (attempt < 4) {
