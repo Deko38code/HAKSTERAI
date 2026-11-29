@@ -1143,6 +1143,57 @@ const PRICING_CATALOG = [
   },
 ];
 
+// ── The monthly call ladder (owner 2026-11-30) ──────────────────────────────
+// "fix the prices to monthly ... make 3$ 4$ 5$ pkg monthly" and "we need plans
+// from 1.45 2.45 all the way to 30". One clean monthly ladder replaces the
+// ad-hoc cheap rungs that were crammed under $2: $1.45, $2.45, then $3, $4, $5
+// … up to $30. Every rung renews monthly and is sold with inline recurring
+// price_data, so no Stripe product has to exist first and the webhook resolves
+// the plan from metadata.planId, exactly as the other inline rungs do.
+//
+// Each rung's call allowance is sized to clear the 5:1 rule at the measured
+// $0.00208 a call. The $0.45 card-processing fee comes off the shelf price
+// first, then the net buys calls at five times the per-call cost (1.04c):
+//     calls = floor((amount - 45c) / 1.04c)
+// so $1.45 → 96 calls, $2.45 → 192, $3 → 245 … $30 → 2,841, every rung at 5:1.
+// The superseded cheap rungs (micro_12 … wholesale_3000, low_income) stay in
+// the catalog so any existing subscription still resolves, but they are retired
+// from the shelf by RETIRED_CALL_PACK_IDS below — nothing is deleted (§56).
+const CALL_LADDER_RUNG_COUNT = 30;
+const CALL_LADDER = [];
+for (let n = 1; n <= CALL_LADDER_RUNG_COUNT; n++) {
+  // 1.45, 2.45, then whole dollars 3…30.
+  const amount = n === 1 ? 145 : n === 2 ? 245 : n * 100;
+  const calls = Math.floor((amount - 45) / 1.04); // 5:1 on net at $0.00208/call
+  const priceLabel = `$${(amount / 100).toFixed(2)}`;
+  CALL_LADDER.push({
+    id: `calls_${amount}`,
+    name: `${calls} Call Pack`,
+    description: `${calls} AI calls a month for ${priceLabel}. Renews monthly; cancel anytime.`,
+    features: [`${calls} AI calls / month`, 'Renews monthly · cancel anytime', 'Cloud model routing', 'Upgrade any time'],
+    prices: [{
+      id: `calls_${amount}_monthly`,
+      name: `${calls} Calls Monthly`,
+      billingCycle: 'monthly',
+      inlineRecurring: true,
+      amount,
+      currency: 'usd',
+      tokens: calls,
+    }],
+  });
+}
+// Insert the ladder straight after the free card so it leads the shelf (the
+// embedded-checkout card is index 1 = the $1.45 rung, the cheapest entry point).
+PRICING_CATALOG.splice(1, 0, ...CALL_LADDER);
+// Cheap rungs the ladder replaces. Kept in the catalog (an existing
+// subscription still resolves) but hidden from /api/stripe/plans so the shelf
+// shows the clean ladder and nothing else (§56 — additive, never a deletion).
+const RETIRED_CALL_PACK_IDS = new Set([
+  'micro_12', 'taster_20', 'sprout_26', 'pocket_32', 'starter_80',
+  'budget_145', 'steady_200', 'working_300', 'token_pack_500', 'heavy_700',
+  'bulk_900', 'volume_1500', 'wholesale_3000', 'low_income',
+]);
+
 // ── CLI + API entitlement ───────────────────────────────────────────────────
 // Owner 2026-11-21: "all plans over 20$ get haksterai cli install api also".
 // A plan whose recurring price is over $20 a month includes the HaksterAI CLI
@@ -3075,6 +3126,14 @@ const CAPPED_PLAN_WEB_LIMITS = {
   heavy_700: FREE_WEB_RESEARCH_LIMIT, bulk_900: FREE_WEB_RESEARCH_LIMIT, volume_1500: FREE_WEB_RESEARCH_LIMIT,
   wholesale_3000: FREE_WEB_RESEARCH_LIMIT,
 };
+// Every ladder rung is metered: its own call count is the monthly allowance and
+// its web allowance is the free limit — never Infinity, which an uncapped plan
+// would fall through to via cappedLimit(). Derived from CALL_LADDER so the cap
+// and the card can never disagree.
+for (const rung of CALL_LADDER) {
+  CAPPED_PLAN_CALL_LIMITS[rung.id] = rung.prices[0].tokens;
+  CAPPED_PLAN_WEB_LIMITS[rung.id] = FREE_WEB_RESEARCH_LIMIT;
+}
 function cappedLimit(map, plan) {
   const key = String(plan || 'free').toLowerCase();
   return Object.prototype.hasOwnProperty.call(map, key) ? map[key] : Infinity;
@@ -11349,7 +11408,7 @@ app.get('/api/stripe/plans', async (_req, res) => {
   res.setHeader('Cache-Control', 'public, max-age=300');
   const catalog = await refreshPricesFromStripe();
   res.json({
-    plans: catalog.map(plan => ({
+    plans: catalog.filter(plan => !RETIRED_CALL_PACK_IDS.has(plan.id)).map(plan => ({
       id: plan.id,
       name: plan.name,
       description: plan.description,
