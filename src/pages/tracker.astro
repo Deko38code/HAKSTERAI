@@ -1,0 +1,223 @@
+---
+import Layout from '../layouts/Layout.astro';
+---
+
+<Layout title="KIMCHI Bot — token sentinel · HaksterAI">
+  <!-- §18: leave room for the applet in the bottom-right corner at every width. -->
+  <div class="min-h-screen pt-[72px] bg-[#0a0a0f] text-[#e2e8f0] px-5" style="padding-bottom: calc(4rem + var(--phantom-applet-h, 0px));">
+    <div class="mx-auto max-w-5xl">
+
+      <nav class="flex items-center gap-2 text-xs text-[#64748b] mb-6">
+        <a href="/" class="hover:text-[#7c3aed] transition-colors">🏠 Home</a>
+        <span>›</span>
+        <a href="/plans" class="hover:text-[#7c3aed] transition-colors">💳 Plans</a>
+        <span>›</span>
+        <span class="text-[#00ff41] font-medium">🔭 Tracker</span>
+      </nav>
+
+      <div class="mb-6 flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h1 class="text-2xl sm:text-3xl font-bold">KIMCHI Bot <span class="text-[#00ff41]">·</span> token sentinel</h1>
+          <p class="mt-2 text-sm text-[#94a3b8] max-w-2xl">
+            A background bot that watches the tokens you care about and records what changes: price,
+            liquidity, volume, trade cadence (human vs automated), holder concentration and the balances
+            of watched wallets. Read-only public data — on-chain and DexScreener. Nothing here is guessed.
+          </p>
+        </div>
+      </div>
+
+      <!-- Live status strip -->
+      <section class="mb-6 rounded-2xl border border-[#1e1e2e] bg-[#111118] p-4">
+        <div class="flex flex-wrap items-center gap-x-6 gap-y-2 text-sm">
+          <span class="flex items-center gap-2">
+            <span id="dot" class="inline-block h-2.5 w-2.5 rounded-full bg-[#64748b]"></span>
+            <span id="run-state" class="font-semibold text-[#94a3b8]">connecting…</span>
+          </span>
+          <span class="text-[#64748b]">tokens <b id="tok-count" class="text-[#e2e8f0]">—</b></span>
+          <span class="text-[#64748b]">cycles <b id="cycles" class="text-[#e2e8f0]">—</b></span>
+          <span class="text-[#64748b]">last run <b id="last-run" class="text-[#e2e8f0]">—</b></span>
+          <span class="text-[#64748b]">interval <b id="interval" class="text-[#e2e8f0]">—</b></span>
+        </div>
+      </section>
+
+      <!-- Token cards -->
+      <div id="cards" class="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+        <div class="rounded-2xl border border-[#1e1e2e] bg-[#111118] p-5 text-sm text-[#94a3b8]">Loading the sentinel…</div>
+      </div>
+
+      <!-- Alerts -->
+      <section class="mt-8">
+        <h2 class="text-base font-semibold mb-3 flex items-center gap-2">🔔 Alerts <span class="text-xs font-normal text-[#64748b]">append-only — only real changes, nothing invented</span></h2>
+        <div id="alerts" class="rounded-2xl border border-[#1e1e2e] bg-[#111118] divide-y divide-[#1e1e2e] text-sm">
+          <div class="p-4 text-[#94a3b8]">Loading alerts…</div>
+        </div>
+      </section>
+
+      <p class="mt-8 text-xs text-[#64748b] max-w-2xl">
+        The bot runs on the HaksterAI platform on its own cycle and writes only its own append-only history.
+        A value it could not read this cycle is shown as “—” — never a guess. Watchlist changes need a signed-in
+        account whose plan carries the tracker; the read-only view above is open to anyone.
+      </p>
+    </div>
+  </div>
+
+  <!-- data-cfasync="false" keeps Cloudflare Rocket Loader from deferring this script. -->
+  <script is:inline data-cfasync="false">
+    var API = location.port === '4321' ? 'http://localhost:3579' : '';
+    var cards = document.getElementById('cards');
+    var alertsBox = document.getElementById('alerts');
+
+    function money(cents) { return '$' + (Number(cents) / 100).toFixed(2).replace(/\.00$/, ''); }
+    function usd(n) { if (n == null || isNaN(n)) return '—'; var v = Number(n); if (v >= 1000) return '$' + v.toLocaleString('en-US', { maximumFractionDigits: 0 }); return '$' + v.toFixed(v < 1 ? 6 : 2); }
+    function pct(n) { return (n == null || isNaN(n)) ? '—' : (Number(n) > 0 ? '+' : '') + Number(n).toFixed(1) + '%'; }
+    function num(n) { return (n == null || isNaN(n)) ? '—' : Number(n).toLocaleString('en-US', { maximumFractionDigits: 2 }); }
+    function ago(iso) { if (!iso) return '—'; var s = Math.round((Date.now() - new Date(iso).getTime()) / 1000); if (s < 60) return s + 's ago'; if (s < 3600) return Math.round(s / 60) + 'm ago'; return Math.round(s / 3600) + 'h ago'; }
+
+    function line(label, value, cls) {
+      var row = document.createElement('div');
+      row.className = 'flex items-center justify-between gap-2 text-xs';
+      var l = document.createElement('span'); l.className = 'text-[#64748b]'; l.textContent = label;
+      var v = document.createElement('span'); v.className = 'font-mono ' + (cls || 'text-[#e2e8f0]'); v.textContent = value;
+      row.appendChild(l); row.appendChild(v); return row;
+    }
+
+    function verdictColor(v) {
+      if (v === 'automated') return '#ef4444';
+      if (v === 'mixed') return '#f59e0b';
+      if (v === 'human-paced') return '#00ff41';
+      return '#94a3b8';
+    }
+
+    function tokenCard(t) {
+      var card = document.createElement('div');
+      card.className = 'rounded-2xl border border-[#1e1e2e] bg-[#111118] p-5 flex flex-col';
+
+      var head = document.createElement('div');
+      head.className = 'flex items-baseline justify-between gap-2';
+      var name = document.createElement('h2'); name.className = 'text-lg font-semibold'; name.textContent = t.label || t.address.slice(0, 8);
+      head.appendChild(name);
+      if (t.symbol && t.symbol !== t.label) { var sym = document.createElement('span'); sym.className = 'text-xs text-[#64748b]'; sym.textContent = '$' + t.symbol; head.appendChild(sym); }
+      card.appendChild(head);
+
+      var priceRow = document.createElement('div');
+      priceRow.className = 'mt-2 flex items-baseline gap-2';
+      var price = document.createElement('span'); price.className = 'text-2xl font-bold'; price.textContent = usd(t.priceUsd);
+      var chg = document.createElement('span');
+      chg.className = 'text-sm font-semibold';
+      chg.style.color = (t.chgH24 == null) ? '#94a3b8' : (t.chgH24 >= 0 ? '#00ff41' : '#ef4444');
+      chg.textContent = pct(t.chgH24) + ' 24h';
+      priceRow.appendChild(price); priceRow.appendChild(chg); card.appendChild(priceRow);
+
+      var stats = document.createElement('div');
+      stats.className = 'mt-3 space-y-1.5';
+      stats.appendChild(line('Liquidity', usd(t.totalLiqUsd)));
+      stats.appendChild(line('24h volume', usd(t.vol24Usd)));
+      stats.appendChild(line('24h trades', num(t.tx24)));
+      stats.appendChild(line('Avg trade', usd(t.avgTradeUsd)));
+      card.appendChild(stats);
+
+      var div = document.createElement('div'); div.className = 'my-3 border-t border-[#1e1e2e]'; card.appendChild(div);
+
+      var regime = document.createElement('div');
+      regime.className = 'space-y-1.5';
+      var badge = document.createElement('div');
+      badge.className = 'inline-block w-fit rounded-full px-2 py-0.5 text-[11px] font-semibold';
+      badge.style.color = verdictColor(t.verdict);
+      badge.style.background = 'rgba(255,255,255,0.04)';
+      badge.style.border = '1px solid ' + verdictColor(t.verdict) + '55';
+      badge.textContent = t.verdict ? ('trade regime: ' + t.verdict) : 'trade regime: —';
+      regime.appendChild(badge);
+      regime.appendChild(line('Rate', (t.txPerHour == null ? '—' : num(t.txPerHour) + ' tx/h')));
+      regime.appendChild(line('Median gap', (t.gapMedianSec == null ? '—' : t.gapMedianSec + 's')));
+      regime.appendChild(line('Top-1 holder', (t.top1Pct == null ? '—' : Number(t.top1Pct).toFixed(1) + '%')));
+      regime.appendChild(line('Top-10', (t.top10Pct == null ? '—' : Number(t.top10Pct).toFixed(1) + '%')));
+      card.appendChild(regime);
+
+      if (t.accounts && t.accounts.length) {
+        var d2 = document.createElement('div'); d2.className = 'my-3 border-t border-[#1e1e2e]'; card.appendChild(d2);
+        var wl = document.createElement('div'); wl.className = 'text-[11px] font-semibold text-[#c4b5fd] mb-1.5'; wl.textContent = 'Watched wallets'; card.appendChild(wl);
+        t.accounts.forEach(function (a) {
+          var v = [];
+          if (a.sol != null) v.push(num(a.sol) + ' SOL');
+          if (a.token != null) v.push(num(a.token) + ' tokens');
+          card.appendChild(line(a.label || a.address.slice(0, 8), v.length ? v.join(' · ') : '—'));
+        });
+      }
+
+      var foot = document.createElement('div');
+      foot.className = 'mt-3 text-[11px] text-[#64748b]';
+      foot.textContent = 'updated ' + ago(t.updatedAt);
+      card.appendChild(foot);
+
+      return card;
+    }
+
+    function renderStatus(st) {
+      document.getElementById('tok-count').textContent = String(st.tokenCount != null ? st.tokenCount : '—');
+      document.getElementById('cycles').textContent = String(st.cycles != null ? st.cycles : '—');
+      document.getElementById('last-run').textContent = ago(st.lastRunAt);
+      document.getElementById('interval').textContent = st.intervalMs ? Math.round(st.intervalMs / 1000) + 's' : '—';
+      var dot = document.getElementById('dot');
+      var state = document.getElementById('run-state');
+      if (st.running) { dot.style.background = '#00ff41'; state.textContent = 'running'; state.style.color = '#00ff41'; }
+      else { dot.style.background = '#f59e0b'; state.textContent = 'idle'; state.style.color = '#f59e0b'; }
+
+      cards.textContent = '';
+      if (!st.tokens || !st.tokens.length) {
+        var e = document.createElement('div'); e.className = 'rounded-2xl border border-[#1e1e2e] bg-[#111118] p-5 text-sm text-[#94a3b8]'; e.textContent = 'No tokens watched yet.'; cards.appendChild(e); return;
+      }
+      st.tokens.forEach(function (t) { cards.appendChild(tokenCard(t)); });
+    }
+
+    function renderPending() {
+      var dot = document.getElementById('dot'); dot.style.background = '#f59e0b';
+      var state = document.getElementById('run-state'); state.textContent = 'starting…'; state.style.color = '#f59e0b';
+      cards.textContent = '';
+      var e = document.createElement('div');
+      e.className = 'rounded-2xl border border-[#1e1e2e] bg-[#111118] p-5 text-sm text-[#94a3b8] sm:col-span-2 lg:col-span-3';
+      e.textContent = 'The sentinel is starting up — first live data lands within a minute, then refreshes on its own.';
+      cards.appendChild(e);
+    }
+
+    function sevColor(s) { return s === 'critical' ? '#ef4444' : s === 'warn' ? '#f59e0b' : '#38bdf8'; }
+
+    function renderAlerts(list) {
+      alertsBox.textContent = '';
+      if (!list || !list.length) {
+        var e = document.createElement('div'); e.className = 'p-4 text-[#94a3b8]';
+        e.textContent = 'No alerts yet — the bot records one the first time anything actually changes.';
+        alertsBox.appendChild(e); return;
+      }
+      list.forEach(function (a) {
+        var row = document.createElement('div'); row.className = 'p-3 flex items-start gap-3';
+        var tag = document.createElement('span');
+        tag.className = 'mt-0.5 shrink-0 rounded-full px-2 py-0.5 text-[10px] font-bold uppercase';
+        tag.style.color = sevColor(a.sev); tag.style.border = '1px solid ' + sevColor(a.sev) + '66';
+        tag.textContent = a.sev || 'info';
+        var body = document.createElement('div'); body.className = 'min-w-0';
+        var msg = document.createElement('div'); msg.className = 'text-sm text-[#e2e8f0] break-words'; msg.textContent = a.msg || a.kind || 'change';
+        var meta = document.createElement('div'); meta.className = 'text-[11px] text-[#64748b] mt-0.5';
+        meta.textContent = (a.label ? a.label + ' · ' : '') + (a.kind || '') + ' · ' + ago(a.at);
+        body.appendChild(msg); body.appendChild(meta);
+        row.appendChild(tag); row.appendChild(body);
+        alertsBox.appendChild(row);
+      });
+    }
+
+    function loadStatus() {
+      fetch(API + '/api/tracker/status', { cache: 'no-store' })
+        .then(function (r) { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); })
+        .then(renderStatus)
+        .catch(renderPending);
+    }
+    function loadAlerts() {
+      fetch(API + '/api/tracker/alerts?limit=25', { cache: 'no-store' })
+        .then(function (r) { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); })
+        .then(function (d) { renderAlerts((d && d.alerts) || []); })
+        .catch(function () { renderAlerts([]); });
+    }
+
+    loadStatus(); loadAlerts();
+    setInterval(function () { loadStatus(); loadAlerts(); }, 60000);
+  </script>
+</Layout>

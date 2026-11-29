@@ -250,6 +250,11 @@ const junkalotUpdate = require('./junkalotUpdate');
 // 3 min, alerts on bot 5, restores the dep tree from the editing copy when it vanishes.
 const junkalotGuard = require('./junkalotGuard');
 const bankSync = require('./bankSync');
+// KIMCHI Bot — token sentinel that runs on this server: a 90 s cycle of public
+// DexScreener + Solana RPC reads per watched token, a watchlist, snapshots and
+// append-only alerts (owner, 2026-11-30: "make and build a kim-chi bot to on
+// our platform"). Read-only public data; it never restarts anything (§37, §45).
+const kimchiBot = require('./kimchiBot');
 // Bots, build guards and agents: one feed, pulled from junkalot and phantomide
 // (owner SSH only — bot rows are never published), recorded here for every
 // Telegram delivery, and snapshotted back onto both Parrot admins.
@@ -1182,6 +1187,37 @@ function requireCliEntitlement(req, res, next) {
     reason: ent.reason,
     status: ent.status || null,
     paidUntil: ent.paidUntil || null,
+  });
+}
+
+// ── Tracker entitlement — the token sentinel's own gate (owner, 2026-11-30).
+// Modeled on planIncludesCli: which plans carry the tracker is DERIVED from the
+// catalog via each plan's `group: 'tracker'`, so adding or repricing a tier is
+// data, not code (§26.5). Until a plan carries that group the tracker is
+// owner/admin-only — the honest state for a product with no priced tiers yet.
+function trackerPlanIds() {
+  return new Set(PRICING_CATALOG.filter((p) => p.group === 'tracker').map((p) => p.id));
+}
+function planIncludesTracker(planId) {
+  return trackerPlanIds().has(String(planId || '').toLowerCase());
+}
+function trackerEntitlementState(user) {
+  if (!user) return { included: false, reason: 'no account' };
+  try { if (isOwnerUser(user)) return { included: true, reason: 'owner account' }; } catch (_) { /* helper may load later */ }
+  if (String(user.role || '').toLowerCase() === 'admin') return { included: true, reason: 'admin account' };
+  const inc = planIncludesTracker(user.plan);
+  return { included: inc, reason: inc ? `plan ${user.plan} includes the tracker` : `plan ${user.plan || 'free'} does not include the tracker` };
+}
+function requireTrackerEntitlement(req, res, next) {
+  const user = req.user || getUserByApiKey(req);
+  if (!user) return res.status(401).json({ error: 'Sign in required', redirect: '/?signin=1&redirect=/tracker' });
+  const ent = trackerEntitlementState(user);
+  if (ent.included) { req.user = user; return next(); }
+  return res.status(403).json({
+    error: 'The tracker is included with a Tracker plan. See /tracker for details.',
+    upgrade: '/tracker',
+    plan: user.plan || 'free',
+    reason: ent.reason,
   });
 }
 
@@ -4535,6 +4571,45 @@ app.post('/api/agent/memory-banks/sync', requireOwnerForbidden, async (req, res)
   } catch (err) {
     res.status(500).json({ error: 'bank sync failed', detail: err && err.message });
   }
+});
+
+// ── KIMCHI Bot — token sentinel (owner 2026-11-30: "build a kim-chi bot on our
+// platform"). Reads are public so the /tracker page works for anyone; mutating
+// the watchlist needs a signed-in account whose plan carries the tracker. Every
+// value is measured or null — nothing is invented (§10, §13). All data is
+// public on-chain / DexScreener; nothing probes third-party infrastructure.
+app.get('/api/tracker/status', (_req, res) => {
+  try { res.json(kimchiBot.status()); }
+  catch (err) { res.status(500).json({ error: 'tracker status unavailable', detail: err && err.message }); }
+});
+app.get('/api/tracker/health', (_req, res) => {
+  try { res.json(kimchiBot.health()); }
+  catch (err) { res.status(500).json({ error: 'tracker health unavailable', detail: err && err.message }); }
+});
+app.get('/api/tracker/alerts', (req, res) => {
+  try { res.json({ alerts: kimchiBot.alerts(Number(req.query.limit) || 40) }); }
+  catch (err) { res.status(500).json({ error: 'tracker alerts unavailable', detail: err && err.message }); }
+});
+app.get('/api/tracker/token/:address', (req, res) => {
+  try {
+    const detail = kimchiBot.token(req.params.address);
+    if (!detail) return res.status(404).json({ error: 'token not watched' });
+    res.json(detail);
+  } catch (err) { res.status(500).json({ error: 'tracker token unavailable', detail: err && err.message }); }
+});
+app.post('/api/tracker/watch', requireSignedIn, requireTrackerEntitlement, (req, res) => {
+  try {
+    const result = kimchiBot.addToken({
+      address: req.body && req.body.address,
+      label: req.body && req.body.label,
+      watchAccounts: req.body && req.body.watchAccounts,
+    });
+    res.status(result.added ? 201 : 200).json(result);
+  } catch (err) { res.status(400).json({ error: err && err.message }); }
+});
+app.delete('/api/tracker/watch/:address', requireSignedIn, requireTrackerEntitlement, (req, res) => {
+  try { res.json(kimchiBot.removeToken(req.params.address)); }
+  catch (err) { res.status(400).json({ error: err && err.message }); }
 });
 
 // ── Skills list for the command palette / dashboard ──
@@ -15241,6 +15316,16 @@ function startServer(delay = 2000) {
       if (r && r.running) console.log('  ✓ Memory-bank sync scheduled (both boxes, 10-min drift check)');
     } catch (e) {
       console.warn('  ⚠ Memory-bank sync failed to start:', e.message);
+    }
+
+    // KIMCHI Bot — the token sentinel's own 90 s cycle (KIMCHI_BOT=off disables).
+    // Read-only public DexScreener + Solana RPC per watched token; it writes
+    // only its own data files and never restarts anything (§37, §45).
+    try {
+      const kb = kimchiBot.start({ intervalMs: 90 * 1000 });
+      if (kb && kb.running) console.log('  ✓ KIMCHI Bot scheduled (token sentinel, 90 s cycle)');
+    } catch (e) {
+      console.warn('  ⚠ KIMCHI Bot failed to start:', e.message);
     }
 
     // Start the continuous git exposure watcher (6h interval, ~/bin/secret-scan.sh)
