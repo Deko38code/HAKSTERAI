@@ -489,6 +489,12 @@ function resolveAgentWorkDir({ cwd, messages, sessionId }) {
   };
 }
 
+// Owner 2026-11-29: the $100 Enterprise plan is half off the first month, then
+// the regular recurring price. Both figures are derived from the one base price
+// so a change to PRICE_ENTERPRISE_MONTHLY_CENTS keeps the offer exactly half.
+const ENTERPRISE_MONTHLY_CENTS = parseInt(process.env.PRICE_ENTERPRISE_MONTHLY_CENTS || '10044', 10);
+const ENTERPRISE_HALF_CENTS = Math.round(ENTERPRISE_MONTHLY_CENTS / 2);
+
 const PRICING_CATALOG = [
   {
     id: 'free',
@@ -953,7 +959,7 @@ const PRICING_CATALOG = [
     // Owner 2026-11-21: no paid plan includes the admin dashboard — it is
     // owner-gated behind the admin pin pad — so the card must not sell it.
     description: 'Team access, 9,000 AI calls a month, custom deployment support, and the PhantomIDE site builder included.',
-    features: ['Team seats', '9,000 AI calls / month', 'Priority support', 'PhantomIDE site builder included', 'First month free — card required'],
+    features: ['Team seats', '9,000 AI calls / month', 'Priority support', 'PhantomIDE site builder included', 'First month half off — $50.22, then $100.44/mo'],
     // Owner 2026-11-21: "enterprise get access to phantomide site builder also
     // included perk". Advertised and granted on this side; the PhantomIDE side
     // of the handoff is reported separately (§16).
@@ -963,13 +969,16 @@ const PRICING_CATALOG = [
         id: 'enterprise_monthly',
         name: 'Enterprise Monthly',
         billingCycle: 'monthly',
-        amount: parseInt(process.env.PRICE_ENTERPRISE_MONTHLY_CENTS || '10044', 10),
+        amount: ENTERPRISE_MONTHLY_CENTS,
         currency: 'usd',
-        // Owner 2026-11-21: "do free month on 100$ signup card required card".
-        // A real Stripe trial (30 days) with payment_method_collection forced
-        // to 'always', so no card means no trial; billing starts after it.
-        trialDays: 30,
-        introLabel: 'First month free — card required, then billed monthly',
+        // Owner 2026-11-29: the $100 Enterprise plan is half off the first
+        // month ($50.22), then the regular recurring price ($100.44/mo) starts
+        // on month two. A real Stripe coupon (duration "once") is applied at
+        // checkout, so the first invoice matches what the card advertises and
+        // month two renews at the regular amount automatically.
+        introCoupon: process.env.STRIPE_COUPON_ENTERPRISE_HALF || 'HAKSTER_ENTERPRISE_HALF',
+        introAmount: ENTERPRISE_HALF_CENTS,
+        introLabel: 'First month half off — $50.22, then $100.44/mo',
         lookupKey: 'haksterai_enterprise_monthly',
         stripePriceId: process.env.STRIPE_PRICE_ENTERPRISE_MONTHLY || null,
       },
@@ -1660,24 +1669,61 @@ async function refreshPricesFromStripe() {
 }
 
 // The intro coupon is real money off the first invoice, so a missing/expired
-// coupon must not silently charge full price on a plan we advertise at $6.44.
+// coupon must not silently charge full price on a plan we advertise at a
+// discount. If the coupon is genuinely missing from Stripe, create it exactly
+// as advertised (duration "once", the precise amount off) so the first invoice
+// always matches the card; if it exists but does not match, refuse checkout
+// rather than invent a different discount.
 async function introDiscountFor(stripe, priceObj) {
   if (!priceObj?.introCoupon) return null;
   const expectedDiscount = Number(priceObj.amount) - Number(priceObj.introAmount);
   if (!Number.isInteger(expectedDiscount) || expectedDiscount <= 0 || !priceObj.currency) {
     throw new Error('The advertised introductory price is not configured safely; checkout is unavailable.');
   }
+  const wantedCurrency = String(priceObj.currency).toLowerCase();
+  const couponId = priceObj.introCoupon;
+  let coupon = null;
   try {
-    const coupon = await stripe.coupons.retrieve(priceObj.introCoupon);
-    const matchesOffer = coupon
-      && coupon.valid
-      && coupon.duration === 'once'
-      && coupon.amount_off === expectedDiscount
-      && String(coupon.currency || '').toLowerCase() === String(priceObj.currency).toLowerCase();
-    if (matchesOffer) return [{ coupon: coupon.id }];
-    throw new Error('The Stripe coupon does not match the advertised first-month offer.');
+    coupon = await stripe.coupons.retrieve(couponId);
   } catch (err) {
-    console.error(`[stripe] intro coupon ${priceObj.introCoupon} unavailable or mismatched: ${err.message}`);
+    if (!err || err.code !== 'resource_missing') {
+      console.error(`[stripe] intro coupon ${couponId} unavailable: ${err.message}`);
+      throw new Error('The introductory offer is temporarily unavailable. Please try again later.');
+    }
+    coupon = null; // genuinely missing — we will create it below
+  }
+  const matchesOffer = coupon
+    && coupon.valid
+    && coupon.duration === 'once'
+    && coupon.amount_off === expectedDiscount
+    && String(coupon.currency || '').toLowerCase() === wantedCurrency;
+  if (matchesOffer) return [{ coupon: coupon.id }];
+  if (coupon) {
+    // Exists but does not match the advertised first-month offer — never charge a different price.
+    console.error(`[stripe] intro coupon ${couponId} does not match the advertised offer`);
+    throw new Error('The Stripe coupon does not match the advertised first-month offer.');
+  }
+  try {
+    const created = await stripe.coupons.create({
+      id: couponId,
+      amount_off: expectedDiscount,
+      currency: wantedCurrency,
+      duration: 'once',
+      name: String(priceObj.introLabel || 'Intro offer').slice(0, 200),
+    });
+    console.log(`[stripe] created intro coupon ${created.id} (${expectedDiscount} off once)`);
+    return [{ coupon: created.id }];
+  } catch (err) {
+    // A parallel checkout may have just created the same id — re-read it.
+    if (err && err.code === 'resource_already_exists') {
+      const again = await stripe.coupons.retrieve(couponId).catch(() => null);
+      if (again && again.valid && again.duration === 'once'
+        && again.amount_off === expectedDiscount
+        && String(again.currency || '').toLowerCase() === wantedCurrency) {
+        return [{ coupon: again.id }];
+      }
+    }
+    console.error(`[stripe] intro coupon ${couponId} could not be created: ${err.message}`);
     throw new Error('The introductory offer is temporarily unavailable. Please try again later.');
   }
 }
