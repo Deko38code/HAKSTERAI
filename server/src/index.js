@@ -15394,8 +15394,8 @@ function startServer(delay = 2000) {
     // (COIN_BOTS=off disables). Writes only its own data files and never
     // restarts anything (§37, §45).
     try {
-      const cbs = coinBots.start({ intervalMs: 120 * 1000 });
-      if (cbs && cbs.running) console.log('  ✓ Coin bots scheduled (top coins, 2-min cycle)');
+      const cbs = coinBots.start({ intervalMs: 180 * 1000 });
+      if (cbs && cbs.running) console.log('  ✓ Coin bots scheduled (top coins, 3-min cycle)');
     } catch (e) {
       console.warn('  ⚠ Coin bots failed to start:', e.message);
     }

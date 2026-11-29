@@ -47,7 +47,7 @@ const SNAP_FILE = path.join(DATA_DIR, 'snapshots.jsonl');
 const EVENTS_FILE = path.join(DATA_DIR, 'events.jsonl');
 const HEARTBEAT_FILE = path.join(DATA_DIR, 'heartbeat.json');
 
-const DEFAULT_INTERVAL_MS = 120 * 1000;  // 2 min: one markets call, well under the free-tier cap
+const DEFAULT_INTERVAL_MS = 180 * 1000;  // 3 min: one markets call; both boxes share one IP
 const STALE_AFTER_MS = 8 * 60 * 1000;
 const MAX_EVENTS_RETURNED = 100;
 const MAX_HISTORY_CYCLES = 240;          // for a coin detail history
@@ -120,7 +120,11 @@ async function jfetch(url, { tries = 2, timeout = 12000, headers = {} } = {}) {
       return await r.json();
     } catch (e) {
       lastErr = e;
-      if (e.status && e.status !== 429 && e.status < 500) break;
+      // 429 = the IP-level rate limit. Retrying immediately only spends more of
+      // the budget, so stop this cycle and let the next scheduled one try again
+      // (both boxes share one public IP, so this matters). Other 4xx are final.
+      if (e.status === 429) break;
+      if (e.status && e.status < 500) break;
       if (i < tries - 1) await sleep(700);
     }
   }
@@ -470,7 +474,7 @@ function alerts(limit) {
 function start({ intervalMs } = {}) {
   if (process.env.COIN_BOTS === 'off') return { running: false, disabled: true };
   if (_timer) return { running: true, alreadyScheduled: true, intervalMs: _intervalMs };
-  _intervalMs = Math.max(60 * 1000, Number(intervalMs) || DEFAULT_INTERVAL_MS);
+  _intervalMs = Math.max(90 * 1000, Number(intervalMs) || DEFAULT_INTERVAL_MS);
   ensureDir();
   if (!readJson(CONFIG_FILE, null)) writeJsonAtomic(CONFIG_FILE, DEFAULT_CONFIG);
   const tick = async () => {
