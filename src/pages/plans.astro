@@ -526,6 +526,11 @@ import Layout from '../layouts/Layout.astro';
             note.textContent = p.tokens + ' AI calls · one-time pack · no monthly commitment';
             priceBox.appendChild(note);
           }
+        } else if (!p.amount) {
+          const freeNote = document.createElement('div');
+          freeNote.className = 'text-[11px] text-[#94a3b8]';
+          freeNote.textContent = 'Free · no card, no charge, no renewal';
+          priceBox.appendChild(freeNote);
         } else if (p.amount > 0 && !p.perSeat) {
           const note = document.createElement('div');
           note.className = 'text-[11px] text-[#94a3b8]';
@@ -547,7 +552,7 @@ import Layout from '../layouts/Layout.astro';
         if (p.perSeat) {
           const note = document.createElement('div');
           note.className = 'text-[11px] text-[#94a3b8]';
-          note.textContent = (p.seatsIncluded || 1000).toLocaleString('en-US') + ' AI calls a month per member · per member, team optional';
+          note.textContent = (p.seatsIncluded || 1000).toLocaleString('en-US') + ' AI calls a month per member · per member, team optional · renews monthly · cancel anytime';
           priceBox.appendChild(note);
         }
 

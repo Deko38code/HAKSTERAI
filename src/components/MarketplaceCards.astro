@@ -88,6 +88,32 @@
       if (cycle === 'yearly' || cycle === 'annual') return '/yr';
       return '/mo';
     }
+    // A one-time pack is a single payment; only a subscription recurs. A pack
+    // used to print "$0.65/mo" here because every non-yearly price took /mo.
+    function priceSuffix(p) {
+      if (p.oneTime || p.billingCycle === 'one_time') return ' once';
+      if (p.perSeat) return '/seat/mo';
+      return perCycle(p.billingCycle);
+    }
+    // A catalogue on a server still running the earlier copy said "nothing
+    // renews" for a pack. Map it here so no card ever carries that wording.
+    const LEGACY_COPY = [
+      ['One payment — nothing renews', 'One-time payment · no subscription'],
+      ['One payment, nothing renews.', 'One payment, no subscription.'],
+      ['They never expire and nothing renews.', 'They never expire and there is no subscription.'],
+    ];
+    function cardCopy(text) {
+      let out = String(text || '');
+      for (const pair of LEGACY_COPY) out = out.split(pair[0]).join(pair[1]);
+      return out;
+    }
+    // Every price states what happens at the end of its term.
+    function termsFor(p) {
+      if (!p.amount) return 'Free · no charge, no renewal';
+      if (p.oneTime || p.billingCycle === 'one_time') return 'One-time payment · no subscription';
+      if (p.perSeat) return 'Renews monthly per seat · cancel anytime';
+      return p.billingCycle === 'yearly' ? 'Renews yearly · cancel anytime' : 'Renews monthly · cancel anytime';
+    }
     function say(text, tone) {
       if (!msg) return;
       msg.textContent = text;
@@ -149,7 +175,7 @@
       if (plan.description) {
         const d = document.createElement('p');
         d.className = 'mt-2 text-xs text-[#94a3b8]';
-        d.textContent = plan.description;
+        d.textContent = cardCopy(plan.description);
         card.appendChild(d);
       }
 
@@ -162,7 +188,7 @@
 
         const amount = document.createElement('div');
         amount.className = 'text-xl font-bold text-[#e2e8f0]';
-        amount.textContent = p.amount === 0 ? 'Free' : money(p.amount) + perCycle(p.billingCycle);
+        amount.textContent = p.amount === 0 ? 'Free' : money(p.amount) + priceSuffix(p);
         row.appendChild(amount);
 
         if (p.amount > 0 && p.priceId) {
@@ -183,9 +209,17 @@
             priceBox.appendChild(intro);
           }
           priceBox.appendChild(note);
+          const buyTerms = document.createElement('div');
+          buyTerms.className = 'text-[11px] text-[#64748b]';
+          buyTerms.textContent = termsFor(p);
+          priceBox.appendChild(buyTerms);
           return;
         }
         priceBox.appendChild(row);
+        const terms = document.createElement('div');
+        terms.className = 'text-[11px] text-[#64748b]';
+        terms.textContent = termsFor(p);
+        priceBox.appendChild(terms);
       });
       card.appendChild(priceBox);
 
@@ -195,7 +229,7 @@
         ul.className = 'mt-4 space-y-1 text-xs text-[#94a3b8] flex-1';
         features.forEach((f) => {
           const li = document.createElement('li');
-          li.textContent = '✓ ' + f;
+          li.textContent = '✓ ' + cardCopy(f);
           ul.appendChild(li);
         });
         card.appendChild(ul);
