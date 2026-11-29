@@ -14256,11 +14256,26 @@ if (fs.existsSync(distPath)) {
   });
   // Behind the Cloudflare tunnel req.protocol is http and no trust-proxy is set,
   // so a public install would be told http:// and point the CLI at a redirect.
+  // A LAN install is the opposite case (owner, 2026-11-29 — connecting the
+  // Windows box to the Dell): the LAN door answers plain http on a private
+  // address, so assuming https there hands the installer a TLS port that does
+  // not exist and the very first download fails. Only a public hostname is
+  // assumed https; a loopback, private, link-local or dotless LAN host follows
+  // the socket. An explicit X-Forwarded-Proto still wins in both directions.
   const publicOrigin = (req) => {
     const host = req.get('host') || 'haksterai.com';
     const fwd = String(req.get('x-forwarded-proto') || '').split(',')[0].trim().toLowerCase();
-    const isLocal = /^(localhost|127\.0\.0\.1|\[::1\])(:\d+)?$/i.test(host);
-    const scheme = fwd === 'https' || fwd === 'http' ? fwd : (isLocal ? (req.protocol || 'http') : 'https');
+    const hostOnly = host.replace(/^\[|\]$/g, '').replace(/:\d+$/, '').toLowerCase();
+    const isLan = hostOnly === 'localhost'
+      || hostOnly === '::1'
+      || /^127\./.test(hostOnly)
+      || /^10\./.test(hostOnly)
+      || /^192\.168\./.test(hostOnly)
+      || /^172\.(1[6-9]|2\d|3[01])\./.test(hostOnly)
+      || /^169\.254\./.test(hostOnly)
+      || hostOnly.endsWith('.local')
+      || !hostOnly.includes('.'); // dotless LAN hostname, e.g. "vb" or "ghost"
+    const scheme = fwd === 'https' || fwd === 'http' ? fwd : (isLan ? (req.protocol || 'http') : 'https');
     return scheme + '://' + host;
   };
   app.get('/install.sh', (req, res) => {
