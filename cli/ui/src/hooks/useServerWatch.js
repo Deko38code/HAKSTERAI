@@ -69,7 +69,14 @@ export function useServerWatch({ api, busy = false, onRecovered } = {}) {
     let timer = null;
     // `build` is the last stamp actually read; null means "not known yet",
     // which is why a first tick can never announce a change.
-    const state = { down: false, downAt: 0, build: null };
+    // One lost poll is not a restart. A single `socket hang up` (a keep-alive
+    // socket the server had just closed, a router blip, a 4 s abort) used to
+    // read as "server restarted" — that false line is what made the TUI
+    // look like the server was bouncing when it never did (2026-11-29).
+    // Two consecutive failures means the port is really gone; a real update
+    // is still caught by the build-stamp comparison below, which needs no
+    // drop at all.
+    const state = { down: false, downAt: 0, build: null, fails: 0, firstFailAt: 0 };
 
     const tick = async () => {
       if (!alive) return;
@@ -84,11 +91,16 @@ export function useServerWatch({ api, busy = false, onRecovered } = {}) {
       const prevBuild = state.build;
 
       if (!ok) {
-        if (!state.down) {
+        if (!state.firstFailAt) state.firstFailAt = Date.now();
+        state.fails += 1;
+        if (!state.down && state.fails >= 2) {
           state.down = true;
-          state.downAt = Date.now();
+          // Downtime is measured from the first failure, not the confirmation.
+          state.downAt = state.firstFailAt;
         }
       } else {
+        state.fails = 0;
+        state.firstFailAt = 0;
         const wasDown = state.down;
         const downtimeMs = wasDown ? Date.now() - state.downAt : 0;
         state.down = false;

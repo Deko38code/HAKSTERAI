@@ -14624,6 +14624,14 @@ app.get('/cli/authorize', (req, res) => {
 
 // ── HTTP + WebSocket server ─────────────────────────────────────────
 const server = http.createServer(app);
+// Keep-alive must outlive every client's idle reuse window. Node closes idle
+// keep-alive sockets after 5 s by default, and the failover router probes this
+// box on exactly a 5 s timer over a reused socket — that collision produced
+// real `socket hang up` failures which the router read as "node DOWN" and
+// failed over to a standby that runs no app (2026-11-29). Outlive the client,
+// and no client can ever pick up a socket the server already closed.
+server.keepAliveTimeout = 65000;
+server.headersTimeout = 66000;
 const wss = new WebSocketServer({ noServer: true, maxReceivedFrameSize: 16 * 1024 * 1024, maxReceivedMessageSize: 32 * 1024 * 1024 });
 
 // Wire skills.js auto-update events to WS broadcast

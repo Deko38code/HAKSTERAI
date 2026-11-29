@@ -7448,7 +7448,7 @@ function useServerWatch({ api, busy = false, onRecovered } = {}) {
     if (!api) return void 0;
     let alive = true;
     let timer = null;
-    const state = { down: false, downAt: 0, build: null };
+    const state = { down: false, downAt: 0, build: null, fails: 0, firstFailAt: 0 };
     const tick = async () => {
       if (!alive) return;
       const [status, version] = await Promise.all([
@@ -7460,11 +7460,15 @@ function useServerWatch({ api, busy = false, onRecovered } = {}) {
       const build = version && version.server && version.server.build ? String(version.server.build) : null;
       const prevBuild = state.build;
       if (!ok) {
-        if (!state.down) {
+        if (!state.firstFailAt) state.firstFailAt = Date.now();
+        state.fails += 1;
+        if (!state.down && state.fails >= 2) {
           state.down = true;
-          state.downAt = Date.now();
+          state.downAt = state.firstFailAt;
         }
       } else {
+        state.fails = 0;
+        state.firstFailAt = 0;
         const wasDown = state.down;
         const downtimeMs = wasDown ? Date.now() - state.downAt : 0;
         state.down = false;

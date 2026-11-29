@@ -85,13 +85,26 @@ function clip(value, max) {
 // Every section is read-only and individually guarded: a missing file or a
 // dead lane degrades one line of the brief, never the run. No secret values
 // are read here — only names, counts, states and route paths.
-function platformBrief() {
+/** Child processes for the brief must never block the event loop.
+ *  `execFileSync('pm2','jlist')` froze every HTTP request for up to 8 s, and the
+ *  `curl http://127.0.0.1:$PORT/api/peer/status` below asked *this same server*
+ *  a question it could not answer while its own event loop was blocked — a
+ *  guaranteed multi-second stall each time the brief ran. The failover router
+ *  probes on a 5 s timer, read those stalls as "node DOWN", and failed over to
+ *  a standby that runs no app (2026-11-29). Async: the loop stays free. */
+function execFileP(cmd, args, opts) {
+  return new Promise((resolve, reject) => {
+    require('child_process').execFile(cmd, args, opts, (err, stdout) => (err ? reject(err) : resolve(String(stdout))));
+  });
+}
+
+async function platformBrief() {
   const lines = [];
   const root = path.join(__dirname, '..', '..');
 
   // 1) Process table (pm2 owns it — read-only listing, never a change).
   try {
-    const out = require('child_process').execFileSync('pm2', ['jlist'], { timeout: 8000, env: process.env }).toString();
+    const out = (await execFileP('pm2', ['jlist'], { timeout: 8000, env: process.env, maxBuffer: 16 * 1024 * 1024 })).toString();
     const list = JSON.parse(out).map((p) => ({
       name: p.name,
       status: p.pm2_env && p.pm2_env.status,
@@ -135,7 +148,7 @@ function platformBrief() {
     const port = process.env.PORT || 3579;
     let peer = null;
     try {
-      const raw = require('child_process').execFileSync('curl', ['-sS', '-m', '3', `http://127.0.0.1:${port}/api/peer/status`], { timeout: 6000 }).toString();
+      const raw = (await execFileP('curl', ['-sS', '-m', '3', `http://127.0.0.1:${port}/api/peer/status`], { timeout: 6000 })).toString();
       peer = JSON.parse(raw);
     } catch {}
     const parrotDir = fs.existsSync(path.join(root, 'command-center', 'parrot')) ? ' · parrot mirror dir present' : '';
@@ -229,7 +242,7 @@ function normalizeRundown(text) {
 async function askAgent(agent, sweep) {
   const startedAt = Date.now();
   const brief = sweepBrief(sweep);
-  const platform = platformBrief();
+  const platform = await platformBrief();
   // Reasoning lanes (deepseek) can spend the whole allowance thinking and send
   // back an empty answer, so they get a bigger budget and one retry.
   const budget = agent.maxTokens || 1200;
@@ -335,7 +348,7 @@ async function askAgentQuestion(agent, sweep, question, history) {
   }
   convo.push({
     role: 'user',
-    content: 'Platform map (haksterai.com, read-only, verified at run time):\n' + platformBrief()
+    content: 'Platform map (haksterai.com, read-only, verified at run time):\n' + await platformBrief()
       + '\n\nSecurity sweep of the Dell:\n\n' + sweepBrief(sweep)
       + '\n\nOwner question: ' + question,
   });
