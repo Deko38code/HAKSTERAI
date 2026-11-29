@@ -96,7 +96,7 @@ import Layout from '../layouts/Layout.astro';
         All prices in USD. Every plan renews automatically — monthly or yearly — and cancels any
         time from the billing portal. A Bitcoin payment is prepaid for its term (30 days monthly,
         365 yearly) and never auto-charges at the end; buy the next term whenever you are ready.
-        One-time call packs are a single payment with no subscription. The Starter Plus intro price
+        Every card above states its own term. The Starter Plus intro price
         applies to the first month only; the regular monthly price starts on month two. Questions
         about a larger team?
         <a href="/#contact" class="text-[#a855f7] hover:underline">Talk to us</a>.
@@ -111,6 +111,9 @@ import Layout from '../layouts/Layout.astro';
     const API = location.port === '4321' ? 'http://localhost:3579' : '';
     const msg = document.getElementById('msg');
     const grid = document.getElementById('plan-grid');
+    // The card that takes payment in place, through Stripe's embedded Checkout.
+    // The grid is three across on lg, so index 1 is the top-middle card.
+    const FEATURED_INDEX = 1;
     // Whether Bitcoin is payable is decided by the server's own provider config,
     // so the ₿ buttons appear only when a payment can actually be created.
     const btcReady = fetch(API + '/api/btc/status', { cache: 'no-store' })
@@ -187,9 +190,11 @@ import Layout from '../layouts/Layout.astro';
     // correct on a server still running the earlier copy, and becomes a no-op
     // once that server restarts with the new strings.
     const LEGACY_COPY = [
-      ['One payment — nothing renews', 'One-time payment · no subscription'],
-      ['One payment, nothing renews.', 'One payment, no subscription.'],
-      ['They never expire and nothing renews.', 'They never expire and there is no subscription.'],
+      ['One payment — nothing renews', 'One-time payment'],
+      ['One payment, nothing renews.', 'One-time payment.'],
+      ['They never expire and nothing renews.', 'They never expire.'],
+      ['No subscription', 'No hidden fees'],
+      ['without a subscription', 'on its own'],
     ];
     function cardCopy(text) {
       let out = String(text || '');
@@ -415,7 +420,60 @@ import Layout from '../layouts/Layout.astro';
     }
     claimCheckout();
 
-    function planCard(plan, btc) {
+    // ── Embedded Stripe checkout on the featured card ───────────────────────
+    // Stripe.js is loaded once, on demand, and only by the featured card.
+    // Every other card keeps the hosted-redirect flow untouched.
+    function loadStripeJs() {
+      if (!window.__haksterStripeJs) {
+        window.__haksterStripeJs = new Promise(function (resolve, reject) {
+          if (window.Stripe) return resolve(window.Stripe);
+          const s = document.createElement('script');
+          s.src = 'https://js.stripe.com/v3/';
+          s.async = true;
+          s.onload = function () { window.Stripe ? resolve(window.Stripe) : reject(new Error('Stripe.js unavailable')); };
+          s.onerror = function () { reject(new Error('Stripe.js blocked')); };
+          document.head.appendChild(s);
+        });
+      }
+      return window.__haksterStripeJs;
+    }
+
+    async function mountEmbedded(plan, price, shelf, fallbackBtn) {
+      const priceKey = price.priceId || price.id;
+      shelf.className = 'mt-2 w-full rounded-xl border border-[#1e1e2e] bg-[#0a0a0f] px-3 py-4 text-center text-xs text-[#94a3b8]';
+      shelf.textContent = 'Loading secure card payment…';
+      try {
+        const res = await fetch(API + '/api/stripe/checkout', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            priceId: priceKey,
+            planId: plan.id,
+            billingCycle: price.billingCycle,
+            embedded: true,
+            returnTo: '/plans',
+          }),
+        });
+        const data = await res.json().catch(function () { return {}; });
+        if (!res.ok || !data.clientSecret || !data.publishableKey) {
+          throw new Error(data.error || 'embedded checkout unavailable');
+        }
+        const Stripe = await loadStripeJs();
+        const checkout = await Stripe(data.publishableKey).initEmbeddedCheckout({ clientSecret: data.clientSecret });
+        shelf.textContent = '';
+        shelf.className = 'mt-2 w-full overflow-hidden rounded-xl border border-[#7c3aed]/40 bg-white';
+        checkout.mount(shelf);
+        // The hosted-redirect button is only the fallback; hide it once the
+        // real form is on the page so there is one clear way to pay.
+        if (fallbackBtn) fallbackBtn.classList.add('hidden');
+      } catch (err) {
+        // Fallback-first: the card behaves exactly like every other card.
+        shelf.remove();
+        if (fallbackBtn) fallbackBtn.classList.remove('hidden');
+      }
+    }
+
+    function planCard(plan, btc, featured) {
       const card = document.createElement('div');
       card.className = 'rounded-2xl border border-[#1e1e2e] bg-[#111118] p-5 flex flex-col';
       // Team cards get the site's green accent so the team range stands out
@@ -425,11 +483,20 @@ import Layout from '../layouts/Layout.astro';
       const isOffer = (plan.prices || []).some(function (p) { return p.introAmount || p.trialDays; });
       if (isTeam) card.className = 'rounded-2xl border border-[#00ff41]/50 bg-[#111118] p-5 flex flex-col shadow-[0_0_40px_rgba(0,255,65,0.16)]';
       else if (isOffer) card.className = 'rounded-2xl border border-[#7c3aed]/60 bg-[#111118] p-5 flex flex-col shadow-[0_0_40px_rgba(124,58,237,0.18)]';
+      // The featured card is the one that takes payment right on the page.
+      if (featured) card.className = 'rounded-2xl border border-[#7c3aed] bg-[#111118] p-5 flex flex-col shadow-[0_0_55px_rgba(124,58,237,0.30)]';
 
       const h = document.createElement('h2');
       h.className = 'text-lg font-semibold';
       h.textContent = plan.name || plan.id;
       card.appendChild(h);
+
+      if (featured) {
+        const badge = document.createElement('div');
+        badge.className = 'mt-1 inline-block w-fit rounded-full bg-[#7c3aed]/25 px-2 py-0.5 text-[11px] font-semibold text-[#c084fc]';
+        badge.textContent = '💳 Pay right here · secure Stripe';
+        card.appendChild(badge);
+      }
 
       if (isTeam) {
         const badge = document.createElement('div');
@@ -487,8 +554,10 @@ import Layout from '../layouts/Layout.astro';
           row.appendChild(seatInput);
         }
 
+        let subscribeBtn = null;
         if (p.amount > 0) {
           const btn = document.createElement('button');
+          subscribeBtn = btn;
           btn.className = 'min-h-11 rounded-lg bg-[#7c3aed] px-3.5 py-2 text-xs font-semibold text-white hover:bg-[#6d28d9] transition-colors disabled:opacity-50';
           const cycleLabel = p.billingCycle === 'yearly' ? 'Subscribe yearly' : 'Subscribe monthly';
           btn.textContent = p.oneTime ? 'Buy now' : p.perSeat ? 'Add seats' : cycleLabel;
@@ -500,6 +569,17 @@ import Layout from '../layouts/Layout.astro';
           row.appendChild(btn);
         }
         priceBox.appendChild(row);
+
+        // The featured card (top-middle of the grid) pays in place: Stripe's
+        // embedded Checkout is mounted inside this card. The Subscribe button
+        // above stays as the fallback, so blocked Stripe.js or a server that
+        // cannot build an embedded session leaves the card exactly like the
+        // others — never a dead box.
+        if (featured && p.amount > 0 && !p.perSeat) {
+          const shelf = document.createElement('div');
+          priceBox.appendChild(shelf);
+          mountEmbedded(plan, p, shelf, subscribeBtn);
+        }
 
         // Bitcoin option — only when a provider is configured (server-decided),
         // so the button never appears on a page where it could not work.
@@ -523,7 +603,7 @@ import Layout from '../layouts/Layout.astro';
           if (p.tokens) {
             const note = document.createElement('div');
             note.className = 'text-[11px] text-[#94a3b8]';
-            note.textContent = p.tokens + ' AI calls · one-time pack · no monthly commitment';
+            note.textContent = p.tokens + ' AI calls · one-time pack';
             priceBox.appendChild(note);
           }
         } else if (!p.amount) {
@@ -603,7 +683,7 @@ import Layout from '../layouts/Layout.astro';
           const plans = (data && data.plans) || [];
           if (!plans.length) throw new Error('empty catalog');
           grid.textContent = '';
-          plans.forEach(function (plan) { grid.appendChild(planCard(plan, btc)); });
+          plans.forEach(function (plan, i) { grid.appendChild(planCard(plan, btc, i === FEATURED_INDEX)); });
         })
         .catch(function (err) {
           if (attempt < 4) {

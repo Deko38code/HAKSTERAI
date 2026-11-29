@@ -98,9 +98,11 @@
     // A catalogue on a server still running the earlier copy said "nothing
     // renews" for a pack. Map it here so no card ever carries that wording.
     const LEGACY_COPY = [
-      ['One payment — nothing renews', 'One-time payment · no subscription'],
-      ['One payment, nothing renews.', 'One payment, no subscription.'],
-      ['They never expire and nothing renews.', 'They never expire and there is no subscription.'],
+      ['One payment — nothing renews', 'One-time payment'],
+      ['One payment, nothing renews.', 'One-time payment.'],
+      ['They never expire and nothing renews.', 'They never expire.'],
+      ['No subscription', 'No hidden fees'],
+      ['without a subscription', 'on its own'],
     ];
     function cardCopy(text) {
       let out = String(text || '');
@@ -110,7 +112,7 @@
     // Every price states what happens at the end of its term.
     function termsFor(p) {
       if (!p.amount) return 'Free · no charge, no renewal';
-      if (p.oneTime || p.billingCycle === 'one_time') return 'One-time payment · no subscription';
+      if (p.oneTime || p.billingCycle === 'one_time') return 'One-time payment';
       if (p.perSeat) return 'Renews monthly per seat · cancel anytime';
       return p.billingCycle === 'yearly' ? 'Renews yearly · cancel anytime' : 'Renews monthly · cancel anytime';
     }

@@ -541,51 +541,54 @@ const PRICING_CATALOG = [
     // rung above it except by buying more calls.
     id: 'micro_12',
     name: 'Micro Pack — 12 Calls',
-    description: 'The smallest way in: 12 AI calls for 65 cents. One payment, no subscription.',
-    features: ['12 AI calls', 'One-time payment · no subscription', 'Credits never expire', 'Account from your checkout email'],
+    description: 'The smallest monthly plan: 12 AI calls a month for 65 cents. Renews monthly; cancel anytime.',
+    features: ['12 AI calls / month', 'Renews monthly · cancel anytime', 'Cloud model routing', 'Account from your checkout email'],
     prices: [
       {
-        id: 'micro_12_once',
+        id: 'micro_12_monthly',
         name: 'Micro Pack 12',
-        billingCycle: 'one_time',
+        billingCycle: 'monthly',
+        inlineRecurring: true,
         amount: 65,
         currency: 'usd',
         tokens: 12,
-        lookupKey: 'haksterai_micro_12',
+        lookupKey: 'haksterai_micro_12_monthly',
       },
     ],
   },
   {
     id: 'taster_20',
     name: 'Taster Pack — 20 Calls',
-    description: '20 AI calls for 75 cents, one payment. Enough to see if it fits how you work.',
-    features: ['20 AI calls', 'One-time payment · no subscription', 'Credits never expire', 'Upgrade any time'],
+    description: '20 AI calls a month for 75 cents. Renews monthly; cancel anytime.',
+    features: ['20 AI calls / month', 'Renews monthly · cancel anytime', 'Cloud model routing', 'Upgrade any time'],
     prices: [
       {
-        id: 'taster_20_once',
+        id: 'taster_20_monthly',
         name: 'Taster Pack 20',
-        billingCycle: 'one_time',
+        billingCycle: 'monthly',
+        inlineRecurring: true,
         amount: 75,
         currency: 'usd',
         tokens: 20,
-        lookupKey: 'haksterai_taster_20',
+        lookupKey: 'haksterai_taster_20_monthly',
       },
     ],
   },
   {
     id: 'sprout_26',
     name: 'Sprout Pack — 26 Calls',
-    description: '26 AI calls for 85 cents, one payment. A small job start to finish.',
-    features: ['26 AI calls', 'One-time payment · no subscription', 'Credits never expire', 'Upgrade any time'],
+    description: '26 AI calls a month for 85 cents. Renews monthly; cancel anytime.',
+    features: ['26 AI calls / month', 'Renews monthly · cancel anytime', 'Cloud model routing', 'Upgrade any time'],
     prices: [
       {
-        id: 'sprout_26_once',
+        id: 'sprout_26_monthly',
         name: 'Sprout Pack 26',
-        billingCycle: 'one_time',
+        billingCycle: 'monthly',
+        inlineRecurring: true,
         amount: 85,
         currency: 'usd',
         tokens: 26,
-        lookupKey: 'haksterai_sprout_26',
+        lookupKey: 'haksterai_sprout_26_monthly',
       },
     ],
   },
@@ -603,17 +606,18 @@ const PRICING_CATALOG = [
     // (Try Me Now 50 for $1.45 sits between Pocket and Starter at 2.90c/call.)
     id: 'pocket_32',
     name: 'Pocket Pack — 32 Calls',
-    description: 'The cheapest way in: 32 AI calls for under a dollar. One payment, no subscription.',
-    features: ['32 AI calls', 'Under $1 — one payment', 'No subscription', 'Account from your checkout email'],
+    description: '32 AI calls a month for under a dollar. Renews monthly; cancel anytime.',
+    features: ['32 AI calls / month', 'Under $1 a month', 'Renews monthly · cancel anytime', 'Cloud model routing'],
     prices: [
       {
-        id: 'pocket_32_once',
+        id: 'pocket_32_monthly',
         name: 'Pocket Pack 32',
-        billingCycle: 'one_time',
+        billingCycle: 'monthly',
+        inlineRecurring: true,
         amount: 95,
         currency: 'usd',
         tokens: 32,
-        lookupKey: 'haksterai_pocket_32',
+        lookupKey: 'haksterai_pocket_32_monthly',
       },
     ],
   },
@@ -677,34 +681,36 @@ const PRICING_CATALOG = [
     // 145 calls on net $2.50 is 8.3:1 (2.03c/call). Both one payment only.
     id: 'starter_80',
     name: 'Starter Pack — 80 Calls',
-    description: '80 AI calls, one payment. Enough to finish a real job without a subscription.',
-    features: ['80 AI calls', 'One-time payment · no subscription', 'Credits never expire', 'Drawn after your plan allowance'],
+    description: '80 AI calls a month for $1.95 — enough to finish a real job. Renews monthly; cancel anytime.',
+    features: ['80 AI calls / month', 'Renews monthly · cancel anytime', 'Cloud model routing', 'Upgrade any time'],
     prices: [
       {
-        id: 'starter_80_once',
+        id: 'starter_80_monthly',
         name: 'Starter Pack 80',
-        billingCycle: 'one_time',
+        billingCycle: 'monthly',
+        inlineRecurring: true,
         amount: 195,
         currency: 'usd',
         tokens: 80,
-        lookupKey: 'haksterai_starter_80',
+        lookupKey: 'haksterai_starter_80_monthly',
       },
     ],
   },
   {
     id: 'budget_145',
     name: 'Budget Pack — 145 Calls',
-    description: '145 AI calls, one payment at a lower cost per call than the smaller packs.',
-    features: ['145 AI calls', 'One-time payment · no subscription', 'Credits never expire', 'Drawn after your plan allowance'],
+    description: '145 AI calls a month at a lower cost per call than the smaller plans. Renews monthly; cancel anytime.',
+    features: ['145 AI calls / month', 'Renews monthly · cancel anytime', 'Cloud model routing', 'Upgrade any time'],
     prices: [
       {
-        id: 'budget_145_once',
+        id: 'budget_145_monthly',
         name: 'Budget Pack 145',
-        billingCycle: 'one_time',
+        billingCycle: 'monthly',
+        inlineRecurring: true,
         amount: 295,
         currency: 'usd',
         tokens: 145,
-        lookupKey: 'haksterai_budget_145',
+        lookupKey: 'haksterai_budget_145_monthly',
       },
     ],
   },
@@ -714,51 +720,54 @@ const PRICING_CATALOG = [
     // undercutting the pack above.
     id: 'steady_200',
     name: 'Steady Pack — 200 Calls',
-    description: '200 AI calls, one payment at 1.7c a call — for a fortnight of steady use.',
-    features: ['200 AI calls', 'One-time payment · no subscription', 'Credits never expire', 'Drawn after your plan allowance'],
+    description: '200 AI calls a month at 1.7c a call — for a fortnight of steady use. Renews monthly; cancel anytime.',
+    features: ['200 AI calls / month', 'Renews monthly · cancel anytime', 'Cloud model routing', 'Upgrade any time'],
     prices: [
       {
-        id: 'steady_200_once',
+        id: 'steady_200_monthly',
         name: 'Steady Pack 200',
-        billingCycle: 'one_time',
+        billingCycle: 'monthly',
+        inlineRecurring: true,
         amount: 345,
         currency: 'usd',
         tokens: 200,
-        lookupKey: 'haksterai_steady_200',
+        lookupKey: 'haksterai_steady_200_monthly',
       },
     ],
   },
   {
     id: 'working_300',
     name: 'Working Pack — 300 Calls',
-    description: '300 AI calls, one payment at 1.5c a call — a working month for a solo user.',
-    features: ['300 AI calls', 'One-time payment · no subscription', 'Credits never expire', 'Drawn after your plan allowance'],
+    description: '300 AI calls a month at 1.5c a call — a working month for a solo user. Renews monthly; cancel anytime.',
+    features: ['300 AI calls / month', 'Renews monthly · cancel anytime', 'Cloud model routing', 'Upgrade any time'],
     prices: [
       {
-        id: 'working_300_once',
+        id: 'working_300_monthly',
         name: 'Working Pack 300',
-        billingCycle: 'one_time',
+        billingCycle: 'monthly',
+        inlineRecurring: true,
         amount: 445,
         currency: 'usd',
         tokens: 300,
-        lookupKey: 'haksterai_working_300',
+        lookupKey: 'haksterai_working_300_monthly',
       },
     ],
   },
   {
     id: 'token_pack_500',
     name: 'Token Pack — 500 Calls',
-    description: 'One payment: 500 AI calls banked on your account. They never expire and there is no subscription.',
-    features: ['500 AI calls', 'One-time payment · no subscription', 'Credits never expire', 'Drawn after your plan allowance'],
+    description: '500 AI calls a month banked on your account. Renews monthly; cancel anytime.',
+    features: ['500 AI calls / month', 'Renews monthly · cancel anytime', 'Cloud model routing', 'Upgrade any time'],
     prices: [
       {
-        id: 'token_pack_500_once',
+        id: 'token_pack_500_monthly',
         name: 'Token Pack 500',
-        billingCycle: 'one_time',
+        billingCycle: 'monthly',
+        inlineRecurring: true,
         amount: 645,
         currency: 'usd',
         tokens: 500,
-        lookupKey: 'haksterai_token_pack_500',
+        lookupKey: 'haksterai_token_pack_500_monthly',
       },
     ],
   },
@@ -767,17 +776,18 @@ const PRICING_CATALOG = [
     // 500 pack and the 900 pack so the per-call price keeps stepping down.
     id: 'heavy_700',
     name: 'Heavy Pack — 700 Calls',
-    description: '700 AI calls, one payment at 1.2c a call — heavy daily use without a subscription.',
-    features: ['700 AI calls', 'One-time payment · no subscription', 'Credits never expire', 'Drawn after your plan allowance'],
+    description: '700 AI calls a month at 1.2c a call — heavy daily use. Renews monthly; cancel anytime.',
+    features: ['700 AI calls / month', 'Renews monthly · cancel anytime', 'Cloud model routing', 'Upgrade any time'],
     prices: [
       {
-        id: 'heavy_700_once',
+        id: 'heavy_700_monthly',
         name: 'Heavy Pack 700',
-        billingCycle: 'one_time',
+        billingCycle: 'monthly',
+        inlineRecurring: true,
         amount: 845,
         currency: 'usd',
         tokens: 700,
-        lookupKey: 'haksterai_heavy_700',
+        lookupKey: 'haksterai_heavy_700_monthly',
       },
     ],
   },
@@ -787,17 +797,18 @@ const PRICING_CATALOG = [
     // so anything larger would have to break the rule.
     id: 'bulk_900',
     name: 'Bulk Pack — 900 Calls',
-    description: '900 AI calls, one payment — our lowest price per call while still clearing 5:1.',
-    features: ['900 AI calls', 'Lowest price per call', 'One-time payment · no subscription', 'Credits never expire'],
+    description: '900 AI calls a month — our lowest price per call while still clearing 5:1. Renews monthly; cancel anytime.',
+    features: ['900 AI calls / month', 'Lowest price per call', 'Renews monthly · cancel anytime', 'Cloud model routing'],
     prices: [
       {
-        id: 'bulk_900_once',
+        id: 'bulk_900_monthly',
         name: 'Bulk Pack 900',
-        billingCycle: 'one_time',
+        billingCycle: 'monthly',
+        inlineRecurring: true,
         amount: 1045,
         currency: 'usd',
         tokens: 900,
-        lookupKey: 'haksterai_bulk_900',
+        lookupKey: 'haksterai_bulk_900_monthly',
       },
     ],
   },
@@ -808,34 +819,36 @@ const PRICING_CATALOG = [
     // cheaper than it is.
     id: 'volume_1500',
     name: 'Volume Pack — 1,500 Calls',
-    description: '1,500 AI calls, one payment at 1.1c a call — our second-lowest per-call price.',
-    features: ['1,500 AI calls', 'One-time payment · no subscription', 'Credits never expire', 'Drawn after your plan allowance'],
+    description: '1,500 AI calls a month at 1.1c a call — our second-lowest per-call price. Renews monthly; cancel anytime.',
+    features: ['1,500 AI calls / month', 'Renews monthly · cancel anytime', 'Cloud model routing', 'Upgrade any time'],
     prices: [
       {
-        id: 'volume_1500_once',
+        id: 'volume_1500_monthly',
         name: 'Volume Pack 1500',
-        billingCycle: 'one_time',
+        billingCycle: 'monthly',
+        inlineRecurring: true,
         amount: 1645,
         currency: 'usd',
         tokens: 1500,
-        lookupKey: 'haksterai_volume_1500',
+        lookupKey: 'haksterai_volume_1500_monthly',
       },
     ],
   },
   {
     id: 'wholesale_3000',
     name: 'Wholesale Pack — 3,000 Calls',
-    description: '3,000 AI calls at 1.05c a call — the floor price while still clearing 5:1.',
-    features: ['3,000 AI calls', 'Lowest price per call', 'One-time payment · no subscription', 'Credits never expire'],
+    description: '3,000 AI calls a month at 1.05c a call — the floor price while still clearing 5:1. Renews monthly; cancel anytime.',
+    features: ['3,000 AI calls / month', 'Lowest price per call', 'Renews monthly · cancel anytime', 'Cloud model routing'],
     prices: [
       {
-        id: 'wholesale_3000_once',
+        id: 'wholesale_3000_monthly',
         name: 'Wholesale Pack 3000',
-        billingCycle: 'one_time',
+        billingCycle: 'monthly',
+        inlineRecurring: true,
         amount: 3165,
         currency: 'usd',
         tokens: 3000,
-        lookupKey: 'haksterai_wholesale_3000',
+        lookupKey: 'haksterai_wholesale_3000_monthly',
       },
     ],
   },
@@ -3019,8 +3032,36 @@ const CAPPED_PLAN_CALL_LIMITS = {
   starter_plus: 570,
   pro: 2300,
   enterprise: 9000,
+  // The call ladder is sold monthly at owner direction (2026-11-30): each
+  // rung's own call count is its monthly allowance, so no rung can run
+  // unlimited. Sized from the same 5:1 arithmetic as the one-time packs were,
+  // measured at the cheapest lane ($0.00208 a call).
+  micro_12: 12,
+  taster_20: 20,
+  sprout_26: 26,
+  pocket_32: 32,
+  starter_80: 80,
+  budget_145: 145,
+  steady_200: 200,
+  working_300: 300,
+  token_pack_500: 500,
+  heavy_700: 700,
+  bulk_900: 900,
+  volume_1500: 1500,
+  wholesale_3000: 3000,
 };
-const CAPPED_PLAN_WEB_LIMITS = { free: FREE_WEB_RESEARCH_LIMIT, low_income: 3, lite: LITE_WEB_RESEARCH_LIMIT };
+const CAPPED_PLAN_WEB_LIMITS = {
+  free: FREE_WEB_RESEARCH_LIMIT,
+  low_income: 3,
+  lite: LITE_WEB_RESEARCH_LIMIT,
+  // Monthly ladder rungs get the same web allowance as free — never Infinity,
+  // which an uncapped monthly plan would otherwise fall back to.
+  micro_12: FREE_WEB_RESEARCH_LIMIT, taster_20: FREE_WEB_RESEARCH_LIMIT, sprout_26: FREE_WEB_RESEARCH_LIMIT,
+  pocket_32: FREE_WEB_RESEARCH_LIMIT, starter_80: FREE_WEB_RESEARCH_LIMIT, budget_145: FREE_WEB_RESEARCH_LIMIT,
+  steady_200: FREE_WEB_RESEARCH_LIMIT, working_300: FREE_WEB_RESEARCH_LIMIT, token_pack_500: FREE_WEB_RESEARCH_LIMIT,
+  heavy_700: FREE_WEB_RESEARCH_LIMIT, bulk_900: FREE_WEB_RESEARCH_LIMIT, volume_1500: FREE_WEB_RESEARCH_LIMIT,
+  wholesale_3000: FREE_WEB_RESEARCH_LIMIT,
+};
 function cappedLimit(map, plan) {
   const key = String(plan || 'free').toLowerCase();
   return Object.prototype.hasOwnProperty.call(map, key) ? map[key] : Infinity;
@@ -11452,8 +11493,16 @@ app.post('/api/stripe/checkout', async (req, res) => {
     } else {
       lineItem = { price: priceObj.stripePriceId, quantity: 1 };
     }
+    // Embedded checkout (owner 2026-11-30: one price card pays on the page
+    // itself). It is the same session builder — price, seats, intro coupon,
+    // trial and metadata are untouched — and only the URL contract differs:
+    // an embedded session takes return_url, has no cancel_url, and the browser
+    // mounts its client_secret. Nothing else about the money changes.
+    const embedded = req.body?.embedded === true;
+    const successPath = `${origin}${successTarget}${successTarget.includes('?') ? '&' : '?'}checkout=success&plan=${plan.id}&session_id={CHECKOUT_SESSION_ID}`;
     const sessionParams = {
       mode: oneTime ? 'payment' : 'subscription',
+      ...(embedded ? { ui_mode: 'embedded' } : {}),
       ...(introDiscount ? { discounts: introDiscount } : {}),
       line_items: [lineItem],
       integration_identifier: `haksterai_web_${Array.from({ length: 8 }, () => 'abcdefghijklmnopqrstuvwxyz'[crypto.randomInt(26)]).join('')}`,
@@ -11469,8 +11518,12 @@ app.post('/api/stripe/checkout', async (req, res) => {
         ...(user ? { userId: String(user.id) } : { guest: '1' }),
       },
       ...(!oneTime ? { subscription_data: { metadata: { ...(user ? { userId: String(user.id) } : {}), planId: plan.id, ...(perSeat ? { seats: String(seats) } : {}) } } } : {}),
-      success_url: `${origin}${successTarget}${successTarget.includes('?') ? '&' : '?'}checkout=success&plan=${plan.id}&session_id={CHECKOUT_SESSION_ID}`,
-      cancel_url: `${origin}${returnTo || '/'}${(returnTo || '/').includes('?') ? '&' : '?'}checkout=cancelled`,
+      ...(embedded
+        ? { return_url: successPath }
+        : {
+            success_url: successPath,
+            cancel_url: `${origin}${returnTo || '/'}${(returnTo || '/').includes('?') ? '&' : '?'}checkout=cancelled`,
+          }),
     };
     if (user?.stripe_customer_id) sessionParams.customer = user.stripe_customer_id;
     else if (user?.email) sessionParams.customer_email = user.email;
@@ -11483,7 +11536,17 @@ app.post('/api/stripe/checkout', async (req, res) => {
       sessionParams.payment_method_collection = 'always';
     }
     const session = await stripe.checkout.sessions.create(sessionParams);
-    console.log(`[stripe] checkout session created for ${user ? 'user ' + user.id : 'guest checkout'}, plan ${plan.id}, session ${session.id}`);
+    console.log(`[stripe] ${embedded ? 'embedded ' : ''}checkout session created for ${user ? 'user ' + user.id : 'guest checkout'}, plan ${plan.id}, session ${session.id}`);
+    if (embedded) {
+      // An embedded session has no hosted URL; the browser mounts this secret.
+      // The publishable key is public by design and is what Stripe.js needs.
+      if (!session.client_secret) throw new Error('Stripe returned no client secret for the embedded session');
+      return res.json({
+        clientSecret: session.client_secret,
+        publishableKey: process.env.STRIPE_PUBLISHABLE_KEY || null,
+        sessionId: session.id,
+      });
+    }
     res.json({ url: session.url, sessionId: session.id });
   } catch (err) {
     console.error('[stripe] checkout error:', err.message);

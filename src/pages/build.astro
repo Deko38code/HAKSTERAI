@@ -3818,7 +3818,7 @@ import Layout from '../layouts/Layout.astro';
         if (!hadResults || err.message?.includes('limit')) {
           let errorContent = `Error: ${err.message || String(err)}`;
           if (err.status === 402 || (err.message && err.message.includes('limit'))) {
-            errorContent = '⚠️ **Usage limit reached**\n\nYour plan allowance is used up and there are no bought calls left. **Buy a call pack or pick a plan below** — a pack is one payment with no subscription, and a plan renews monthly with cancel anytime.\n\n→ Options below open Stripe checkout.';
+            errorContent = '⚠️ **Usage limit reached**\n\nYour plan allowance is used up and there are no bought calls left. **Buy a call pack or pick a plan below** — every paid card states its own term, and a plan renews monthly with cancel anytime.\n\n→ Options below open Stripe checkout.';
             // Show upgrade modal
             showUpgradeModal();
           }
@@ -4207,11 +4207,11 @@ import Layout from '../layouts/Layout.astro';
             if (titleEl) titleEl.textContent = hasPack ? 'Out of free uses — keep going'
               : (liteMonthly ? `Upgrade to Lite — ${moneyLabel(liteMonthly.amount)}/mo` : 'Upgrade to Lite');
             if (copyEl) copyEl.textContent = hasPack
-              ? 'Free accounts get 5 AI calls and 5 web lookups. A one-time call pack keeps you going with no subscription — Lite adds 30 AI calls and 10 web lookups a month.'
+              ? 'Free accounts get 5 AI calls and 5 web lookups. A call pack tops you up without changing your plan — Lite adds 30 AI calls and 10 web lookups a month.'
               : 'You’ve reached a free usage limit. Lite includes 30 AI calls and 10 web lookups each month.';
           } else if (currentPlan === 'lite') {
             if (titleEl) titleEl.textContent = 'Lite monthly limit reached';
-            if (copyEl) copyEl.textContent = 'Your Lite plan includes 30 AI calls and 10 web lookups each month. A one-time call pack tops it up without changing the plan.';
+            if (copyEl) copyEl.textContent = 'Your Lite plan includes 30 AI calls and 10 web lookups each month. A call pack tops it up without changing the plan.';
           } else {
             if (titleEl) titleEl.textContent = 'Usage limit reached';
             if (copyEl) copyEl.textContent = 'Choose another plan to continue.';
