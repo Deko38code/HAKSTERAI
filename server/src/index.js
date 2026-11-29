@@ -256,6 +256,10 @@ const bankSync = require('./bankSync');
 // our platform"). Read-only public data; it never restarts anything (§37, §45).
 const kimchiBot = require('./kimchiBot');
 const coinBots = require('./coinBots');
+// adBots — real ad posting for our own business on real platforms (Telegram
+// today; Meta Page + Instagram when their tokens are present). No simulation:
+// every post() is a real API call returning the platform's own id (§10, §13).
+const adBots = require('./adBots');
 // Live Bitcoin / market / network statistics for the KIMCHI Bot (owner,
 // 2026-11-30: "have all bitcoin stats real time coin gecko etc"). One shared
 // CoinGecko + mempool.space snapshot per minute, cached and served to every
@@ -4826,6 +4830,7 @@ const TRACKER_BOT_CATEGORIES = [
   { id: 'tokens', label: 'Token sentinels' },
   { id: 'market', label: 'Market data' },
   { id: 'alerts', label: 'Alerts' },
+  { id: 'growth', label: 'Growth / ads' },
 ];
 app.get('/api/tracker/bots', (_req, res) => {
   const bots = [];
@@ -4879,11 +4884,34 @@ app.get('/api/tracker/bots', (_req, res) => {
   } catch (e) {
     bots.push({ id: 'market', name: 'Bitcoin & market', role: 'live stats', cats: ['market'], status: 'unavailable', lastError: 'state unreadable', panel: '#market-section' });
   }
+  // adBots — real ad posting (owner 2026-11-30: "meta bots that can post real
+  // ads for our business … real deal no sim"). Reports only what it measured:
+  // configured platforms, the post count from its own ledger, and the last
+  // error. It is OFF until the owner enables it in settings.
+  try {
+    const h = adBots.health();
+    const st = adBots.status();
+    const live = Object.keys(st.platforms || {}).filter((k) => st.platforms[k].configured);
+    bots.push({
+      id: 'ad-bots', name: 'adBots', role: 'real ad posting · ' + (live.length ? live.join(' + ') : 'no platform credentialed'),
+      cats: ['growth'],
+      status: h.lastError ? 'error' : (h.enabled ? 'ok' : 'idle'),
+      running: !!h.running, lastError: h.lastError || null,
+      lastRunAt: h.lastRunAt || null, cycles: h.cycles || 0,
+      metric: (h.cycles || 0) + ' post' + ((h.cycles || 0) === 1 ? '' : 's') + ' sent · ' + live.length + ' platform' + (live.length === 1 ? '' : 's') + ' live',
+      panel: '#ad-bots',
+    });
+  } catch (e) {
+    bots.push({ id: 'ad-bots', name: 'adBots', role: 'real ad posting', cats: ['growth'], status: 'unavailable', lastError: 'state unreadable', panel: '#ad-bots' });
+  }
   // Counts are per category, from the bot's own cat list — nothing summed twice.
   const counts = {};
   TRACKER_BOT_CATEGORIES.forEach((c) => { counts[c.id] = bots.filter((b) => b.cats.indexOf(c.id) >= 0).length; });
   res.json({ ok: true, at: new Date().toISOString(), categories: TRACKER_BOT_CATEGORIES, counts, bots });
 });
+// adBots routes — real posting, owner-gated. Mounted here so the ad bots sit
+// beside the other bot routes they're listed with on /tracker.
+try { adBots.mountAdBots(app, { requireOwner }); } catch (e) { console.warn('  ⚠ adBots routes failed to mount:', e.message); }
 app.get('/api/tracker/alerts', (req, res) => {
   try {
     // One append-only feed for every bot on this page — KIMCHI and the
@@ -15807,6 +15835,16 @@ function startServer(delay = 2000) {
       if (cbs && cbs.running) console.log('  ✓ Coin bots scheduled (top coins, 3-min cycle)');
     } catch (e) {
       console.warn('  ⚠ Coin bots failed to start:', e.message);
+    }
+
+    // adBots scheduler — OFF until the owner enables it via POST
+    // /api/ad-bots/settings (state file, not config). Posts only items the owner
+    // queued, one per tick; never restarts anything (§37, §45).
+    try {
+      adBots.start({ intervalMs: 300 * 1000 });
+      console.log('  ✓ adBots scheduled (real posting, idle until enabled)');
+    } catch (e) {
+      console.warn('  ⚠ adBots failed to start:', e.message);
     }
 
     // Bitcoin payment reconciler — on-chain invoices have no webhook, so a
