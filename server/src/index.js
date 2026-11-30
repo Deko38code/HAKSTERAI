@@ -8315,10 +8315,22 @@ ${dirListing}
 
       // Stream the model response with timeout protection
       const streamAbort = new AbortController();
-      const streamTimeout = setTimeout(() => {
-        streamAbort.abort();
-        console.warn('[agent] Stream timed out after 600s, aborting');
-      }, 600000);
+      // Abort on SILENCE, not on duration. A wall clock that starts before the request
+      // kills a run that is still streaming tokens, and the client reads that as the
+      // server dropping mid-answer (2026-12-01). Idle 10 min, hard ceiling 45 min.
+      const STREAM_IDLE_MS = 600000;
+      const STREAM_HARD_MS = 2700000;
+      const abortAgentStream = (why) => {
+        try { streamAbort.abort(); } catch {}
+        console.warn(`[agent] Stream ${why}, aborting`);
+      };
+      let streamIdleTimer = setTimeout(() => abortAgentStream(`produced nothing for ${STREAM_IDLE_MS / 1000}s`), STREAM_IDLE_MS);
+      const streamHardTimer = setTimeout(() => abortAgentStream(`exceeded the ${STREAM_HARD_MS / 60000} min ceiling`), STREAM_HARD_MS);
+      const bumpStream = () => {
+        clearTimeout(streamIdleTimer);
+        streamIdleTimer = setTimeout(() => abortAgentStream(`produced nothing for ${STREAM_IDLE_MS / 1000}s`), STREAM_IDLE_MS);
+      };
+      const clearStreamTimers = () => { clearTimeout(streamIdleTimer); clearTimeout(streamHardTimer); };
 
       let stream;
       try {
@@ -8338,9 +8350,9 @@ ${dirListing}
           ? await openAICompatStreamFetch(cfg.baseURL, streamPayload, streamAbort.signal, { lane: provider })
           : await client.chat.completions.create(streamPayload, { signal: streamAbort.signal });
       } catch (streamErr) {
-        clearTimeout(streamTimeout);
+        clearStreamTimers();
         if (streamErr.name === 'AbortError') {
-          res.write(`data: ${JSON.stringify({ type: 'error', message: 'Model response timed out (300s). Try again.' })}\n\n`);
+          res.write(`data: ${JSON.stringify({ type: 'error', message: 'Model response stalled (no output for 10 min). Try again.' })}\n\n`);
           break;
         }
         // ── FAST BYPASS: on 429 / rate-limit / quota / 5xx, rotate to the next
@@ -8383,6 +8395,7 @@ ${dirListing}
 
       try {
       for await (const chunk of stream) {
+        bumpStream();
         // ── CLI killer: stop on the next chunk, never at the end of the answer ──
         // The operator quit the CLI (or their socket closed). Breaking here
         // closes this generator, and the claude-cli lane kills its model child
@@ -8459,7 +8472,7 @@ ${dirListing}
       }
 
       // Stream finished successfully
-      clearTimeout(streamTimeout);
+      clearStreamTimers();
 
       // Close thinking if still active at end of stream
       if (thinkingActive) {
@@ -9705,7 +9718,21 @@ app.post('/api/generate', requireSignedIn, async (req, res) => {
       // BUG FIX: 60s is too short for cloud models (glm-5.2:cloud can take 2-3 min on
       // complex prompts). Match the main agent loop's 600s timeout.
       const streamAbort = new AbortController();
-      const streamTimeout = setTimeout(() => { streamAbort.abort(); }, 600000);
+      // Same fix as the main lane: abort on silence, never on a wall clock that starts
+      // before the request (2026-12-01).
+      const STREAM_IDLE_MS_B = 600000;
+      const STREAM_HARD_MS_B = 2700000;
+      const abortFastStream = (why) => {
+        try { streamAbort.abort(); } catch {}
+        console.warn(`[chat] Stream ${why}, aborting`);
+      };
+      let streamIdleTimerB = setTimeout(() => abortFastStream(`produced nothing for ${STREAM_IDLE_MS_B / 1000}s`), STREAM_IDLE_MS_B);
+      const streamHardTimerB = setTimeout(() => abortFastStream(`exceeded the ${STREAM_HARD_MS_B / 60000} min ceiling`), STREAM_HARD_MS_B);
+      const bumpStreamB = () => {
+        clearTimeout(streamIdleTimerB);
+        streamIdleTimerB = setTimeout(() => abortFastStream(`produced nothing for ${STREAM_IDLE_MS_B / 1000}s`), STREAM_IDLE_MS_B);
+      };
+      const clearStreamTimersB = () => { clearTimeout(streamIdleTimerB); clearTimeout(streamHardTimerB); };
 
       let stream;
       try {
@@ -9717,9 +9744,9 @@ app.post('/api/generate', requireSignedIn, async (req, res) => {
           max_tokens: MAX_OUTPUT_TOKENS,
         }, { signal: streamAbort.signal });
       } catch (streamErr) {
-        clearTimeout(streamTimeout);
+        clearStreamTimersB();
         if (streamErr.name === 'AbortError') {
-          res.write(`data: ${JSON.stringify({ type: 'error', message: 'Model response timed out (60s).' })}\n\n`);
+          res.write(`data: ${JSON.stringify({ type: 'error', message: 'Model response stalled (no output for 10 min). Try again.' })}\n\n`);
           break;
         }
         throw streamErr;
@@ -9730,6 +9757,7 @@ app.post('/api/generate', requireSignedIn, async (req, res) => {
       let thinkingActive = false;
 
       for await (const chunk of stream) {
+        bumpStreamB();
         const delta = chunk.choices[0]?.delta;
         if (!delta) continue;
 
@@ -9771,7 +9799,7 @@ app.post('/api/generate', requireSignedIn, async (req, res) => {
         }
       }
 
-      clearTimeout(streamTimeout);
+      clearStreamTimersB();
       if (thinkingActive) {
         thinkingActive = false;
         res.write(`data: ${JSON.stringify({ type: 'thinking_end' })}\n\n`);

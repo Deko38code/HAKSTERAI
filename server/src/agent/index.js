@@ -7928,13 +7928,32 @@ function callClaudeCli(messages, tools, { onToken, modelOverride } = {}) {
     // Same hang-guard as server/src/index.js's claude-cli agent path — an MCP
     // tool-discovery stall or similar left this spawn with no way to ever
     // time out, so a stuck call just sat forever with no error.
-    const CLAUDE_CLI_TIMEOUT_MS = 600000; // 10 min
+    // A run is killed for SILENCE, not for duration. This lane is the second
+    // entry point that can hand work to `claude` (§46), so it must bound the
+    // turn the same way index.js does: a multi-tool turn that is still writing
+    // output is work in progress, and killing it drops the CLI mid-turn
+    // (measured 2026-12-01: every one of the 600 s kills in the log was a live
+    // run). The idle window keeps the original 10-minute bound for a genuinely
+    // stuck child; the ceiling still stops a process that stays up without ever
+    // finishing.
+    const CLAUDE_CLI_TIMEOUT_MS = 600000;       // 10 min with no output at all
+    const CLAUDE_CLI_HARD_TIMEOUT_MS = 2700000; // 45 min absolute ceiling
     let timedOut = false;
-    const timeoutTimer = setTimeout(() => {
+    let timeoutReason = '';
+    const killCli = (reason) => {
+      if (timedOut) return;
       timedOut = true;
+      timeoutReason = reason;
       child.kill('SIGTERM');
       setTimeout(() => { try { child.kill('SIGKILL'); } catch {} }, 5000);
-    }, CLAUDE_CLI_TIMEOUT_MS);
+    };
+    let timeoutTimer = setTimeout(() => killCli(`produced no output for ${CLAUDE_CLI_TIMEOUT_MS / 1000}s`), CLAUDE_CLI_TIMEOUT_MS);
+    const hardTimer = setTimeout(() => killCli(`exceeded the ${CLAUDE_CLI_HARD_TIMEOUT_MS / 60000} min ceiling`), CLAUDE_CLI_HARD_TIMEOUT_MS);
+    const bumpCliIdle = () => {
+      if (timedOut) return;
+      clearTimeout(timeoutTimer);
+      timeoutTimer = setTimeout(() => killCli(`produced no output for ${CLAUDE_CLI_TIMEOUT_MS / 1000}s`), CLAUDE_CLI_TIMEOUT_MS);
+    };
 
     let finalText = '';
     let realModel = null;
@@ -7949,6 +7968,7 @@ function callClaudeCli(messages, tools, { onToken, modelOverride } = {}) {
     const toolUseNames = new Map();
 
     child.stdout.on('data', (chunk) => {
+      bumpCliIdle(); // any output at all is work in progress — reset the silence window
       stdoutBuf += chunk.toString();
       const lines = stdoutBuf.split('\n');
       stdoutBuf = lines.pop();
@@ -7992,16 +8012,17 @@ function callClaudeCli(messages, tools, { onToken, modelOverride } = {}) {
         }
       }
     });
-    child.stderr.on('data', (c) => { stderrBuf += c.toString(); });
+    child.stderr.on('data', (c) => { bumpCliIdle(); stderrBuf += c.toString(); });
     const cleanupSysPromptFile = () => { if (sysPromptFile) { try { fs.unlinkSync(sysPromptFile); } catch {} } };
-    child.on('error', (err) => { if (!settled) { settled = true; clearTimeout(timeoutTimer); cleanupSysPromptFile(); reject(err); } });
+    child.on('error', (err) => { if (!settled) { settled = true; clearTimeout(timeoutTimer); clearTimeout(hardTimer); cleanupSysPromptFile(); reject(err); } });
     child.on('close', (code) => {
       console.log(`${C.info}[claude-cli] exited code=${code} finalText=${finalText.length} chars stderr=${stderrBuf.length} chars${C.reset}`);
       if (settled) return;
       settled = true;
       clearTimeout(timeoutTimer);
+      clearTimeout(hardTimer);
       cleanupSysPromptFile();
-      if (timedOut) reject(new Error(`claude-cli timed out after ${CLAUDE_CLI_TIMEOUT_MS / 1000}s (killed)`));
+      if (timedOut) reject(new Error(`claude-cli ${timeoutReason || 'timed out'} (killed)`));
       else if (code !== 0 && !finalText) reject(new Error(stderrBuf.slice(0, 500) || `claude exited with code ${code}`));
       else resolve({ message: { role: 'assistant', content: finalText, thinking: '', tool_calls: [] }, _claudeModel: realModel || claudeModel });
     });
