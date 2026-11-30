@@ -40,6 +40,12 @@ try {
 // Live agent runs: one entry per /api/agent/run in flight, removed when its
 // response closes. Counts only — no account identifier ever leaves the server.
 const activeAgentRuns = new Map(); // key -> { userId, startedAt }
+// CLI killer (owner, 2026-11-30: "when i or user exits cli kills pid for better
+// performance"). A run is killed by its own client, by runId, and only for the
+// account that opened it — no runId can be used to stop somebody else's work.
+// The entry holds the run's own abort switch; killing it stops the turn at the
+// next stream chunk, which closes the model child (providers.js kills the group).
+const agentRunKills = new Map(); // runId -> { userId, kill }
 function runtimeHealth() {
   let loop = null;
   if (_loopDelay && _loopDelay.count) {
@@ -6634,8 +6640,42 @@ app.post('/anthropic/v1/messages/count_tokens', async (req, res) => {
   await claudeRelayForward(req, res, '/count_tokens');
 });
 
+// ── CLI killer (owner, 2026-11-30) ───────────────────────────────────────────
+// "when i or user exits cli kills pid for better performance". The CLI calls
+// this on the way out, so a run it started is stopped at its next chunk even if
+// its socket is still open. It only ever stops runs that belong to the caller:
+// naming another account's runId answers killed:0, never touches it. A turn
+// that is already gone answers killed:0 too — an exit is not an error.
+app.post('/api/agent/kill', requireSignedIn, (req, res) => {
+  const me = String((req.user && req.user.id) || '');
+  const runId = String((req.body && req.body.runId) || '').slice(0, 80);
+  if (!me) return res.status(401).json({ ok: false, error: 'signed in required' });
+  let killed = 0;
+  if (runId) {
+    const entry = agentRunKills.get(runId);
+    if (entry && entry.userId && String(entry.userId) === me) {
+      try { entry.kill(); killed = 1; } catch { /* the run ended first */ }
+    }
+  } else {
+    // No id (an older client, or one that lost it): stop this account's own
+    // runs only. Never a global sweep — other accounts' work is not ours.
+    for (const [id, entry] of agentRunKills) {
+      if (entry && entry.userId && String(entry.userId) === me) {
+        try { entry.kill(); killed += 1; } catch { /* ended first */ }
+        agentRunKills.delete(id);
+      }
+    }
+  }
+  if (killed) console.log(`[agent] cli killer stopped ${killed} run(s) on exit`);
+  res.json({ ok: true, killed });
+});
+
 app.post('/api/agent/run', requireSignedIn, requireCliEntitlement, async (req, res) => {
   const { messages, sessionId, cwd, thinking: thinkingParam, approvalMode, fastMode = false, lowToken = false, maxTurns: requestedMaxTurns } = req.body;
+  // Abort flag, declared here rather than further down so the run's kill handle
+  // (and the exit-time POST /api/agent/kill below) can flip it the moment it is
+  // registered — a client that quits the CLI must never wait for a chunk.
+  let aborted = false;
   // Live-run registry (counts only, for /api/health): a run is in flight from
   // here until its response closes, whichever way it ends.
   const activeKey = `run-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
@@ -6648,12 +6688,17 @@ app.post('/api/agent/run', requireSignedIn, requireCliEntitlement, async (req, r
   const runId = String((req.body && req.body.runId) || '').slice(0, 80);
   if (runId) {
     agentSteerRuns.set(runId, { items: [], at: Date.now() });
+    // CLI killer: hand this run a kill switch the client can pull on exit. It
+    // only flips this run's own abort flag — the turn loop stops at the next
+    // chunk and that closes the model child, so nothing else on the box moves.
+    agentRunKills.set(runId, { userId: (req.user && req.user.id) || null, kill: () => { aborted = true; } });
     if (agentSteerRuns.size > 200) {
       const oldest = [...agentSteerRuns.entries()].sort((a, b) => a[1].at - b[1].at)[0];
       if (oldest && oldest[0] !== runId) agentSteerRuns.delete(oldest[0]);
     }
     res.on('close', () => {
       if (agentSteerRuns.has(runId)) agentSteerRuns.delete(runId);
+      if (agentRunKills.has(runId)) agentRunKills.delete(runId);
     });
     // Nothing typed is ever dropped. The turn loop drains this inbox before
     // each model call, but a run that answers in a single turn ends before
@@ -6818,8 +6863,8 @@ app.post('/api/agent/run', requireSignedIn, requireCliEntitlement, async (req, r
   let lastConsolidationTurn = -Infinity;
   trustEscalation.reset(); // reset trust for new session
 
-  // Abort tracking — client disconnect support (use res, not req)
-  let aborted = false;
+  // Abort tracking — client disconnect support (use res, not req). `aborted`
+  // itself is declared at the top of this handler (see the kill registry there).
   res.on('close', () => {
     aborted = true;
     clearInterval(heartbeat);
@@ -8319,6 +8364,12 @@ ${dirListing}
 
       try {
       for await (const chunk of stream) {
+        // ── CLI killer: stop on the next chunk, never at the end of the answer ──
+        // The operator quit the CLI (or their socket closed). Breaking here
+        // closes this generator, and the claude-cli lane kills its model child
+        // in its own `finally` (server/src/providers.js), so the PID stops
+        // instead of streaming a reply nobody is reading (owner, 2026-11-30).
+        if (aborted) break;
         // ── Steering never interrupts a live answer ────────────────────
         // Killing 2 birds 1 stone: the run's steer inbox is drained only at
         // natural boundaries — before each model call (top of the turn loop)

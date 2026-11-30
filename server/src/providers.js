@@ -1438,12 +1438,22 @@ async function* claudeCliStreamUnslotted({ model, messages, system }) {
   // claudeCliEnv (§38.4).
   if (model && String(model).includes(':')) args.push('--model', model);
 
-  const child = spawn('claude', args, { env: claudeCliEnv() });
+  // ── CLI killer (owner, 2026-11-30: "when i or user exits cli kills pid") ──
+  // `detached: true` gives the child its own process group, so the kill below
+  // reaches its whole tree — `claude` is a launcher around a node process, and
+  // signalling only the launcher leaves the worker running. Before this, a turn
+  // whose client quit kept answering into a socket nobody read until the 120 s
+  // timeout; that is the PID that no longer survives an exit.
+  const child = spawn('claude', args, { env: claudeCliEnv(), detached: true });
+  child.stdin.on('error', () => {}); // the child can exit before the write lands
   child.stdin.write(transcript);
   child.stdin.end();
 
+  const killChildTree = (signal) => {
+    try { process.kill(-child.pid, signal); } catch { try { child.kill(signal); } catch { /* already gone */ } }
+  };
   const cleanup = () => { try { fs.unlinkSync(sysPromptFile); } catch {} };
-  const timer = setTimeout(() => { try { child.kill('SIGTERM'); } catch {} }, 120000);
+  const timer = setTimeout(() => { killChildTree('SIGTERM'); }, 120000);
   let stderr = '';
   let spawnErr = null;
   let usage = null;
@@ -1484,6 +1494,17 @@ async function* claudeCliStreamUnslotted({ model, messages, system }) {
   } finally {
     clearTimeout(timer);
     cleanup();
+    // The consumer stopped early (CLI quit, abort, broken client): nobody is
+    // going to read this answer, so the child must not outlive the turn. On a
+    // normal finish it has already exited and this is a no-op. SIGKILL is the
+    // backstop for a child that ignores SIGTERM; the timer is unref'd so it
+    // never holds the server's event loop open (§45 — the operator's own next
+    // start is still theirs; nothing here kills a CLI, only a turn's worker).
+    if (child.exitCode === null && child.signalCode === null) {
+      killChildTree('SIGTERM');
+      const hard = setTimeout(() => { try { killChildTree('SIGKILL'); } catch { /* gone */ } }, 1500);
+      if (hard.unref) hard.unref();
+    }
   }
 }
 

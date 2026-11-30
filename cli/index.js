@@ -3515,6 +3515,29 @@ program
       ? spawn(`"${bun}" "${entry}"`, { ...spawnOpts, shell: true })
       : spawn(bun, [entry], spawnOpts);
 
+    // ── CLI killer, launcher half (owner, 2026-11-30) ─────────────────────
+    // The dashboard must never outlive this process. The normal path is
+    // untouched: the operator quits the TUI, the child closes, and the handler
+    // below exits us. These handlers cover the other exits — a closed terminal
+    // (SIGHUP), a SIGTERM from a script or the desktop, or this process ending
+    // without the child having closed — where the bun child used to be left
+    // running on the box. It only ever signals the child this call spawned.
+    const childGone = () => child.exitCode !== null || child.signalCode !== null;
+    const stopTuiChild = () => {
+      try { if (!childGone()) child.kill('SIGTERM'); } catch { /* already gone */ }
+    };
+    // A signal exit: stop the child, force it after a moment, and never let a
+    // wedged child hold this process open. The ordinary quit path (child closes
+    // first) is untouched and still exits through child.on('close').
+    const onSignalExit = () => {
+      stopTuiChild();
+      setTimeout(() => { try { if (!childGone()) child.kill('SIGKILL'); } catch { /* gone */ } }, 900);
+      setTimeout(() => process.exit(0), 2500);
+    };
+    process.on('exit', stopTuiChild);
+    process.on('SIGHUP', onSignalExit);
+    process.on('SIGTERM', onSignalExit);
+
     let errBuf = '';
     if (child.stderr) {
       child.stderr.on('data', (chunk) => {

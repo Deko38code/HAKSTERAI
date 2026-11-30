@@ -6826,6 +6826,16 @@ function useAgentStream({
   }, []);
   const abort = useCallback3(() => {
     userAbortRef.current = true;
+    const killingRunId = activeRunIdRef.current;
+    if (killingRunId) {
+      fetch(`${api}/api/agent/kill`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", ...process.env.HAKSTER_API_KEY ? { "x-api-key": process.env.HAKSTER_API_KEY } : {} },
+        body: JSON.stringify({ runId: killingRunId }),
+        keepalive: true
+      }).catch(() => {
+      });
+    }
     if (pendingConfirmRef.current) {
       const pending = pendingConfirmRef.current;
       setPending(null);

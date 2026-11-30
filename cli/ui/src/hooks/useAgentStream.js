@@ -470,6 +470,20 @@ export function useAgentStream({
 
   const abort = useCallback(() => {
     userAbortRef.current = true;
+    // CLI killer (owner, 2026-11-30: "when i or user exits cli kills pid for
+    // better performance"). Aborting our own fetch only closes the socket — the
+    // server keeps the model child streaming into a reply nobody reads. So the
+    // run is stopped by name before the socket goes. Best-effort and silent: an
+    // older server answers 404, and the socket close still ends the run.
+    const killingRunId = activeRunIdRef.current;
+    if (killingRunId) {
+      fetch(`${api}/api/agent/kill`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', ...(process.env.HAKSTER_API_KEY ? { 'x-api-key': process.env.HAKSTER_API_KEY } : {}) },
+        body: JSON.stringify({ runId: killingRunId }),
+        keepalive: true,
+      }).catch(() => {});
+    }
     // A run parked on an approval has to be released explicitly. Aborting our
     // fetch closes the socket but leaves the server's pending entry to time out
     // for five minutes on a response nobody is reading.
