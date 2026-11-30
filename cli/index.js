@@ -15,6 +15,7 @@ const { Command } = require('commander');
 const fs = require('fs');
 const path = require('path');
 const { haksterDir, homeDir: resolveHomeRoot } = require('./src/home-dir');
+const hostSnapshot = require('./src/host-snapshot');
 
 // Windows sets USERPROFILE, not HOME. providers.js, tools.js and memory.js read
 // process.env.HOME when they load (a few lines below), so on a default Windows
@@ -1984,6 +1985,8 @@ program
         provider: opts.provider || DEFAULT_AI_PROVIDER,
         model: opts.model || DEFAULT_MODEL,
         ...(agentCwd ? { cwd: agentCwd } : {}),
+        // The box this CLI runs on, measured locally (owner, 2026-12-01).
+        clientMachine: hostSnapshot(),
         ...(opts.fullAuto ? { approvalMode: 'full-auto' } : {}),
         ...(opts.lowToken ? { lowToken: true } : {}),
       });
@@ -2751,7 +2754,9 @@ program
     const net = require('net');
 
     const SERVICES = [
-      { host: '127.0.0.1',   port: 3579,  name: 'HAKSTER-AI server',      path: '/api/health' },
+      // Name the local server after THIS box, so an install on any machine
+      // reads its own hostname instead of implying it is the Dell (owner, 2026-12-01).
+      { host: '127.0.0.1',   port: 3579,  name: `HAKSTER-AI server (${require('os').hostname()})`, path: '/api/health' },
       { host: '127.0.0.1',   port: 4000,  name: 'phantom core',          path: '/' },
       { host: '127.0.0.1',   port: 8082,  name: 'claude-code-proxy',     path: '/' },
       { host: '127.0.0.1',   port: 5555,  name: 'miniforge',             path: '/' },
@@ -2871,6 +2876,7 @@ program
       provider: opts.provider || DEFAULT_AI_PROVIDER,
       model: opts.model || DEFAULT_MODEL,
       ...(agentCwd ? { cwd: agentCwd } : {}),
+      clientMachine: hostSnapshot(),
       ...(opts.fullAuto ? { approvalMode: 'full-auto' } : {}),
       ...(opts.lowToken ? { lowToken: true } : {}),
     });
@@ -3063,6 +3069,7 @@ program
               provider: DEFAULT_AI_PROVIDER,
               model: agent.model,
               ...(inferAgentCwd(accumulatedContext) ? { cwd: inferAgentCwd(accumulatedContext) } : {}),
+              clientMachine: hostSnapshot(),
             });
             const sseHeaders = { 'Content-Type': 'application/json' };
             if (serverCfg.apiKey) sseHeaders['Authorization'] = `Bearer ${serverCfg.apiKey}`;

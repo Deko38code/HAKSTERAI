@@ -189,6 +189,11 @@ export default function useHostStats(intervalMs = 1000) {
 
       const next = {
         cores,
+        // Which box these meters belong to. A user on any machine reads their
+        // own hostname here instead of assuming the readings are the Dell's
+        // (owner, 2026-12-01). Constant per process, so it never forces a
+        // re-render by itself.
+        hostname: os.hostname(),
         cpuPct,
         load1: loadKnown ? Math.round(la[0] * 100) / 100 : null,
         loadKnown,

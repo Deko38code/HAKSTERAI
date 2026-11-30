@@ -4308,6 +4308,54 @@ async function getMachineContext(force = false) {
   return ctx;
 }
 
+// ── The operator's own box, as sent by the CLI ──────────────────────
+// The CLI measures the machine it is installed on and sends it as
+// `clientMachine` on /api/agent/run. Before this existed the model only had the
+// SERVER's host, so a user on the Lenovo, Mint or Surface was told their CPU was
+// the Dell's (owner, 2026-12-01: "hakster should pick up if cli is installed on
+// any box"). Every field below is measured client-side; nothing is guessed, and
+// a field the client could not measure is simply absent (§10, §13, §50.1).
+function buildClientMachineBlock(cm) {
+  if (!cm || typeof cm !== 'object') return '';
+  const str = (v, n) => (typeof v === 'string' && v.trim() ? v.trim().slice(0, n) : null);
+  const num = (v) => (typeof v === 'number' && Number.isFinite(v) ? v : null);
+  const host = str(cm.hostname, 80);
+  if (!host) return '';
+  const cores = num(cm.cores);
+  const lines = [];
+  lines.push(`Hostname: ${host}`);
+  const osBits = [str(cm.os, 80), str(cm.kernel, 60), str(cm.arch, 20)].filter(Boolean);
+  if (osBits.length) lines.push(`OS: ${osBits.join(' ')}`);
+  if (cores) lines.push(`CPU: ${str(cm.cpu_model, 90) || 'unknown'}, ${cores} cores`);
+  const cpuPct = num(cm.cpu_pct);
+  const load1 = num(cm.load1);
+  const loadBits = [];
+  if (cpuPct != null) loadBits.push(`CPU ${cpuPct}% used`);
+  if (load1 != null) loadBits.push(`load ${load1}${cores ? ` (${(load1 / cores).toFixed(2)} per core)` : ''}`);
+  if (loadBits.length) lines.push(loadBits.join(' | '));
+  const memTotal = num(cm.mem_total_gb), memUsed = num(cm.mem_used_pct);
+  if (memTotal != null) lines.push(`Memory: ${memTotal} GB total${memUsed != null ? `, ${memUsed}% used` : ''}`);
+  const swapUsed = num(cm.swap_used_gb);
+  if (swapUsed != null) lines.push(`Swap: ${swapUsed} GB used`);
+  const up = num(cm.uptime_s);
+  if (up != null) lines.push(`Uptime: ${(up / 3600).toFixed(1)} h`);
+  const user = str(cm.user, 40);
+  if (user) lines.push(`User: ${user}`);
+  return `
+=== OPERATOR'S MACHINE (the box this CLI is installed on) ===
+${lines.join('\n')}
+
+This block is the machine the operator is typing from. The SERVER MACHINE CONTEXT
+is the host running haksterAi, and every shell/exec/file tool you call runs
+THERE, not on the operator's machine.
+- When the operator asks about "my cpu", "my machine", "this box", "my ram" or
+  "how is this computer doing", answer from the OPERATOR'S MACHINE figures above.
+- Never report the server's hostname or load as the operator's machine, and never
+  attribute a server-side reading to the operator's box. If a live figure you need
+  is absent here, say which machine you would have to read and why.
+=== END OPERATOR'S MACHINE ===`;
+}
+
 app.get('/api/machine-context', requireOwner, async (_req, res) => {
   const ctx = await getMachineContext();
   if (ctx.error) return res.status(500).json({ error: ctx.error });
@@ -6671,7 +6719,7 @@ app.post('/api/agent/kill', requireSignedIn, (req, res) => {
 });
 
 app.post('/api/agent/run', requireSignedIn, requireCliEntitlement, async (req, res) => {
-  const { messages, sessionId, cwd, thinking: thinkingParam, approvalMode, fastMode = false, lowToken = false, maxTurns: requestedMaxTurns } = req.body;
+  const { messages, sessionId, cwd, thinking: thinkingParam, approvalMode, fastMode = false, lowToken = false, maxTurns: requestedMaxTurns, clientMachine } = req.body;
   // Abort flag, declared here rather than further down so the run's kill handle
   // (and the exit-time POST /api/agent/kill below) can flip it the moment it is
   // registered — a client that quits the CLI must never wait for a chunk.
@@ -7719,7 +7767,7 @@ app.post('/api/agent/run', requireSignedIn, requireCliEntitlement, async (req, r
     try { return fs.statSync(path.join(workDir, f)).isDirectory() ? f + '/' : f; } catch { return f; }
   }).join('\n'); } catch { dirListing = '(unreadable)'; }
   const machineContext = `
-=== MACHINE CONTEXT ===
+=== SERVER MACHINE CONTEXT (the host running haksterAi — shell/exec/file tools run here, NOT on the operator's own machine) ===
 OS: ${os.type()} ${os.release()} (${os.arch()})
 Hostname: ${os.hostname()}
 User: ${os.userInfo().username}
@@ -7821,6 +7869,9 @@ ${dirListing}
     + (!customerDirective && memoryFirst.text ? '\n\n' + memoryFirst.text : '')
     + (!customerDirective && pastProjects.text ? '\n\n' + pastProjects.text : '')
     + (customerDirective ? '' : '\n\n' + machineContext)
+    // The operator's own box, so a run on any other CLI install reports that
+    // machine and never the server's (§13 — measured, never assumed).
+    + (customerDirective ? '' : buildClientMachineBlock(clientMachine))
     + (!customerDirective && memoryContext ? '\n\n' + memoryContext : '');
 
   const agentMessages = [

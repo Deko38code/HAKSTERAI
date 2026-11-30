@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { createMeter } from '../../../smartness.mjs';
 import { attemptsFor } from '../../../src/models/ladder.js';
+import hostSnapshot from '../../../src/host-snapshot.js';
 import { applySteer } from '../utils/steer-rounds.js';
 import {
   MAX_MESSAGES,
@@ -1065,6 +1066,11 @@ export function useAgentStream({
               ...(target.model ? { model: target.model } : {}),
               ...(cwd ? { cwd } : {}),
               ...(sessionId ? { sessionId } : {}),
+              // The box THIS CLI is installed on, measured locally. Without it
+              // the agent only ever saw the server's host, so a user on any
+              // other machine was told their CPU was the Dell's (owner,
+              // 2026-12-01). Sent on every turn because it carries live load.
+              clientMachine: hostSnapshot(),
               ...(approvalMode ? { approvalMode } : {}),
               // An autonomous run is allowed the server's full round budget so a
               // long job is finished in one go rather than stopping at a cap.

@@ -1644,6 +1644,127 @@ var require_ladder = __commonJS({
   }
 });
 
+// ../src/host-snapshot.js
+var require_host_snapshot = __commonJS({
+  "../src/host-snapshot.js"(exports, module) {
+    var os2 = __require("os");
+    var fs12 = __require("fs");
+    var GB = 1073741824;
+    var _prevCpu = null;
+    function _readProcStat() {
+      try {
+        const line = fs12.readFileSync("/proc/stat", "utf8").split("\n")[0];
+        if (!line || !line.startsWith("cpu")) return null;
+        const f = line.trim().split(/\s+/).slice(1).map(Number);
+        if (f.length < 4 || f.some(Number.isNaN)) return null;
+        const idle = f[3] + (f[4] || 0);
+        const total = f.reduce((a, b) => a + b, 0);
+        return { idle, total };
+      } catch {
+        return null;
+      }
+    }
+    function _readCpuTimes() {
+      const proc = _readProcStat();
+      if (proc) return proc;
+      const cpus = os2.cpus() || [];
+      if (!cpus.length) return null;
+      let idle = 0, total = 0;
+      for (const c of cpus) {
+        const t = c && c.times || {};
+        idle += t.idle || 0;
+        total += (t.user || 0) + (t.nice || 0) + (t.sys || 0) + (t.idle || 0) + (t.irq || 0);
+      }
+      return { idle, total };
+    }
+    function _sampleCpuPct() {
+      const now = _readCpuTimes();
+      if (!now) return null;
+      const prev = _prevCpu;
+      _prevCpu = { ...now, at: Date.now() };
+      if (!prev) return null;
+      const dt = now.total - prev.total;
+      if (!(dt > 0)) return null;
+      const didle = now.idle - prev.idle;
+      return Math.max(0, Math.min(100, Math.round((1 - didle / dt) * 100)));
+    }
+    function _osPrettyName() {
+      try {
+        const rel = fs12.readFileSync("/etc/os-release", "utf8");
+        const m = rel.match(/^PRETTY_NAME="?([^"\n]+)"?/m);
+        if (m) return m[1];
+      } catch {
+      }
+      if (process.platform === "win32") return `Windows ${os2.release()}`;
+      if (process.platform === "darwin") return `macOS ${os2.release()}`;
+      return `${os2.type()} ${os2.release()}`;
+    }
+    function _memInfo() {
+      const total = os2.totalmem();
+      const free = os2.freemem();
+      const out = {
+        mem_total_gb: Math.round(total / GB * 10) / 10,
+        mem_free_gb: Math.round(free / GB * 10) / 10,
+        mem_used_pct: total > 0 ? Math.round((total - free) / total * 100) : null
+      };
+      try {
+        const mi = fs12.readFileSync("/proc/meminfo", "utf8");
+        const st = mi.match(/SwapTotal:\s+(\d+)/), sf = mi.match(/SwapFree:\s+(\d+)/);
+        if (st && sf) {
+          const t = parseInt(st[1], 10) * 1024, f = parseInt(sf[1], 10) * 1024;
+          out.swap_total_gb = Math.round(t / GB * 10) / 10;
+          out.swap_used_gb = Math.round((t - f) / GB * 10) / 10;
+        }
+      } catch {
+      }
+      return out;
+    }
+    function _loadavg() {
+      const la = typeof os2.loadavg === "function" ? os2.loadavg() : null;
+      if (!la || la[0] === 0 && la[1] === 0 && la[2] === 0 && process.platform === "win32") {
+        return { load1: null, load5: null, load15: null };
+      }
+      return {
+        load1: Math.round(la[0] * 100) / 100,
+        load5: Math.round(la[1] * 100) / 100,
+        load15: Math.round(la[2] * 100) / 100
+      };
+    }
+    function hostSnapshot2() {
+      const cpus = os2.cpus() || [];
+      return {
+        hostname: os2.hostname(),
+        platform: process.platform,
+        os: _osPrettyName(),
+        kernel: os2.release(),
+        arch: os2.arch(),
+        cores: cpus.length || null,
+        cpu_model: cpus[0] && cpus[0].model ? String(cpus[0].model).trim() : null,
+        cpu_pct: _sampleCpuPct(),
+        ..._loadavg(),
+        ..._memInfo(),
+        uptime_s: Math.round(os2.uptime()),
+        user: (() => {
+          try {
+            return os2.userInfo().username;
+          } catch {
+            return null;
+          }
+        })()
+      };
+    }
+    try {
+      _prevCpu = (() => {
+        const t = _readCpuTimes();
+        return t ? { ...t, at: Date.now() } : null;
+      })();
+    } catch {
+    }
+    module.exports = hostSnapshot2;
+    module.exports.hostSnapshot = hostSnapshot2;
+  }
+});
+
 // ../src/input-history.js
 var require_input_history = __commonJS({
   "../src/input-history.js"(exports, module) {
@@ -6491,6 +6612,7 @@ var Transcript_default = MemoTranscript;
 // src/hooks/useAgentStream.js
 import { useCallback as useCallback3, useEffect as useEffect12, useRef as useRef9, useState as useState13 } from "react";
 var import_ladder = __toESM(require_ladder());
+var import_host_snapshot = __toESM(require_host_snapshot());
 
 // src/utils/steer-rounds.js
 function applySteer(message, text, supersede = false) {
@@ -7258,6 +7380,11 @@ function useAgentStream({
               ...target.model ? { model: target.model } : {},
               ...cwd ? { cwd } : {},
               ...sessionId ? { sessionId } : {},
+              // The box THIS CLI is installed on, measured locally. Without it
+              // the agent only ever saw the server's host, so a user on any
+              // other machine was told their CPU was the Dell's (owner,
+              // 2026-12-01). Sent on every turn because it carries live load.
+              clientMachine: (0, import_host_snapshot.default)(),
               ...approvalMode ? { approvalMode } : {},
               // An autonomous run is allowed the server's full round budget so a
               // long job is finished in one go rather than stopping at a cap.
@@ -7725,6 +7852,11 @@ function useHostStats(intervalMs = 1e3) {
       const d = diskRef.current;
       const next = {
         cores,
+        // Which box these meters belong to. A user on any machine reads their
+        // own hostname here instead of assuming the readings are the Dell's
+        // (owner, 2026-12-01). Constant per process, so it never forces a
+        // re-render by itself.
+        hostname: os.hostname(),
         cpuPct,
         load1: loadKnown ? Math.round(la[0] * 100) / 100 : null,
         loadKnown,
@@ -10118,6 +10250,9 @@ function App({ version = "0.1.0" }) {
       title: "Host",
       hint: "5s refresh",
       cells: [
+        // The box these meters are measured on — this CLI's own hostname, so
+        // no install ever reads as the server's machine (owner, 2026-12-01).
+        { label: "box", value: host && host.hostname ? host.hostname : "\u2014", color: "cyan" },
         { label: "cpu", value: host && host.cpuPct != null ? `${host.cpuPct}%` : "\u2014", color: !host || host.cpuPct == null ? "gray" : host.cpuPct > 85 ? "red" : host.cpuPct > 60 ? "yellow" : "green" },
         { label: "load 1m", value: host ? `${host.load1}/${host.cores}` : "\u2014", color: !host ? "gray" : host.load1 > host.cores ? "red" : host.load1 > host.cores * 0.7 ? "yellow" : "green" },
         { label: "ram", value: host && host.memPct != null ? `${host.memPct}%` : "\u2014", color: !host || host.memPct == null ? "gray" : host.memPct > 90 ? "red" : host.memPct > 75 ? "yellow" : "green" },

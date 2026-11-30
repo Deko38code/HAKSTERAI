@@ -2302,6 +2302,9 @@ export default function App({ version = '0.1.0' }) {
       title: 'Host',
       hint: '5s refresh',
       cells: [
+        // The box these meters are measured on — this CLI's own hostname, so
+        // no install ever reads as the server's machine (owner, 2026-12-01).
+        { label: 'box', value: host && host.hostname ? host.hostname : '—', color: 'cyan' },
         { label: 'cpu', value: host && host.cpuPct != null ? `${host.cpuPct}%` : '—', color: !host || host.cpuPct == null ? 'gray' : host.cpuPct > 85 ? 'red' : host.cpuPct > 60 ? 'yellow' : 'green' },
         { label: 'load 1m', value: host ? `${host.load1}/${host.cores}` : '—', color: !host ? 'gray' : host.load1 > host.cores ? 'red' : host.load1 > host.cores * 0.7 ? 'yellow' : 'green' },
         { label: 'ram', value: host && host.memPct != null ? `${host.memPct}%` : '—', color: !host || host.memPct == null ? 'gray' : host.memPct > 90 ? 'red' : host.memPct > 75 ? 'yellow' : 'green' },
