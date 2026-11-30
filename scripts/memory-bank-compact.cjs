@@ -359,6 +359,20 @@ function buildIndex(memDir, roots) {
       }
     }
   }
+  // scripts/memory-bank-add.cjs archives an entry it evicts at the cap as one
+  // JSON line in `banks-archive/<slug>.jsonl` (its own layout, beside the stamp
+  // dirs). Those are memories too: index them so --find reaches them by id.
+  try {
+    for (const f of fs.readdirSync(archiveRoot).filter((x) => x.endsWith('.jsonl'))) {
+      const bankFile = `${f.replace(/\.jsonl$/, '')}.json`;
+      let body = '';
+      try { body = fs.readFileSync(path.join(archiveRoot, f), 'utf8'); } catch { continue; }
+      for (const line of body.split('\n')) {
+        if (!line.trim()) continue;
+        try { const e = JSON.parse(line); if (e && typeof e === 'object') add('', bankFile, e, e.evictedAt || 'cap'); } catch { /* half-written line */ }
+      }
+    }
+  } catch { /* no cap archive yet */ }
   return index;
 }
 
@@ -384,6 +398,12 @@ function indexIsStale(memDir) {
       }
     }
   } catch { /* no archive yet */ }
+  try {
+    const archiveRoot2 = path.join(memDir, 'banks-archive');
+    for (const f of fs.readdirSync(archiveRoot2).filter((x) => x.endsWith('.jsonl'))) {
+      if (newer(path.join(archiveRoot2, f))) return true;
+    }
+  } catch { /* no cap archive yet */ }
   return false;
 }
 

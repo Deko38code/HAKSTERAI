@@ -135,6 +135,13 @@ try {
   check('--find reaches a memory by tag', byTag.includes('#m40'));
   check('--find lists a bank by its own name', byBank.includes('_owner/patterns'));
 
+  // 9b. the cap archive memory-bank-add writes is findable too
+  fs.mkdirSync(path.join(tmp, 'banks-archive'), { recursive: true });
+  fs.appendFileSync(path.join(tmp, 'banks-archive', 'tools-commands.jsonl'),
+    JSON.stringify({ id: 'cap01', observation: 'An entry evicted at the cap by memory-bank-add.', tags: ['cap'], type: 'note', evictedAt: '2026-05-01T00:00:00Z' }) + '\n');
+  run(['--mem-dir', tmp, '--index']);
+  check('an entry evicted at the cap is findable by #id', run(['--mem-dir', tmp, '--find', '#cap01']).includes('#cap01'));
+
   // 10. --index alone does not touch a bank
   const bytes = fs.readFileSync(bank, 'utf8');
   run(['--mem-dir', tmp, '--index']);
