@@ -125,6 +125,19 @@ c.close()
       exit 1
     fi
     [ -d "$dir/server" ] || { say "start: no $dir/server"; exit 1; }
+    # Cluster config is box-local and never synced (failover-sync.sh copies
+    # cli/server/dist/scripts/public/installers only) - seed a fresh slot so the
+    # admin Codex cluster panel keeps working across a blue-green switch.
+    # Best-effort: a missing canonical must never keep a slot from booting.
+    if [ ! -f "$dir/.hakster/codex-cluster.json" ] && [ -f "$HOME/.hakster/standby-codex-cluster.json" ]; then
+      if mkdir -p "$dir/.hakster" 2>/dev/null &&
+         cp "$HOME/.hakster/standby-codex-cluster.json" "$dir/.hakster/codex-cluster.json" 2>/dev/null &&
+         chmod 600 "$dir/.hakster/codex-cluster.json" 2>/dev/null; then
+        say "start: seeded cluster config into $dir"
+      else
+        say "warning: could not seed cluster config into $dir (slot still starts)"
+      fi
+    fi
     cd "$dir/server" || exit 1
     setsid env PORT="$port" node src/index.js </dev/null >> "$dir/failover.log" 2>&1 &
     say "start: slot $dir booting on $port"

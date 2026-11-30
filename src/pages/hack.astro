@@ -12,7 +12,7 @@ const haksterBuildId = typeof __HAKSTER_BUILD_ID__ !== 'undefined' ? __HAKSTER_B
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>Hakster Hack Lab</title>
+    <title>Hakster Security Center — authorized pentest workspace</title>
     <link rel="icon" type="image/png" sizes="32x32" href="/logo-32.png" />
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
@@ -303,6 +303,115 @@ const haksterBuildId = typeof __HAKSTER_BUILD_ID__ !== 'undefined' ? __HAKSTER_B
         #hack-phase-bar { top: 42px; }
       }
     </style>
+    <style id="security-center-styles">
+      /* ── Security Center: automation console (additive; existing rules untouched) ── */
+      #hack-phase-bar .sc-chip { margin-left: 10px; flex-shrink: 0; padding: 2px 8px; border-radius: 999px; border: 1px solid #1e1e2e; background: #0d0d17; color: #64748b; font-size: 9px; font-weight: 800; letter-spacing: .07em; text-transform: uppercase; white-space: nowrap; }
+      #hack-phase-bar .sc-chip.running { color: #34d399; border-color: #34d39955; background: #34d39914; }
+      #hack-phase-bar .sc-chip.paused { color: #ffd700; border-color: #ffd70055; background: #ffd70014; }
+      #hack-phase-bar .sc-chip.done { color: #22d3ee; border-color: #22d3ee55; background: #22d3ee14; }
+      #hack-phase-bar .sc-chip.stopped { color: #ff6b6b; border-color: #ff6b6b55; background: #ff6b6b14; }
+
+      #sc-section .sc-row { display: flex; gap: 4px; margin-bottom: 6px; }
+      #sc-section .sc-actions { display: flex; gap: 6px; margin-bottom: 6px; }
+      #sc-section .sc-actions .sb-btn { flex: 1 1 0; min-width: 0; justify-content: center; text-align: center; }
+      #sc-section .sc-actions .sb-btn.fixed { flex: 0 0 auto; }
+      #sc-section .sb-btn:disabled { opacity: .4; cursor: not-allowed; }
+      #sc-section .sc-progress { height: 6px; border-radius: 999px; background: #111118; border: 1px solid #1e1e2e; overflow: hidden; margin: 2px 0 6px; }
+      #sc-section .sc-progress-bar { height: 100%; width: 0; background: linear-gradient(90deg, #7c3aed, #22d3ee); transition: width .25s ease; }
+      #sc-section .sc-status { color: #64748b; font-size: 11px; line-height: 1.45; margin-bottom: 6px; overflow-wrap: anywhere; }
+      #sc-section .sc-status b { color: #e2e8f0; font-weight: 700; }
+      #sc-section .sc-stats { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 4px; margin-bottom: 6px; }
+      #sc-section .sc-stat { background: #0d0d17; border: 1px solid #1e1e2e; border-radius: 6px; padding: 5px 3px; text-align: center; min-width: 0; }
+      #sc-section .sc-stat-num { display: block; font-size: 14px; font-weight: 800; color: #e2e8f0; line-height: 1.1; }
+      #sc-section .sc-stat-lbl { display: block; font-size: 9px; color: #64748b; text-transform: uppercase; letter-spacing: .05em; margin-top: 2px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+      #sc-section .sc-stat.high .sc-stat-num { color: #ffd700; }
+      /* ── Agent console inside the Security Center (additive) ── */
+      #sc-section .sc-agent { margin-bottom: 8px; border: 1px solid #1e1e2e; border-radius: 8px; background: #0b0b13; overflow: hidden; }
+      #sc-section .sc-agent-head { display: flex; align-items: center; gap: 6px; padding: 7px 9px; cursor: pointer; user-select: none; }
+      #sc-section .sc-agent-dot { width: 7px; height: 7px; border-radius: 50%; background: #34d399; box-shadow: 0 0 6px #34d39988; flex-shrink: 0; }
+      #sc-section .sc-agent-dot.busy { background: #ffd700; box-shadow: 0 0 6px #ffd70088; animation: sc-pulse 1s ease-in-out infinite; }
+      @keyframes sc-pulse { 0%, 100% { opacity: 1; } 50% { opacity: .3; } }
+      #sc-section .sc-agent-title { font-size: 11px; font-weight: 800; color: #e2e8f0; letter-spacing: .03em; }
+      #sc-section .sc-agent-state { margin-left: auto; font-size: 9px; text-transform: uppercase; letter-spacing: .06em; color: #64748b; white-space: nowrap; }
+      #sc-section .sc-agent-caret { color: #64748b; font-size: 11px; }
+      #sc-section .sc-agent-body { padding: 0 9px 9px; }
+      #sc-section .sc-agent-body.collapsed { display: none; }
+      #sc-section .sc-agent-log { max-height: 190px; overflow-y: auto; display: flex; flex-direction: column; gap: 5px; margin-bottom: 6px; scrollbar-width: thin; }
+      #sc-section .sc-agent-msg { font-size: 11px; line-height: 1.45; border-radius: 7px; padding: 5px 7px; overflow-wrap: anywhere; }
+      #sc-section .sc-agent-msg b { display: block; font-size: 9px; text-transform: uppercase; letter-spacing: .06em; margin-bottom: 2px; }
+      #sc-section .sc-agent-msg.agent { background: #111118; border: 1px solid #1e1e2e; color: #cbd5e1; }
+      #sc-section .sc-agent-msg.agent b { color: #34d399; }
+      #sc-section .sc-agent-msg.me { background: #7c3aed1f; border: 1px solid #7c3aed44; color: #e2e8f0; }
+      #sc-section .sc-agent-msg.me b { color: #c084fc; }
+      #sc-section .sc-agent-text { white-space: pre-wrap; display: block; }
+      #sc-section .sc-agent-chips { display: flex; flex-wrap: wrap; gap: 4px; margin-bottom: 6px; }
+      #sc-section .sc-agent-chip { font-family: inherit; font-size: 10px; padding: 3px 8px; border-radius: 999px; border: 1px solid #1e1e2e; background: #0d0d17; color: #94a3b8; cursor: pointer; }
+      #sc-section .sc-agent-chip:hover { color: #fff; border-color: #7c3aed; }
+      #sc-section .sc-agent-input { width: 100%; box-sizing: border-box; resize: vertical; min-height: 44px; max-height: 120px; background: #111118; border: 1px solid #1e1e2e; border-radius: 6px; color: #e2e8f0; font-family: inherit; font-size: 11px; padding: 6px 8px; outline: none; margin-bottom: 6px; }
+      #sc-section .sc-agent-input:focus { border-color: #7c3aed; }
+      #sc-section .sc-agent-acts { display: flex; gap: 5px; margin-bottom: 5px; }
+      #sc-section .sc-agent-acts .sb-btn { flex: 1 1 0; min-width: 0; justify-content: center; text-align: center; font-size: 11px; padding: 5px 6px; }
+      #sc-section .sb-btn.green { background: #34d399; border-color: #34d399; color: #04120c; }
+      #sc-section .sb-btn.green:hover { background: #2bbd88; }
+      @media (max-width: 480px) {
+        #sc-section .sc-agent-log { max-height: 150px; }
+        #sc-section .sc-agent-msg { font-size: 12px; }
+        #sc-section .sc-agent-input { font-size: 13px; }
+        #sc-section .sc-agent-chip { font-size: 11px; }
+      }
+      #sc-section .sc-stat.crit .sc-stat-num { color: #ff6b6b; }
+
+      /* Results overlay */
+      #sc-results-overlay { position: fixed; inset: 0; z-index: 10000; display: flex; align-items: center; justify-content: center; padding: 18px; background: rgba(4, 4, 8, .84); backdrop-filter: blur(4px); }
+      #sc-results-overlay.hidden { display: none; }
+      .sc-results-panel { width: min(940px, 100%); max-height: min(88vh, calc(100dvh - 36px)); display: flex; flex-direction: column; background: #0a0a0f; border: 1px solid #1e1e2e; border-radius: 12px; box-shadow: 0 24px 80px rgba(0, 0, 0, .65); overflow: hidden; }
+      .sc-results-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; padding: 13px 16px; border-bottom: 1px solid #1e1e2e; background: #0d0d17; }
+      .sc-results-title { font-size: 14px; font-weight: 800; color: #e2e8f0; letter-spacing: .02em; overflow-wrap: anywhere; }
+      .sc-results-sub { font-size: 11px; color: #64748b; margin-top: 3px; overflow-wrap: anywhere; }
+      .sc-close { flex-shrink: 0; width: 30px; height: 30px; border-radius: 8px; border: 1px solid #1e1e2e; background: #111118; color: #94a3b8; font-size: 14px; cursor: pointer; font-family: inherit; }
+      .sc-close:hover { color: #fff; border-color: #ff6b6b; }
+      .sc-results-body { padding: 14px 16px 18px; overflow-y: auto; }
+      .sc-summary-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; margin-bottom: 14px; }
+      .sc-sum-cell { background: #0d0d17; border: 1px solid #1e1e2e; border-radius: 8px; padding: 8px 10px; min-width: 0; }
+      .sc-sum-num { font-size: 17px; font-weight: 800; color: #e2e8f0; line-height: 1.15; }
+      .sc-sum-lbl { font-size: 9px; color: #64748b; text-transform: uppercase; letter-spacing: .06em; margin-top: 2px; }
+      .sc-section-title { font-size: 11px; font-weight: 800; color: #94a3b8; text-transform: uppercase; letter-spacing: .08em; margin: 14px 0 8px; }
+      .sc-finding { border: 1px solid #1e1e2e; border-left-width: 3px; border-radius: 8px; padding: 8px 11px; margin-bottom: 7px; background: #0d0d17; }
+      .sc-finding.critical { border-left-color: #ff3b3b; }
+      .sc-finding.high { border-left-color: #ff6b6b; }
+      .sc-finding.medium { border-left-color: #ffd700; }
+      .sc-finding.low { border-left-color: #22d3ee; }
+      .sc-finding.info { border-left-color: #7c3aed; }
+      .sc-finding-title { font-size: 12px; font-weight: 700; color: #e2e8f0; overflow-wrap: anywhere; }
+      .sc-finding-meta { font-size: 10px; color: #64748b; margin-top: 3px; overflow-wrap: anywhere; }
+      .sc-finding-evidence { font-size: 10px; color: #94a3b8; margin-top: 4px; padding: 4px 6px; background: #080810; border-radius: 4px; overflow-wrap: anywhere; }
+      .sc-badge { display: inline-block; font-size: 9px; font-weight: 800; letter-spacing: .06em; text-transform: uppercase; padding: 1px 6px; border-radius: 999px; margin-right: 6px; }
+      .sc-badge.critical { background: #ff3b3b22; color: #ff6b6b; }
+      .sc-badge.high { background: #ff6b6b22; color: #ff9b9b; }
+      .sc-badge.medium { background: #ffd70022; color: #ffd700; }
+      .sc-badge.low { background: #22d3ee22; color: #22d3ee; }
+      .sc-badge.info { background: #7c3aed22; color: #c084fc; }
+      .sc-check-row { display: flex; flex-wrap: wrap; gap: 4px 10px; align-items: baseline; font-size: 11px; padding: 5px 0; border-bottom: 1px dashed #1e1e2e; color: #94a3b8; }
+      .sc-check-row .st { font-weight: 800; width: 62px; flex-shrink: 0; text-transform: uppercase; font-size: 9px; letter-spacing: .06em; }
+      .sc-check-row .st.ok { color: #34d399; }
+      .sc-check-row .st.error { color: #ff6b6b; }
+      .sc-check-row .st.timeout { color: #ffd700; }
+      .sc-check-row .st.stopped, .sc-check-row .st.skipped { color: #64748b; }
+      .sc-check-row .nm { flex: 1 1 160px; min-width: 0; color: #e2e8f0; overflow-wrap: anywhere; }
+      .sc-check-row .dur { color: #64748b; font-variant-numeric: tabular-nums; }
+      .sc-empty { color: #64748b; font-size: 12px; line-height: 1.5; padding: 8px 0; }
+      .sc-foot { margin-top: 14px; font-size: 10px; color: #475569; line-height: 1.5; }
+
+      @media (max-width: 480px) {
+        #sc-section .sc-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+        .sc-summary-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+        #sc-results-overlay { padding: 20px; }
+        .sc-results-panel { max-height: calc(100dvh - 40px); }
+        .sc-results-head { padding: 11px 12px; }
+        .sc-results-body { padding: 12px; }
+        .sc-check-row .st { width: 56px; }
+      }
+    </style>
   </head>
   <body>
     <div id="terminal-root">
@@ -314,7 +423,7 @@ const haksterBuildId = typeof __HAKSTER_BUILD_ID__ !== 'undefined' ? __HAKSTER_B
         <div class="links">
           <a href="/">🏠 Home</a>
           <a href="/terminal">⌨️ Terminal</a>
-          <a class="active" href="/hack">⚡ Hack Lab</a>
+          <a class="active" href="/hack">🛡 Security Center</a>
           <a href="/build">💬 Chat</a>
           <a href="/labs">🧪 Labs</a>
           <a href="/dashboard">📊 Dashboard</a>
@@ -325,7 +434,7 @@ const haksterBuildId = typeof __HAKSTER_BUILD_ID__ !== 'undefined' ? __HAKSTER_B
         </div>
       </div>
 
-      <!-- Hack Lab workflow bar -->
+      <!-- Assessment flow bar -->
       <div id="hack-phase-bar">
         <span class="phase-label">Flow</span>
         <button class="phase-btn" data-phase="recon" data-step="0">1:DISCOVER</button>
@@ -337,6 +446,7 @@ const haksterBuildId = typeof __HAKSTER_BUILD_ID__ !== 'undefined' ? __HAKSTER_B
         <button class="phase-btn" data-phase="post" data-step="3">4:ACTIONS</button>
         <span class="phase-arrow">→</span>
         <button class="phase-btn" data-phase="report" data-step="4">5:REPORT</button>
+        <span class="sc-chip" id="sc-phase-chip" title="Security Center automation state">IDLE</span>
         <div class="target-info">
           <span>TARGET</span>
           <span class="target-value" id="hack-target-display">—</span>
@@ -354,6 +464,58 @@ const haksterBuildId = typeof __HAKSTER_BUILD_ID__ !== 'undefined' ? __HAKSTER_B
           </div>
           <div class="sb-section">
             <button class="sb-btn blue" onclick="location.href='/terminal'">⌨️ New Terminal</button>
+          </div>
+          <div class="sb-section" id="sc-section">
+            <div class="sb-title" style="color:#34d399;">🛡 Security Center</div>
+            <div class="sc-row">
+              <select id="sc-mode" title="Assessment depth">
+                <option value="quick">Quick sweep — fast checks</option>
+                <option value="full">Full assessment — all phases</option>
+              </select>
+            </div>
+            <div class="sc-actions">
+              <button id="sc-run" class="sb-btn cyan" type="button">▶ Run Assessment</button>
+              <button id="sc-stop" class="sb-btn red small fixed" type="button" disabled>⏹ Stop</button>
+            </div>
+            <div class="sc-progress"><div class="sc-progress-bar" id="sc-progress-bar"></div></div>
+            <div class="sc-status" id="sc-status" aria-live="polite">Idle · set a target above, then run. Every tool below still works manually.</div>
+            <div class="sc-stats" role="status" aria-live="polite">
+              <div class="sc-stat"><span class="sc-stat-num" id="sc-stat-checks">0</span><span class="sc-stat-lbl">checks</span></div>
+              <div class="sc-stat high"><span class="sc-stat-num" id="sc-stat-findings">0</span><span class="sc-stat-lbl">findings</span></div>
+              <div class="sc-stat crit"><span class="sc-stat-num" id="sc-stat-critical">0</span><span class="sc-stat-lbl">high+</span></div>
+              <div class="sc-stat"><span class="sc-stat-num" id="sc-stat-err">0</span><span class="sc-stat-lbl">errors</span></div>
+            </div>
+            <div class="sc-agent" id="sc-agent">
+              <div class="sc-agent-head" id="sc-agent-head" role="button" tabindex="0" aria-expanded="true" aria-controls="sc-agent-body">
+                <span class="sc-agent-dot" id="sc-agent-dot" aria-hidden="true"></span>
+                <span class="sc-agent-title">🤖 Agent</span>
+                <span class="sc-agent-state" id="sc-agent-state">ready</span>
+                <span class="sc-agent-caret">▾</span>
+              </div>
+              <div class="sc-agent-body" id="sc-agent-body">
+                <div class="sc-agent-log" id="sc-agent-log" aria-live="polite">
+                  <div class="sc-agent-msg agent"><b>Agent</b><span class="sc-agent-text">Give me a target and I will ask anything I still need, then plan and run the assessment. Authorized scope only.</span></div>
+                </div>
+                <div class="sc-agent-chips">
+                  <button class="sc-agent-chip" type="button" data-prompt="What should I do? I have a target but have not decided the depth.">What should I do?</button>
+                  <button class="sc-agent-chip" type="button" data-prompt="Quick sweep it.">Quick sweep</button>
+                  <button class="sc-agent-chip" type="button" data-prompt="Run a full authorized assessment.">Full assessment</button>
+                </div>
+                <textarea id="sc-agent-input" class="sc-agent-input" rows="2" placeholder="Target + scope (authorized)…" spellcheck="false" autocomplete="off"></textarea>
+                <div class="sc-agent-acts">
+                  <button id="sc-agent-send" class="sb-btn cyan small" type="button">Ask Agent</button>
+                  <button id="sc-agent-go" class="sb-btn green small" type="button" disabled>▶ Execute Plan</button>
+                </div>
+                <div class="sc-agent-acts">
+                  <button id="sc-agent-prevent" class="sb-btn gold small" type="button" disabled>🛡 Prevention Brief</button>
+                  <button id="sc-agent-harden" class="sb-btn small" type="button" disabled>Harden</button>
+                </div>
+              </div>
+            </div>
+            <div class="sc-actions">
+              <button id="sc-results" class="sb-btn small" type="button">📊 Results</button>
+              <button id="sc-export" class="sb-btn small gold" type="button">⭳ Export .md</button>
+            </div>
           </div>
           <div class="sb-section">
             <div class="sb-title">📡 Provider</div>
@@ -665,6 +827,22 @@ const haksterBuildId = typeof __HAKSTER_BUILD_ID__ !== 'undefined' ? __HAKSTER_B
       </div>
     </div>
 
+    <!-- Security Center results overlay -->
+    <div id="sc-results-overlay" class="hidden" aria-hidden="true">
+      <div class="sc-results-panel" role="dialog" aria-modal="true" aria-labelledby="sc-results-title">
+        <div class="sc-results-head">
+          <div style="min-width:0;">
+            <div class="sc-results-title" id="sc-results-title">Security Assessment</div>
+            <div class="sc-results-sub" id="sc-results-sub">No run yet</div>
+          </div>
+          <button id="sc-results-close" class="sc-close" type="button" aria-label="Close results">✕</button>
+        </div>
+        <div class="sc-results-body" id="sc-results-body">
+          <div class="sc-empty">Run an assessment to see findings here.</div>
+        </div>
+      </div>
+    </div>
+
     <script>
       // ── Auth gate: redirect to landing if not signed in ─────────
       (function() {
@@ -676,7 +854,7 @@ const haksterBuildId = typeof __HAKSTER_BUILD_ID__ !== 'undefined' ? __HAKSTER_B
         }
       })();
 
-      // ── Owner gate: Hack Lab is owner-emails-only ────────────────
+      // ── Owner gate: Security Center is owner-emails-only ─────────
       setTimeout(function() {
         const token = localStorage.getItem('hakster_google_token') || localStorage.getItem('hakster_api_key');
         if (!token) return; // anonymous users redirected above already
@@ -1552,7 +1730,7 @@ const haksterBuildId = typeof __HAKSTER_BUILD_ID__ !== 'undefined' ? __HAKSTER_B
           sessionId = null;
           conversationHistory = [];
           totalTokens = 0;
-          addLine('⚡ New hack lab session started.', '#7c3aed');
+          addLine('⚡ New Security Center session started.', '#7c3aed');
           addLine('[LAB] Flow: ' + PHASE_LABELS[currentPhase] + ' · Target: ' + (currentTarget || 'not set'), PHASE_COLORS[currentPhase]);
           saveLabState();
           fetch('/api/session/new', { method: 'POST' }).then(() => {
@@ -1568,7 +1746,7 @@ const haksterBuildId = typeof __HAKSTER_BUILD_ID__ !== 'undefined' ? __HAKSTER_B
         function bootSequence() {
           addLine('', '');
           addLine('╔══════════════════════════════════════════════════════════════╗', '#7c3aed');
-          addLine('║  haksterAi Terminal v2.0  ·  Hack Lab Workspace             ║', '#7c3aed');
+          addLine('║  haksterAi Terminal v2.0  ·  Security Center                ║', '#7c3aed');
           addLine('║  Fast decoder · scrambler · real installed commands         ║', '#7c3aed');
           addLine('╚══════════════════════════════════════════════════════════════╝', '#7c3aed');
           addLine('', '');
@@ -1579,8 +1757,8 @@ const haksterBuildId = typeof __HAKSTER_BUILD_ID__ !== 'undefined' ? __HAKSTER_B
           addLine('[LAB] Flow: ' + PHASE_LABELS[currentPhase] + ' · Target: ' + (currentTarget || 'not set'), PHASE_COLORS[currentPhase]);
           addLine('[LAB] Checkpoints: ' + Object.values(checkpoints).filter(c => c !== null).length + '/5 completed', '#ffd70080');
           addLine('', '');
-          addLine('✅ Hack Lab ready. Use Auto Real Checks, sidebar commands, or type in the terminal.', '#c084fc');
-          addLine('💡 Tip: set target → Auto Real Checks → save checkpoint → report.', '#64748b');
+          addLine('✅ Security Center ready. Run an assessment, use a sidebar tool, or type in the terminal.', '#c084fc');
+          addLine('💡 Tip: set target → Run Assessment → Results → Export .md.', '#64748b');
           addLine('', '');
         }
 
@@ -1639,7 +1817,7 @@ const haksterBuildId = typeof __HAKSTER_BUILD_ID__ !== 'undefined' ? __HAKSTER_B
         loadCapabilities();
         loadMemory();
 
-        // ── Google Sign-In for hack lab ──
+        // ── Google Sign-In for the Security Center ──
         let hackGoogleToken = null;
         let hackGoogleUser = null;
         function getHackReferralCode() {
@@ -1816,6 +1994,897 @@ const haksterBuildId = typeof __HAKSTER_BUILD_ID__ !== 'undefined' ? __HAKSTER_B
         });
 
         setInterval(() => { loadHackDashboard(); loadCapabilities(); loadMemory(); }, 30000);
+
+        // ══════════════════════════════════════════════════════════════
+        // SECURITY CENTER — automated assessment pipeline
+        // Runs the verified commands that already exist on this page in
+        // phase order, captures their real output from the PTY stream,
+        // derives findings only from what the tools actually printed, and
+        // exports a report. Additive: every tool button, phase, checkpoint
+        // and the terminal itself stay exactly where they were.
+        // ══════════════════════════════════════════════════════════════
+        const SecurityCenter = (function initSecurityCenter() {
+          const SC_KEY = 'hakster_security_center';
+          const RUNS_KEPT = 5;
+          const OUT_CAP = 4000;        // kept on the live run
+          const STORE_OUT_CAP = 1200;  // kept in localStorage
+          const FINDINGS_PER_CHECK = 45;
+          const PHASE_ORDER = ['recon', 'scan', 'exploit', 'post', 'report'];
+          const SEV_ORDER = ['critical', 'high', 'medium', 'low', 'info'];
+
+          // Labels of buttons that already exist on this page. A label that is
+          // missing, or reported unavailable by /api/agent/capabilities, is
+          // skipped — a check is never invented.
+          const PLANS = {
+            quick: {
+              recon: ['Nmap Quick Top-100', 'SSL Cert Info', 'Tech Fingerprint', 'HTTP Headers', 'DNS Any Record', 'Robots + Sitemap'],
+              scan: ['HTTP Response Check'],
+              exploit: ['Advisory Search'],
+              post: ['Header Hardening', 'TLS Review', 'Cookie Review'],
+              report: []
+            },
+            full: {
+              recon: ['Nmap Quick Top-100', 'SSL Cert Info', 'Tech Fingerprint', 'HTTP Headers', 'Robots + Sitemap', 'DNS Any Record', 'Host Lookup', 'Dir Fuzz (ffuf)', 'Nikto Web Scan', 'Nuclei Scanner', 'httpx Probe', 'Whatweb Crawl'],
+              scan: ['HTTP Response Check', 'Nikto Web Check', 'Directory Check', 'SQLi Audit'],
+              exploit: ['Advisory Search', 'Local Audit Commands'],
+              post: ['Header Hardening', 'TLS Review', 'Cookie Review'],
+              report: ['Risk Matrix', 'Remediation Plan']
+            }
+          };
+
+          const TIMEOUTS = {
+            'Nmap Full Scan': 300000, 'Nmap Quick Top-100': 180000, 'Nmap UDP Top-50': 180000,
+            'Nmap Vuln Scripts': 240000, 'Nikto Web Scan': 180000, 'Nikto Web Check': 180000,
+            'Nuclei Scanner': 300000, 'Directory Check': 180000, 'Dir Fuzz (ffuf)': 180000,
+            'Dir Brute (gobuster)': 180000, 'SQLi Audit': 240000, 'Whatweb Crawl': 120000,
+            'Advisory Search': 45000, 'Local Audit Commands': 45000
+          };
+          const DEFAULT_TIMEOUT = 90000;
+
+          let run = null;      // current or last run
+          let capture = null;  // { idx, buf } while a check is in flight
+          let armed = null;    // two-click confirmation for full mode
+          let armTimer = null;
+          let store = { runs: [] };
+
+          // ── helpers ────────────────────────────────────────────────
+          const $ = (id) => document.getElementById(id);
+          const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+          function fmtDur(ms) {
+            if (ms == null) return '—';
+            if (ms < 1000) return ms + 'ms';
+            if (ms < 60000) return (ms / 1000).toFixed(1) + 's';
+            return Math.floor(ms / 60000) + 'm ' + Math.round((ms % 60000) / 1000) + 's';
+          }
+          function esc(s) {
+            return String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+          }
+          function stripAnsi(s) {
+            return String(s || '')
+              .replace(/\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)/g, '')
+              .replace(/\x1b\[[0-9;?]*[ -/]*[@-~]/g, '')
+              .replace(/\x1b[@-Z\\-_]/g, '')
+              .replace(/\r/g, '');
+          }
+          function sevColor(sev) {
+            return sev === 'critical' ? '#ff3b3b' : sev === 'high' ? '#ff6b6b' : sev === 'medium' ? '#ffd700' : sev === 'low' ? '#22d3ee' : '#7c3aed';
+          }
+
+          function loadStore() {
+            try {
+              const raw = localStorage.getItem(SC_KEY);
+              if (!raw) return;
+              const p = JSON.parse(raw);
+              if (p && Array.isArray(p.runs)) store = { runs: p.runs.slice(0, RUNS_KEPT) };
+            } catch {}
+          }
+          function saveStore() {
+            try {
+              store.runs = store.runs.slice(0, RUNS_KEPT).map((r) => Object.assign({}, r, {
+                checks: (r.checks || []).map((k) => Object.assign({}, k, { output: String(k.output || '').slice(0, STORE_OUT_CAP) }))
+              }));
+              localStorage.setItem(SC_KEY, JSON.stringify(store));
+            } catch {}
+          }
+
+          // ── terminal access ────────────────────────────────────────
+          function activePane() {
+            const t = typeof getTerm === 'function' ? getTerm() : null;
+            if (!t) return null;
+            return t.active || (t.panes && t.panes[0]) || null;
+          }
+          function termReady() {
+            const pane = activePane();
+            return Boolean(pane && pane.ws && pane.ws.readyState === 1);
+          }
+          function sendCtrlC() {
+            const pane = activePane();
+            try {
+              if (pane && pane.ws && pane.ws.readyState === 1) pane.ws.send(JSON.stringify({ type: 'input', data: '\x03' }));
+            } catch {}
+          }
+
+          // ── findings: derived only from printed output ─────────────
+          const HEADER_LIST = ['content-security-policy', 'strict-transport-security', 'x-frame-options', 'referrer-policy', 'permissions-policy'];
+
+          function pushFinding(out, sev, title, evidence) {
+            if (out.length >= FINDINGS_PER_CHECK) return;
+            const t = String(title || '').trim();
+            if (!t) return;
+            const e = String(evidence || '').replace(/\s+/g, ' ').trim().slice(0, 220);
+            if (out.some((f) => f.title === t && f.evidence === e)) return;
+            out.push({ sev: sev, title: t, evidence: e });
+          }
+
+          function deriveFindings(check) {
+            const text = stripAnsi(check.output || '');
+            const out = [];
+            if (!text.trim()) return out;
+            let m;
+
+            // open ports, as reported
+            const portRe = /(\d{1,5})\/(tcp|udp)\s+open\b[ \t]*(\S+)?/gi;
+            const seenPort = new Set();
+            while ((m = portRe.exec(text))) {
+              const key = m[2].toLowerCase() + m[1];
+              if (seenPort.has(key)) continue;
+              seenPort.add(key);
+              pushFinding(out, 'info', 'Open ' + m[2].toUpperCase() + ' port ' + m[1] + (m[3] ? ' (' + m[3] + ')' : ''), m[0]);
+            }
+
+            text.split('\n').forEach((line) => {
+              // nmap vuln scripts that literally printed VULNERABLE
+              if (/VULNERABLE/i.test(line) && !/State:\s*NOT/i.test(line)) {
+                pushFinding(out, 'high', 'Nmap vuln script reported VULNERABLE', line);
+              }
+              // sqlmap confirmed an injection
+              if (/parameter\b.*\bis vulnerable/i.test(line) || /Type:.*?injection/i.test(line)) {
+                pushFinding(out, 'critical', 'Confirmed injection (sqlmap)', line);
+              }
+              // content discovery hits (ffuf / gobuster formats)
+              const ff = line.match(/\b(https?:\/\/\S+|\/\S+)\s+\[Status:\s*(\d{3})/);
+              const gb = line.match(/^(\/\S+)\s+\(Status:\s*(\d{3})\)/);
+              const hit = ff || gb;
+              if (hit) {
+                if (hit[2] === '200') pushFinding(out, 'info', 'Discovered path (200): ' + hit[1], line);
+                else if (hit[2] === '401' || hit[2] === '403') pushFinding(out, 'low', 'Protected path (' + hit[2] + '): ' + hit[1], line);
+              }
+              // Set-Cookie flag checks
+              if (/cookie/i.test(check.label) && /^set-cookie\s*:/i.test(line.trim())) {
+                if (!/httponly/i.test(line)) pushFinding(out, 'medium', 'Cookie without HttpOnly flag', line);
+                if (!/;\s*secure/i.test(line)) pushFinding(out, 'low', 'Cookie without Secure flag', line);
+                if (!/samesite/i.test(line)) pushFinding(out, 'low', 'Cookie without SameSite attribute', line);
+              }
+            });
+
+            // referenced advisories
+            const cves = Array.from(new Set((text.match(/CVE-\d{4}-\d{4,7}/gi) || []).map((s) => s.toUpperCase()))).slice(0, 10);
+            cves.forEach((cve) => pushFinding(out, 'medium', 'Advisory reference: ' + cve, cve));
+
+            // missing security headers, only when this check fetched a response
+            if (/^HTTP\/\d/im.test(text) && /header|response/i.test(check.label)) {
+              HEADER_LIST.forEach((h) => {
+                if (!new RegExp('^' + h + '\\s*:', 'im').test(text)) {
+                  pushFinding(out, 'medium', 'Missing HTTP header: ' + h, 'not seen in the response headers');
+                }
+              });
+              const st = text.match(/^HTTP\/[\d.]+\s+(\d{3})/m);
+              if (st) {
+                const code = parseInt(st[1], 10);
+                pushFinding(out, code >= 500 ? 'medium' : 'info', 'Target answered HTTP ' + code, st[0]);
+              }
+            }
+
+            // TLS certificate state
+            if (/TLS|SSL/i.test(check.label)) {
+              if (/self[\s-]?signed/i.test(text)) pushFinding(out, 'medium', 'TLS certificate appears self-signed', 'self-signed certificate in chain');
+              const na = text.match(/notAfter\s*=\s*([^\n]+)/i);
+              if (na) {
+                const d = new Date(na[1].trim());
+                if (!isNaN(d.getTime())) {
+                  const days = Math.round((d.getTime() - Date.now()) / 86400000);
+                  if (days < 0) pushFinding(out, 'high', 'TLS certificate expired', 'notAfter=' + na[1].trim() + ' (' + Math.abs(days) + 'd ago)');
+                  else if (days <= 30) pushFinding(out, 'medium', 'TLS certificate expires in ' + days + ' days', 'notAfter=' + na[1].trim());
+                }
+              }
+            }
+
+            // advisory database matches
+            const adv = text.match(/Exploits:\s*(\d+)/i);
+            if (adv && parseInt(adv[1], 10) > 0) pushFinding(out, 'info', 'Advisory matches: ' + adv[1], adv[0]);
+
+            return out;
+          }
+
+          // ── plan + counters ────────────────────────────────────────
+          // Button captions carry a leading glyph ("⚡ Nmap Quick Top-100"); the
+          // plan names the check itself and the glyph is stripped on both sides.
+          function normLabel(s) {
+            return String(s || '').replace(/^[^\p{L}\p{N}]+/u, '').replace(/\s+/g, ' ').trim();
+          }
+
+          function planFor(mode) {
+            const wanted = PLANS[mode] || PLANS.quick;
+            const btns = Array.from(document.querySelectorAll('#term-sidebar .hack-tool-btn[data-kind="shell"][data-command][data-phase]'));
+            const byLabel = new Map();
+            btns.forEach((b) => {
+              if (b.classList.contains('tool-unavailable') || b.classList.contains('tool-simulated')) return;
+              const lbl = b.querySelector('.tool-label');
+              const label = normLabel((lbl ? lbl.textContent : b.textContent) || '');
+              if (label && !byLabel.has(label)) byLabel.set(label, b);
+            });
+            const plan = [];
+            PHASE_ORDER.forEach((phase) => {
+              (wanted[phase] || []).forEach((label) => {
+                const b = byLabel.get(label);
+                if (b && b.dataset.command) plan.push({ phase: phase, label: label, cmd: b.dataset.command });
+              });
+            });
+            return plan;
+          }
+
+          function countsOf(r) {
+            const c = { checks: r.checks.length, done: 0, findings: r.findings.length, ok: 0, error: 0, timeout: 0, stopped: 0, skipped: 0, pending: 0, critical: 0, high: 0, medium: 0, low: 0, info: 0 };
+            r.checks.forEach((k) => {
+              if (k.status !== 'pending' && k.status !== 'running') c.done++;
+              if (c[k.status] != null) c[k.status]++;
+            });
+            r.findings.forEach((f) => { if (c[f.sev] != null) c[f.sev]++; });
+            return c;
+          }
+
+          function setChip(text, cls) {
+            const chip = $('sc-phase-chip');
+            if (!chip) return;
+            chip.textContent = text;
+            chip.classList.remove('running', 'paused', 'done', 'stopped');
+            if (cls) chip.classList.add(cls);
+          }
+          function setStatus(html) {
+            const el = $('sc-status');
+            if (el) el.innerHTML = html;
+          }
+          function renderStats(r) {
+            const c = countsOf(r);
+            const set = (id, v) => { const el = $(id); if (el) el.textContent = String(v); };
+            set('sc-stat-checks', c.done + '/' + c.checks);
+            set('sc-stat-findings', c.findings);
+            set('sc-stat-critical', c.critical + c.high);
+            set('sc-stat-err', c.error + c.timeout);
+            const bar = $('sc-progress-bar');
+            if (bar) bar.style.width = (c.checks ? Math.round((c.done / c.checks) * 100) : 0) + '%';
+          }
+
+          // ── run loop ───────────────────────────────────────────────
+          function timeoutFor(label) {
+            return TIMEOUTS[label] || DEFAULT_TIMEOUT;
+          }
+
+          function runCheck(check) {
+            return new Promise((resolve) => {
+              if (!termReady()) {
+                check.status = 'error';
+                check.durationMs = 0;
+                check.note = 'terminal disconnected';
+                return resolve();
+              }
+              check.status = 'running';
+              check.startedAt = Date.now();
+              capture = { idx: check.idx, buf: '' };
+              const cmd = String(check.cmd || '').replace(/\$\{TARGET\}/g, run.target || '');
+              check.cmdResolved = cmd;
+
+              addLine('\n[SC ' + (check.idx + 1) + '/' + run.checks.length + '] ▶ ' + check.label, PHASE_COLORS[check.phase] || '#34d399');
+
+              // The marker is built at runtime inside the shell, so the echoed
+              // command line never contains the string we match on.
+              const wrapped = cmd + " ; M=$(printf '__HSC_%s_%s_rc' " + run.token + ' ' + check.idx + ") ; printf '\\n%s%s__\\n' \"$M\" \"$?\"";
+              sendToTerminal(wrapped, true);
+
+              let settled = false;
+              const finishCheck = (status, rc) => {
+                if (settled) return;
+                settled = true;
+                clearTimeout(timer);
+                check.status = status;
+                check.rc = rc == null ? null : rc;
+                check.endedAt = Date.now();
+                check.durationMs = check.endedAt - check.startedAt;
+                check.output = (capture && capture.idx === check.idx ? capture.buf : '').slice(-OUT_CAP);
+                capture = null;
+                check.findings = deriveFindings(check);
+                check.findings.forEach((f) => run.findings.push(Object.assign({}, f, { phase: check.phase, check: check.label })));
+                resolve();
+              };
+              check._settle = finishCheck;
+
+              const timer = setTimeout(() => {
+                sendCtrlC();
+                addLine('   ⏱ ' + check.label + ' exceeded ' + fmtDur(timeoutFor(check.label)) + ' — cancelled', '#ffd700');
+                finishCheck('timeout', null);
+              }, timeoutFor(check.label));
+            });
+          }
+
+          function afterCheck(check) {
+            const c = countsOf(run);
+            renderStats(run);
+            setChip('AUTO ' + c.done + '/' + c.checks, run.stopRequested ? 'stopped' : 'running');
+            setStatus('Running <b>' + esc(run.target) + '</b> · ' + c.done + '/' + c.checks +
+              ' · ' + fmtDur(Date.now() - run.startedAt) +
+              (c.findings ? ' · ' + c.findings + ' findings' : ''));
+
+            const tag = check.status === 'ok' ? '✔' : check.status === 'timeout' ? '⏱' : check.status === 'stopped' ? '⏹' : '✖';
+            const col = check.status === 'ok' ? '#34d399' : check.status === 'timeout' ? '#ffd700' : '#ff6b6b';
+            addLine('   ' + tag + ' ' + check.label + ' · ' + fmtDur(check.durationMs) + (check.rc != null ? ' · rc ' + check.rc : ''), col);
+            check.findings.forEach((f) => addLine('     ↳ [' + f.sev.toUpperCase() + '] ' + f.title, sevColor(f.sev)));
+
+            // A phase whose checks have all settled becomes a checkpoint, and
+            // the workflow bar advances the same way a manual checkpoint does.
+            const peers = run.checks.filter((k) => k.phase === check.phase);
+            if (peers.every((k) => k.status !== 'pending' && k.status !== 'running')) {
+              if (!checkpoints[check.phase]) checkpoints[check.phase] = new Date().toISOString();
+              const pi = PHASES.indexOf(check.phase);
+              if (pi >= 0 && pi < PHASES.length - 1 && currentPhase === check.phase && !run.stopRequested) {
+                currentPhase = PHASES[pi + 1];
+              }
+              updatePhaseUI();
+              saveLabState();
+            }
+          }
+
+          function finish() {
+            if (!run) return;
+            run.finishedAt = Date.now();
+            run.status = run.stopRequested ? 'stopped' : 'done';
+            run.durationMs = run.finishedAt - run.startedAt;
+            run.checks.forEach((k) => { if (k.status === 'pending') k.status = 'skipped'; });
+            const c = countsOf(run);
+
+            renderStats(run);
+            const runBtn = $('sc-run'); if (runBtn) { runBtn.disabled = false; runBtn.textContent = '▶ Run Assessment'; }
+            const stopBtn = $('sc-stop'); if (stopBtn) stopBtn.disabled = true;
+            const modeSel = $('sc-mode'); if (modeSel) modeSel.disabled = false;
+            setChip((run.status === 'done' ? 'DONE ' : 'STOPPED ') + c.done + '/' + c.checks, run.status === 'done' ? 'done' : 'stopped');
+            setStatus((run.status === 'done' ? 'Finished' : 'Stopped') + ' · <b>' + c.done + '/' + c.checks + '</b> checks · <b>' +
+              c.findings + '</b> findings · ' + fmtDur(run.durationMs));
+
+            addLine('\n🛡 SECURITY CENTER ' + (run.status === 'done' ? 'COMPLETE' : 'STOPPED') + ' — ' + c.done + '/' + c.checks +
+              ' checks · ' + c.findings + ' findings (' + c.critical + ' critical, ' + c.high + ' high, ' + c.medium + ' medium) · ' + fmtDur(run.durationMs), '#34d399');
+            if (c.error || c.timeout) addLine('   ' + c.error + ' failed · ' + c.timeout + ' timed out — every check is listed in Results.', '#ffd700');
+            addLine('   📊 Results for the full board · ⭳ Export writes a Markdown report.', '#64748b');
+
+            const record = {
+              id: run.id, target: run.target, mode: run.mode, status: run.status,
+              startedAt: new Date(run.startedAt).toISOString(),
+              finishedAt: new Date(run.finishedAt).toISOString(),
+              durationMs: run.durationMs, counts: c,
+              findings: run.findings.slice(0, 200),
+              checks: run.checks.map((k) => ({ idx: k.idx, phase: k.phase, label: k.label, status: k.status, rc: k.rc, durationMs: k.durationMs, findings: k.findings, output: k.output }))
+            };
+            store.runs.unshift(record);
+            saveStore();
+            renderResults(record);
+
+            // Prevention is armed by a finished run, and a run the agent planned
+            // asks for its brief automatically — once, never in a loop.
+            const prevBtn = $('sc-agent-prevent'); if (prevBtn) prevBtn.disabled = false;
+            const hardBtn = $('sc-agent-harden'); if (hardBtn) hardBtn.disabled = false;
+            if (agentPlan && !agentBriefed && run.mode !== 'prevention') { agentBriefed = true; agentPrevent(); }
+          }
+
+          async function startPrevention() {
+            if (run && run.status === 'running') return;
+            const input = $('hack-target-input');
+            const target = (((input && input.value) || currentTarget || '').trim());
+            if (!target) { addLine('⚠️ Security Center: set a target first.', '#ffd700'); setStatus('No target · set one above to begin.'); return; }
+            if (!termReady()) { addLine('⚠️ Security Center: the terminal is not connected yet — wait for the shell, then run again.', '#ff6b6b'); setStatus('Terminal not connected.'); return; }
+            const plan = planFor('full').filter((c) => c.phase === 'post');
+            if (!plan.length) { addLine('⛔ Security Center: no hardening checks are installed on this box.', '#ff6b6b'); setStatus('No hardening checks available.'); return; }
+            return beginRun('prevention', target, plan);
+          }
+
+          async function start(mode) {
+            if (run && run.status === 'running') return;
+            const input = $('hack-target-input');
+            const target = (((input && input.value) || currentTarget || '').trim());
+            if (!target) {
+              addLine('⚠️ Security Center: set a target first.', '#ffd700');
+              setStatus('No target · set one above to begin.');
+              return;
+            }
+            if (!termReady()) {
+              addLine('⚠️ Security Center: the terminal is not connected yet — wait for the shell, then run again.', '#ff6b6b');
+              setStatus('Terminal not connected.');
+              return;
+            }
+            const plan = planFor(mode);
+            if (!plan.length) {
+              addLine('⛔ Security Center: none of the checks for this mode are installed on this box.', '#ff6b6b');
+              setStatus('No available checks for this mode.');
+              return;
+            }
+
+            return beginRun(mode, target, plan);
+          }
+
+          async function beginRun(mode, target, plan) {
+            if (typeof setTarget === 'function') setTarget(target);
+
+            const token = Math.random().toString(36).slice(2, 8);
+            run = {
+              id: 'sc-' + Date.now().toString(36),
+              token: token, target: target, mode: mode,
+              status: 'running', stopRequested: false,
+              startedAt: Date.now(), finishedAt: null, durationMs: null,
+              checks: plan.map((c, i) => ({ idx: i, phase: c.phase, label: c.label, cmd: c.cmd, status: 'pending', findings: [], output: '', rc: null, durationMs: null })),
+              findings: []
+            };
+
+            const runBtn = $('sc-run'); if (runBtn) runBtn.disabled = true;
+            const stopBtn = $('sc-stop'); if (stopBtn) stopBtn.disabled = false;
+            const modeSel = $('sc-mode'); if (modeSel) modeSel.disabled = true;
+            setChip('AUTO 0/' + run.checks.length, 'running');
+            setStatus('Running <b>' + esc(target) + '</b> · ' + modeLabel(mode) + ' · 0/' + run.checks.length);
+            addLine('\n🛡 SECURITY CENTER — ' + modeLabel(mode) + ' on ' + target + ' (' + run.checks.length + ' checks)', '#34d399');
+            addLine('   Plan: ' + run.checks.map((c) => c.label).join(' → '), '#64748b');
+
+            try {
+              for (const check of run.checks) {
+                if (run.stopRequested) { check.status = 'skipped'; continue; }
+                await runCheck(check);
+                afterCheck(check);
+                await sleep(120);
+              }
+            } finally {
+              finish();
+            }
+          }
+
+          function stop() {
+            if (!run || run.status !== 'running') return;
+            run.stopRequested = true;
+            sendCtrlC();
+            const active = run.checks.find((k) => k.status === 'running');
+            if (active && typeof active._settle === 'function') active._settle('stopped', null);
+            setChip('STOPPING', 'stopped');
+            addLine('⏹ Security Center: stopping after the current check.', '#ffd700');
+          }
+
+          // ── results + export ───────────────────────────────────────
+          function liveRecord() {
+            if (!run) return null;
+            return {
+              id: run.id, target: run.target, mode: run.mode, status: run.status,
+              startedAt: new Date(run.startedAt).toISOString(),
+              durationMs: (run.finishedAt || Date.now()) - run.startedAt,
+              counts: countsOf(run), findings: run.findings, checks: run.checks
+            };
+          }
+          function cell(n, label) {
+            return '<div class="sc-sum-cell"><div class="sc-sum-num">' + (n == null ? 0 : n) + '</div><div class="sc-sum-lbl">' + esc(label) + '</div></div>';
+          }
+
+          function renderResults(record) {
+            const body = $('sc-results-body');
+            const title = $('sc-results-title');
+            const sub = $('sc-results-sub');
+            if (!body) return;
+            if (!record) { body.innerHTML = '<div class="sc-empty">Run an assessment to see findings here.</div>'; return; }
+            const c = record.counts || countsOf(record);
+            if (title) title.textContent = 'Security Assessment — ' + record.target;
+            if (sub) sub.textContent = modeLabel(record.mode) + ' · ' + record.id + ' · ' +
+              new Date(record.startedAt).toLocaleString() + ' · ' + fmtDur(record.durationMs) + ' · ' + record.status;
+
+            let html = '<div class="sc-summary-grid">' +
+              cell(c.checks, 'checks') + cell(c.findings, 'findings') + cell(c.critical, 'critical') + cell(c.high, 'high') +
+              cell(c.medium, 'medium') + cell(c.low, 'low') + cell(c.info, 'info') + cell((c.error || 0) + (c.timeout || 0), 'errors') +
+              '</div>';
+
+            const findings = (record.findings || []).slice().sort((a, b) => SEV_ORDER.indexOf(a.sev) - SEV_ORDER.indexOf(b.sev));
+            html += '<div class="sc-section-title">Findings (' + findings.length + ')</div>';
+            if (!findings.length) {
+              html += '<div class="sc-empty">No findings were derived from the tool output. That is a result, not a clearance — read the raw check output before calling a target clean.</div>';
+            } else {
+              findings.forEach((f) => {
+                html += '<div class="sc-finding ' + esc(f.sev) + '">' +
+                  '<div class="sc-finding-title"><span class="sc-badge ' + esc(f.sev) + '">' + esc(f.sev) + '</span>' + esc(f.title) + '</div>' +
+                  '<div class="sc-finding-meta">' + esc((f.check || '') + (f.phase && PHASE_LABELS[f.phase] ? ' · ' + PHASE_LABELS[f.phase] : '')) + '</div>' +
+                  (f.evidence ? '<div class="sc-finding-evidence">' + esc(f.evidence) + '</div>' : '') +
+                  '</div>';
+              });
+            }
+
+            html += '<div class="sc-section-title">Checks (' + record.checks.length + ')</div>';
+            record.checks.forEach((k) => {
+              html += '<div class="sc-check-row"><span class="st ' + esc(k.status) + '">' + esc(k.status) + '</span>' +
+                '<span class="nm">' + esc(k.label) + '</span>' +
+                '<span class="dur">' + fmtDur(k.durationMs) + (k.rc != null ? ' · rc ' + k.rc : '') + '</span></div>';
+            });
+
+            html += '<div class="sc-foot">Generated by the HaksterAI Security Center. Findings are derived only from output these tools actually printed; nothing is inferred. Authorized assessment only — the operator supplied the target.</div>';
+            body.innerHTML = html;
+          }
+
+          function openResults() {
+            const rec = liveRecord() || (store.runs && store.runs[0]) || null;
+            renderResults(rec);
+            const ov = $('sc-results-overlay');
+            if (!ov) return;
+            ov.classList.remove('hidden');
+            ov.setAttribute('aria-hidden', 'false');
+            const close = $('sc-results-close');
+            if (close) { try { close.focus(); } catch {} }
+          }
+          function closeResults() {
+            const ov = $('sc-results-overlay');
+            if (!ov) return;
+            ov.classList.add('hidden');
+            ov.setAttribute('aria-hidden', 'true');
+          }
+
+          function exportReport() {
+            const rec = liveRecord() || (store.runs && store.runs[0]) || null;
+            if (!rec) {
+              addLine('⚠️ Nothing to export yet — run an assessment first.', '#ffd700');
+              return;
+            }
+            const c = rec.counts || countsOf(rec);
+            const lines = [];
+            lines.push('# Security Assessment — ' + rec.target, '');
+            lines.push('- Run: `' + rec.id + '`');
+            lines.push('- Mode: ' + modeLabel(rec.mode));
+            lines.push('- Status: ' + rec.status);
+            lines.push('- Started: ' + new Date(rec.startedAt).toISOString());
+            lines.push('- Duration: ' + fmtDur(rec.durationMs));
+            lines.push('- Tool: HaksterAI Security Center');
+            lines.push('- Scope: target supplied by the operator (authorized assessment)');
+            lines.push('', '## Summary', '');
+            lines.push('| Checks | Findings | Critical | High | Medium | Low | Info | Errors |');
+            lines.push('|---|---|---|---|---|---|---|---|');
+            lines.push('| ' + c.checks + ' | ' + c.findings + ' | ' + c.critical + ' | ' + c.high + ' | ' + c.medium + ' | ' + c.low + ' | ' + c.info + ' | ' + ((c.error || 0) + (c.timeout || 0)) + ' |');
+            lines.push('', '## Findings', '');
+            const fs = (rec.findings || []).slice().sort((a, b) => SEV_ORDER.indexOf(a.sev) - SEV_ORDER.indexOf(b.sev));
+            if (!fs.length) lines.push('_No findings derived from tool output._');
+            SEV_ORDER.forEach((sev) => {
+              const group = fs.filter((f) => f.sev === sev);
+              if (!group.length) return;
+              lines.push('### ' + sev.toUpperCase(), '');
+              group.forEach((f) => {
+                lines.push('- **' + f.title + '**' + (f.check ? ' — _' + f.check + '_' : ''));
+                if (f.evidence) lines.push('  - Evidence: `' + String(f.evidence).replace(/`/g, "'") + '`');
+              });
+              lines.push('');
+            });
+            lines.push('## Checks', '');
+            lines.push('| # | Phase | Check | Status | Duration | Exit |');
+            lines.push('|---|---|---|---|---|---|');
+            (rec.checks || []).forEach((k, i) => {
+              lines.push('| ' + (i + 1) + ' | ' + (PHASE_LABELS[k.phase] || k.phase) + ' | ' + String(k.label).replace(/\|/g, '/') + ' | ' + k.status + ' | ' + fmtDur(k.durationMs) + ' | ' + (k.rc == null ? '' : k.rc) + ' |');
+            });
+            lines.push('', '## Evidence (truncated)', '');
+            (rec.checks || []).forEach((k, i) => {
+              if (!k.output) return;
+              lines.push('### ' + (i + 1) + '. ' + k.label + ' — ' + k.status + ' (' + fmtDur(k.durationMs) + ')', '');
+              lines.push('```text', stripAnsi(k.output).trim().slice(0, 2000), '```', '');
+            });
+
+            const md = lines.join('\n');
+            const safeTarget = String(rec.target).replace(/[^a-zA-Z0-9_-]+/g, '_').slice(0, 60) || 'target';
+            const stamp = new Date(rec.startedAt).toISOString().replace(/[:.]/g, '-');
+            const fileName = 'security-assessment-' + safeTarget + '-' + stamp + '.md';
+            try {
+              const blob = new Blob([md], { type: 'text/markdown;charset=utf-8' });
+              const url = URL.createObjectURL(blob);
+              const a = document.createElement('a');
+              a.href = url;
+              a.download = fileName;
+              document.body.appendChild(a);
+              a.click();
+              a.remove();
+              setTimeout(() => URL.revokeObjectURL(url), 2000);
+              addLine('⭳ Report exported: ' + fileName, '#34d399');
+            } catch (err) {
+              addLine('✖ Export failed: ' + (err && err.message ? err.message : 'unknown error'), '#ff6b6b');
+            }
+          }
+
+          // ── agent: ask → plan → execute → prevent ─────────────────
+          // Real flow, no simulation: the agent is this server's own model on
+          // /api/agent/run (same lane as the rest of the lab), its plan is
+          // parsed from what it actually answered, and execution is the same
+          // run loop that drives the real PTY. Prevention is briefed from the
+          // findings the tools actually printed.
+          const AGENT_SYSTEM = [
+            'You are the Security Center agent in HaksterAI’s owner-only Hack Lab.',
+            'You help the owner run AUTHORIZED security assessments and prevent risk.',
+            'Be brief, concrete and calm. Never pad with headers or disclaimers.',
+            'Ask at most TWO questions, and only when you genuinely lack:',
+            '(1) the target (ip / domain / url), (2) confirmation it is authorized scope,',
+            '(3) depth: quick sweep (fast checks) or full assessment (all phases).',
+            'Before you have enough, ask those questions and output no json.',
+            'When you have enough, write one or two lines of reasoning, then exactly one fenced block:',
+            '```json',
+            '{"go":true,"mode":"quick","target":"example.com","focus":["headers","tls"],"prevention":["set HSTS","tighten CSP"]}',
+            '```',
+            'mode is "quick" or "full". focus and prevention are short action strings.',
+            'Never invent check names, never claim you ran something, and never target anything not stated as authorized.'
+          ].join('\n');
+
+          let agentLog = [];
+          let agentPlan = null;
+          let agentBusy = false;
+          let agentBriefed = false;
+
+          function agentState(t) { const el = $('sc-agent-state'); if (el) el.textContent = t; }
+          function agentDot(cls) { const el = $('sc-agent-dot'); if (el) el.className = 'sc-agent-dot' + (cls ? ' ' + cls : ''); }
+          function agentTargetNow() {
+            const input = $('hack-target-input');
+            return (((input && input.value) || currentTarget || '') + '').trim();
+          }
+          function modeLabel(m) {
+            return m === 'full' ? 'Full assessment' : m === 'prevention' ? 'Prevention pass' : 'Quick sweep';
+          }
+          function agentBubble(role, text) {
+            const log = $('sc-agent-log');
+            if (!log) return null;
+            const wrap = document.createElement('div');
+            wrap.className = 'sc-agent-msg ' + (role === 'user' ? 'me' : 'agent');
+            const label = document.createElement('b');
+            label.textContent = role === 'user' ? 'You' : 'Agent';
+            const body = document.createElement('span');
+            body.className = 'sc-agent-text';
+            body.textContent = text || '';
+            wrap.appendChild(label);
+            wrap.appendChild(body);
+            log.appendChild(wrap);
+            log.scrollTop = log.scrollHeight;
+            return body;
+          }
+          function agentScroll() { const l = $('sc-agent-log'); if (l) l.scrollTop = l.scrollHeight; }
+
+          // Only a fenced json block the agent actually printed is ever a plan.
+          function agentParsePlan(text) {
+            const m = String(text || '').match(/```json\s*([\s\S]*?)```/i);
+            if (!m) return null;
+            let p; try { p = JSON.parse(m[1]); } catch (_) { return null; }
+            if (!p || typeof p !== 'object') return null;
+            const target = typeof p.target === 'string' ? p.target.trim() : '';
+            const prevention = Array.isArray(p.prevention)
+              ? p.prevention.filter((x) => typeof x === 'string' && x.trim()).slice(0, 8) : [];
+            return { go: p.go !== false, mode: p.mode === 'full' ? 'full' : 'quick', target: target, prevention: prevention, focus: Array.isArray(p.focus) ? p.focus.slice(0, 8) : [] };
+          }
+
+          function agentApplyPlan(plan) {
+            agentPlan = plan;
+            agentBriefed = false;
+            const input = $('hack-target-input');
+            if (plan.target && input) input.value = plan.target;
+            const modeSel = $('sc-mode');
+            if (modeSel) modeSel.value = plan.mode;
+            const go = $('sc-agent-go');
+            if (go) go.disabled = !plan.go;
+            const target = plan.target || agentTargetNow();
+            addLine('\n[SC AGENT] Plan ready — ' + modeLabel(plan.mode) + (target ? ' on ' + target : '') + '. Press ▶ Execute Plan.', '#34d399');
+            if (plan.prevention && plan.prevention.length) addLine('   Prevention suggested: ' + plan.prevention.join(' · '), '#ffd700');
+            setStatus('Agent plan ready' + (target ? ' for <b>' + esc(target) + '</b>' : '') + ' · ' + modeLabel(plan.mode) + '. ▶ Execute Plan runs it.');
+            agentState('plan ready');
+          }
+
+          async function agentAsk(text) {
+            const input = $('sc-agent-input');
+            const userText = String(text != null ? text : (input ? input.value : '')).trim();
+            if (!userText) return;
+            if (agentBusy) { agentBubble('agent', 'One moment — still answering the previous question.'); return; }
+            if (input) input.value = '';
+            agentBusy = true;
+            agentDot('busy');
+            agentState('thinking…');
+            const sendBtn = $('sc-agent-send'); if (sendBtn) sendBtn.disabled = true;
+            agentLog.push({ role: 'user', content: userText });
+            agentBubble('user', userText);
+            const bubble = agentBubble('agent', '');
+            let full = '';
+            try {
+              if (typeof ensureSession !== 'function') throw new Error('agent session unavailable on this page');
+              await ensureSession();
+              const providerSel = $('sb-provider');
+              const modelSel = $('sb-model');
+              const ctx = 'Page context: target field says "' + (agentTargetNow() || 'not set') +
+                '"; depth selector says "' + ((($('sc-mode') || {}).value) || 'quick') +
+                '"; the owner states this is authorized scope.';
+              const payload = {
+                messages: [
+                  { role: 'system', content: AGENT_SYSTEM },
+                  { role: 'user', content: ctx }
+                ].concat(agentLog.slice(-8).map((m) => ({ role: m.role, content: m.content }))),
+                sessionId: sessionId,
+                provider: (providerSel && providerSel.value) || 'ollama',
+                model: (modelSel && modelSel.value) || undefined,
+                stream: true,
+                cwd: '/tmp'
+              };
+              const res = await fetch(API + '/api/agent/run', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) });
+              if (!res.ok) throw new Error(res.status + ' ' + res.statusText);
+              const reader = res.body.getReader();
+              const dec = new TextDecoder();
+              let buf = '';
+              while (true) {
+                const { done, value } = await reader.read();
+                if (done) break;
+                buf += dec.decode(value, { stream: true });
+                const lines = buf.split('\n'); buf = lines.pop();
+                for (const line of lines) {
+                  if (line.indexOf('data: ') !== 0) continue;
+                  let evt; try { evt = JSON.parse(line.slice(6)); } catch (_) { continue; }
+                  if (evt.type === 'delta' || evt.type === 'content') {
+                    full += evt.content || '';
+                    if (bubble) bubble.textContent = full;
+                    agentScroll();
+                  } else if (evt.type === 'tool_call_start' || evt.type === 'tool_use') {
+                    agentState('tool: ' + (evt.tool_name || evt.tool || 'tool'));
+                  } else if (evt.type === 'error') {
+                    full += '\n[error] ' + (evt.error || evt.message || 'unknown');
+                    if (bubble) bubble.textContent = full;
+                    agentScroll();
+                  }
+                }
+              }
+              if (!full) full = '(no response)';
+              agentLog.push({ role: 'assistant', content: full });
+              if (bubble) bubble.textContent = full;
+              agentScroll();
+              const plan = agentParsePlan(full);
+              if (plan) agentApplyPlan(plan);
+            } catch (err) {
+              const msg = 'Agent error: ' + (err && err.message ? err.message : 'unknown');
+              if (bubble) bubble.textContent = msg;
+              agentLog.push({ role: 'assistant', content: msg });
+              addLine('[SC AGENT] ' + msg, '#ff6b6b');
+              agentState('error');
+            } finally {
+              agentBusy = false;
+              agentDot('');
+              if (!agentPlan) agentState('ready');
+              if (sendBtn) sendBtn.disabled = false;
+            }
+          }
+
+          function agentExecute() {
+            const modeSel = $('sc-mode');
+            const mode = agentPlan ? agentPlan.mode : (modeSel ? modeSel.value : 'quick');
+            agentBriefed = false;
+            if (mode === 'full') {
+              // Full runs the invasive checks: route through the page's own
+              // two-click confirmation instead of starting behind the owner.
+              const runBtn = $('sc-run');
+              if (runBtn) { runBtn.click(); return; }
+            }
+            start(mode);
+          }
+
+          async function agentPrevent() {
+            const rec = run || (store.runs && store.runs[0]);
+            if (!rec) { agentBubble('agent', 'Run an assessment first — I brief prevention from the findings the tools actually printed, not from guesses.'); return; }
+            const c = countsOf(rec);
+            const lines = (rec.findings || []).slice(0, 15).map((f) => '- [' + f.sev + '] ' + f.title + (f.evidence ? ' — ' + String(f.evidence).slice(0, 110) : ''));
+            const brief = 'Assessment finished on ' + rec.target + ' (' + modeLabel(rec.mode) + '). Checks: ' + c.done + '/' + c.checks +
+              '. Findings: ' + c.findings + ' (' + c.critical + ' critical, ' + c.high + ' high, ' + c.medium + ' medium, ' + c.low + ' low, ' + c.info + ' info).\n' +
+              (lines.length ? lines.join('\n') : 'No findings were derived from the tool output.') +
+              '\n\nWrite the prevention brief: fix-now / fix-this-week / policy, one line each, naming the exact control. Then one fenced json block exactly {"prevention":[{"action":"...","severity":"high"}]}.';
+            await agentAsk(brief);
+          }
+
+          // ── wiring ─────────────────────────────────────────────────
+          function wire() {
+            loadStore();
+            renderResults(store.runs[0] || null);
+
+            const runBtn = $('sc-run');
+            const stopBtn = $('sc-stop');
+            const modeSel = $('sc-mode');
+
+            if (runBtn) {
+              runBtn.addEventListener('click', () => {
+                const mode = modeSel ? modeSel.value : 'quick';
+                const input = $('hack-target-input');
+                const target = (((input && input.value) || currentTarget || '').trim());
+                // A full assessment runs the invasive checks, so it asks for a
+                // second click that names the target it is about to scan.
+                if (mode === 'full' && target) {
+                  if (!armed || armed.target !== target || armed.mode !== mode) {
+                    armed = { target: target, mode: mode };
+                    runBtn.textContent = '▶ Confirm: ' + target;
+                    clearTimeout(armTimer);
+                    armTimer = setTimeout(() => {
+                      armed = null;
+                      runBtn.textContent = '▶ Run Assessment';
+                    }, 8000);
+                    setStatus('Full assessment runs the invasive checks on <b>' + esc(target) + '</b>. Click again to confirm.');
+                    return;
+                  }
+                }
+                armed = null;
+                clearTimeout(armTimer);
+                runBtn.textContent = '▶ Run Assessment';
+                start(mode);
+              });
+            }
+            if (stopBtn) stopBtn.addEventListener('click', stop);
+            const resBtn = $('sc-results'); if (resBtn) resBtn.addEventListener('click', openResults);
+            const expBtn = $('sc-export'); if (expBtn) expBtn.addEventListener('click', exportReport);
+            const closeBtn = $('sc-results-close'); if (closeBtn) closeBtn.addEventListener('click', closeResults);
+            const ov = $('sc-results-overlay');
+            if (ov) {
+              ov.addEventListener('click', (e) => { if (e.target === ov) closeResults(); });
+              document.addEventListener('keydown', (e) => {
+                if (e.key === 'Escape' && !ov.classList.contains('hidden')) closeResults();
+              });
+            }
+
+            // ── agent controls ────────────────────────────────────
+            const agHead = $('sc-agent-head');
+            if (agHead) {
+              const toggleAgent = () => {
+                const body = $('sc-agent-body');
+                if (!body) return;
+                const open = !body.classList.toggle('collapsed');
+                agHead.setAttribute('aria-expanded', open ? 'true' : 'false');
+                const caret = agHead.querySelector('.sc-agent-caret');
+                if (caret) caret.textContent = open ? '▾' : '▸';
+              };
+              agHead.addEventListener('click', toggleAgent);
+              agHead.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); toggleAgent(); } });
+            }
+            const agSend = $('sc-agent-send'); if (agSend) agSend.addEventListener('click', () => agentAsk());
+            const agInput = $('sc-agent-input');
+            if (agInput) agInput.addEventListener('keydown', (e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); agentAsk(); } });
+            const agChips = document.querySelectorAll('#sc-agent .sc-agent-chip');
+            for (let i = 0; i < agChips.length; i++) {
+              (function (b) { b.addEventListener('click', () => agentAsk(b.getAttribute('data-prompt') || b.textContent)); })(agChips[i]);
+            }
+            const agGo = $('sc-agent-go'); if (agGo) agGo.addEventListener('click', agentExecute);
+            const agPrev = $('sc-agent-prevent'); if (agPrev) agPrev.addEventListener('click', agentPrevent);
+            const agHard = $('sc-agent-harden'); if (agHard) agHard.addEventListener('click', startPrevention);
+
+            // The PTY stream is the only source of results: a check settles when
+            // its runtime-built marker comes back with an exit code.
+            window.addEventListener('hakster:pty-output', (e) => {
+              if (!run || !capture || run.status !== 'running') return;
+              const d = e.detail || {};
+              if (d.id && d.id !== 'hack-main') return;
+              const chunk = d.data ? String(d.data) : '';
+              if (!chunk) return;
+              capture.buf = (capture.buf + chunk).slice(-20000);
+              const re = new RegExp('__HSC_' + run.token + '_(\\d+)_rc(-?\\d+)__');
+              const m = capture.buf.match(re);
+              if (!m) return;
+              capture.buf = capture.buf.replace(m[0], '');
+              const idx = parseInt(m[1], 10);
+              const rc = parseInt(m[2], 10);
+              const chk = run.checks[idx];
+              if (chk && typeof chk._settle === 'function') chk._settle(rc === 0 ? 'ok' : 'error', rc);
+            });
+          }
+
+          if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', wire, { once: true });
+          else wire();
+
+          return {
+            start: start,
+            stop: stop,
+            agentAsk: agentAsk,
+            agentPrevent: agentPrevent,
+            startPrevention: startPrevention,
+            agentPlan: () => agentPlan,
+            openResults: openResults,
+            exportReport: exportReport,
+            state: () => (run ? { id: run.id, target: run.target, mode: run.mode, status: run.status, counts: countsOf(run) } : { status: 'idle', savedRuns: store.runs.length }),
+            lastRun: () => (run || (store.runs && store.runs[0]) || null)
+          };
+        })();
+        window.HaksterSecurityCenter = SecurityCenter;
       })();
     </script>
   </body>

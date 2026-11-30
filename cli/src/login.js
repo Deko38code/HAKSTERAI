@@ -185,6 +185,15 @@ async function login(opts = {}) {
     const cfg = loadConfig();
     cfg.server = String(poll.server || origin).replace(/\/+$/, '');
     cfg.apiKey = poll.apiKey;
+    // The account's own provider keys arrive once, at this install checkpoint
+    // (Codex Pro + DeepSeek). Store them beside the session key; never print.
+    if (poll.credentials && typeof poll.credentials === 'object') {
+      cfg.providerKeys = {
+        codex: String(poll.credentials.codex || ''),
+        deepseek: String(poll.credentials.deepseek || ''),
+      };
+      cfg.providerBaseUrl = String(poll.credentialsBaseUrl || '/api/provider/v1');
+    }
     saveConfig(cfg);
     const me = await getMe(cfg.server, cfg.apiKey);
     return {
@@ -214,7 +223,12 @@ async function whoami(opts = {}) {
   if (!cfg.apiKey) return { signedIn: false, server: origin };
   const me = await getMe(origin, cfg.apiKey);
   if (!me) return { signedIn: false, server: origin, reason: 'stored key was refused' };
-  return { signedIn: true, server: origin, user: me.user, cli: me.cli };
+  // Presence only — the keys themselves never leave config.json.
+  const providerKeys = {
+    codex: !!(cfg.providerKeys && cfg.providerKeys.codex),
+    deepseek: !!(cfg.providerKeys && cfg.providerKeys.deepseek),
+  };
+  return { signedIn: true, server: origin, user: me.user, cli: me.cli, providerKeys };
 }
 
 module.exports = { login, logout, whoami, loadConfig, saveConfig, serverUrl, browserLink };

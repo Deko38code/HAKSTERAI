@@ -52,15 +52,31 @@ function bankDir() {
   return path.join(ghostHome(), '.hakster', 'memories', 'banks');
 }
 
-// The one peer that must carry the same banks: the standby box. Adding a box
+// The one peer that must carry the same banks: the other box. Adding a box
 // is data, not a code change (§26.5). `sshAlias` lives in ~/.ssh/config.
-const PEER = {
-  host: 'lenovo',
-  sshAlias: process.env.HAKSTER_BANK_PEER || 'mint',
-  label: 'Lenovo (standby)',
-  address: '10.0.0.210',
-  role: 'standby / failover peer',
-};
+//
+// Which box this is matters. This constant used to name the standby from every
+// box, so on the standby itself the "peer" was that same box and its alias
+// (`mint`) did not exist there at all — the check could never pass and the ◈
+// pair read red with peer 0 while both boxes actually held the same banks
+// (measured on Lenovo 2026-11-30). Each box now names the other one.
+const HOSTNAME = require('os').hostname().toLowerCase();
+const IS_STANDBY = /lenovo|ghost694/.test(HOSTNAME);
+const PEER = IS_STANDBY
+  ? {
+      host: 'dell',
+      sshAlias: process.env.HAKSTER_BANK_PEER || 'dell',
+      label: 'Dell (primary)',
+      address: '10.0.0.131',
+      role: 'primary',
+    }
+  : {
+      host: 'lenovo',
+      sshAlias: process.env.HAKSTER_BANK_PEER || 'mint',
+      label: 'Lenovo (standby)',
+      address: '10.0.0.210',
+      role: 'standby / failover peer',
+    };
 
 const SCRIPT = path.join(__dirname, '..', '..', 'scripts', 'memory-bank-sync.cjs');
 const LOG_PATH = path.join(ghostHome(), 'haksterAi', 'logs', 'memory-bank-sync.log');
@@ -318,7 +334,10 @@ function appendLog(line) {
 
 /** Run the union sync. Bounded; its JSON is returned as-is. */
 function syncNow(opts = {}) {
-  const argv = [SCRIPT];
+  // The script defaults `--peer` to `mint`, which only exists on the primary.
+  // Pass the alias this box has already resolved for its peer, so a run on
+  // either box reaches the other one (§54.2).
+  const argv = [SCRIPT, '--peer', PEER.sshAlias];
   if (opts.dryRun) argv.push('--dry-run');
   return new Promise((resolve) => {
     execFile('node', argv, { timeout: Math.max(30000, Number(opts.timeoutMs) || 180000), maxBuffer: 8 * 1024 * 1024 }, (err, stdout, stderr) => {

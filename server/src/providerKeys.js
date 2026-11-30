@@ -95,9 +95,9 @@ const DEFAULT_REGISTRY = {
       account: 'codex-pro',
       provider: 'codex-cli',
       envVar: 'CODEX_AUTH_JSON (~/.codex/auth.json)',
-      lanes: ['codex-cli'],
+      lanes: ['codex-fast', 'codex-cli'],
       basis: 'cli-auth',
-      note: 'Codex is lane 2 of the waterfall and rides the owner\'s Codex Pro subscription (~/.codex/auth.json), so there is no metered per-token key to store. It still gets its own usage id: every call that lane serves is recorded under it, so Codex usage is measured per key like every other lane, and reads zero when it served nothing.',
+      note: 'Codex is lane 2 of the waterfall (codex-fast, the Responses-API form of the same login, sits at 2 and codex-cli directly behind it) and rides the owner\'s Codex Pro subscription (~/.codex/auth.json), so there is no metered per-token key to store. It still gets its own usage id: every call that lane serves is recorded under it, so Codex usage is measured per key like every other lane, and reads zero when it served nothing.',
       createdAt: '2026-11-26',
     },
     {

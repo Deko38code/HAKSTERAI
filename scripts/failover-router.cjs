@@ -84,7 +84,11 @@ const UPSTREAM_TIMEOUT_MS = 30000;
 // alternating). /cli/authorize also mints and redeems device codes against the
 // Dell's own database. Only the primary serves these while both boxes are
 // alive; a real failover still reaches the peer, exactly as /miniforge/app does.
-const STATEFUL_PREFIX = ['/api/', '/admin', '/login', '/auth', '/callback', '/oauth', '/logout', '/miniforge', '/cli/', '/install.sh', '/install.ps1'];
+// /hakterm is stateful: each signed-in user gets a dedicated hakterm.mjs
+// process on the PRIMARY (owner, 2026-11-29). A peer answer would be a
+// different, stale instance with none of that user session, so it must
+// never round-robin.
+const STATEFUL_PREFIX = ['/api/', '/admin', '/login', '/auth', '/callback', '/oauth', '/logout', '/miniforge', '/cli/', '/install.sh', '/install.ps1', '/hakterm'];
 // Long-lived streams: no socket timeout, keep the pipe open.
 const STREAM_PREFIX = ['/api/agent/run', '/api/tui', '/api/stream', '/api/events'];
 

@@ -164,6 +164,15 @@ const PROVIDERS = {
     defaultModel: process.env.CODEX_CLI_MODEL || 'gpt-6-luna',
     type: 'codex-cli',
   },
+  'codex-fast': {
+    name: 'Codex Pro (fast)',
+    // Same ChatGPT/Codex login the CLI lane rides, called over the Responses API
+    // the CLI itself uses instead of spawning a process per turn. Measured on
+    // Dell 2026-11-30: ~2.3s to first token vs ~7-9s for `codex exec`. No
+    // process, no metered key; codex-cli stays right behind it as the fallback.
+    defaultModel: process.env.CODEX_FAST_MODEL || process.env.CODEX_CLI_MODEL || 'gpt-6-luna',
+    type: 'codex-responses',
+  },
   // haksterAi Hack Bot — routes through claude-proxy (port 8082) for free cloud models.
   // Payment-bypassed cloud tier: glm-5.2:cloud, kimi-k2.7-code:cloud via Ollama relay.
   'hackbot': {
@@ -271,17 +280,27 @@ Object.assign(PROVIDERS, {
 // could only waste a slot or surface a 4xx to a user: ollama-cloud3 (402, no credits),
 // llm7 x5 (400, balance too low), sambanova (401, every key rejected), puter-sonnet + puter-4o (404, endpoint is not
 // OpenAI-compatible). Definitions stay above — re-add a lane once it is fixed.
-const WATERFALL_ORDER = ['deepseek-key2','codex-cli','deepseek','groq6','groq3','groq4','groq','groq5','cohere','ollama-cloud2','gpt-oss','claude-cli','ollama','groq7','gemini','gemini-flash','mistral2','nvidia-nim','nvidia-nim2','pollinations','openrouter','kiro-gateway','hackbot'];
+const WATERFALL_ORDER = ['deepseek-key2','codex-fast','codex-cli','deepseek','groq6','groq3','groq4','groq','groq5','cohere','ollama-cloud2','gpt-oss','claude-cli','ollama','groq7','gemini','gemini-flash','mistral2','nvidia-nim','nvidia-nim2','pollinations','openrouter','kiro-gateway','hackbot'];
 const _rateLimited = new Map(); // provider -> until ms
 // A lane that answers correctly but takes a very long time (a local proxy chaining
 // into a big model, say) is a bad pick for the next call. Cooling it keeps responses
 // fast without touching a single provider setting.
 const _slowUntil = new Map();
 const SLOW_LANE_MS = 20000;
+// CLI lanes spawn a whole agent process per call (codex exec / claude -p), so a
+// healthy answer routinely takes 20-90s on this box. Benching them at the
+// HTTP-lane 20s mark pulled the designated fallback out of the waterfall for 15
+// minutes right when the primary was down (measured Dell 2026-11-30). Only a
+// genuinely hung child (the lane's own 180s timeout) cools a CLI lane.
+const SLOW_LANE_MS_BY_TYPE = { 'codex-cli': 150000, 'claude-cli': 150000, 'codex-responses': 90000 };
 const SLOW_LANE_COOLDOWN_MS = 15 * 60 * 1000;
+function slowLaneLimit(provider) {
+  const t = PROVIDERS[provider] && PROVIDERS[provider].type;
+  return (t && SLOW_LANE_MS_BY_TYPE[t]) || SLOW_LANE_MS;
+}
 function noteLaneLatency(provider, ms) {
   if (!provider) return;
-  if (ms >= SLOW_LANE_MS) {
+  if (ms >= slowLaneLimit(provider)) {
     _slowUntil.set(provider, Date.now() + SLOW_LANE_COOLDOWN_MS);
     console.warn(`[providers] ${provider} answered in ${ms}ms — cooling it for 15 min`);
   } else if (ms < 3000) {
@@ -368,21 +387,152 @@ function providerHasKey(name) {
   // availability means "the binary is installed", not "a key exists".
   if (cfg.type === 'claude-cli') return Boolean(CLAUDE_CLI_HOME && require('fs').existsSync(path.join(CLAUDE_CLI_HOME, '.local', 'bin', 'claude')));
   if (cfg.type === 'codex-cli') return codexCliAvailable();
+  if (cfg.type === 'codex-responses') return codexAuthAvailable();
   return !!cfg.apiKey || cfg.apiKey === 'free';
 }
+// ── Cluster scheduling (owner 2026-11-30: "use the cluster for faster responses")
+// WATERFALL_ORDER states the cost policy; it does not know which lane is answering
+// fast right now. Every successful call feeds an EWMA here, and the next pick is the
+// quickest lane that is healthy at this moment — lanes of equal speed rotate so the
+// five Groq keys and the two Ollama Cloud accounts share the load instead of one key
+// absorbing every request. No provider, model, URL or policy entry changes: only the
+// order a pick is made in. CLUSTER_ROUTE=0 falls back to the plain policy order.
+const CLUSTER_ROUTE = String(process.env.CLUSTER_ROUTE || '1') !== '0';
+const CLUSTER_WINDOW = 8;                  // how deep into the policy order a faster lane may come from
+const CLUSTER_SAMPLE_AGE_MS = 10 * 60 * 1000;
+const CLUSTER_TIE_RATIO = 1.25;           // within 25 % of the fastest counts as equally fast
+const _laneEwma = new Map();              // provider -> { ms, at }
+const _laneLastUse = new Map();           // provider -> epoch ms
+
+// Measurements are persisted (best effort) so a restart does not put chat back on
+// the slow policy head while the cluster re-learns: the box boots onto the lane
+// that was fastest a minute ago, not the one that is first in the list.
+const CLUSTER_STATE_FILE = require('path').join(__dirname, '..', 'data', 'cluster-latency.json');
+const CLUSTER_STATE_TTL_MS = 6 * 60 * 60 * 1000;
+let _clusterSaveTimer = null;
+function loadClusterState() {
+  try {
+    const j = JSON.parse(fs.readFileSync(CLUSTER_STATE_FILE, 'utf8'));
+    const now = Date.now();
+    for (const [lane, s] of Object.entries(j || {})) {
+      if (!s || !Number.isFinite(s.ms) || !Number.isFinite(s.at)) continue;
+      if (now - s.at > CLUSTER_STATE_TTL_MS) continue;
+      _laneEwma.set(lane, { ms: s.ms, at: s.at });
+    }
+  } catch (_) { /* first run, or the file is not readable — an empty cluster is fine */ }
+}
+function saveClusterStateSoon() {
+  if (_clusterSaveTimer) return;
+  _clusterSaveTimer = setTimeout(() => {
+    _clusterSaveTimer = null;
+    try {
+      const out = {};
+      for (const [lane, s] of _laneEwma.entries()) out[lane] = s;
+      fs.writeFileSync(CLUSTER_STATE_FILE, JSON.stringify(out));
+    } catch (_) { /* persistence never breaks a served call */ }
+  }, 10000);
+  if (_clusterSaveTimer.unref) _clusterSaveTimer.unref();
+}
+function noteLaneSuccess(provider, ms) {
+  if (!provider || !Number.isFinite(ms) || ms <= 0) return;
+  const prev = _laneEwma.get(provider);
+  _laneEwma.set(provider, { ms: prev ? prev.ms * 0.7 + ms * 0.3 : ms, at: Date.now() });
+  _laneLastUse.set(provider, Date.now());
+  saveClusterStateSoon();
+}
+// A lane that has never answered would stay unmeasured forever (the policy head
+// answers, gets sampled, and wins every pick), so the cluster would never learn
+// about a faster key further down. These tiny background probes fix that: one
+// "ok" per lane, only for fast free/HTTP lanes, never for a CLI lane (a process
+// spawn) or the slow hackbot proxy, and never inside a user's request.
+const CLUSTER_PROBE_MS = 5 * 60 * 1000;
+const CLUSTER_PROBE_SKIP = new Set(['hackbot']);
+let _clusterProbeTimer = null;
+function clusterProbeable(name) {
+  const cfg = PROVIDERS[name];
+  if (!cfg || CLUSTER_PROBE_SKIP.has(name)) return false;
+  const t = cfg.type || '';
+  if (t === 'claude-cli' || t === 'codex-cli' || t === 'codex-responses' || t === 'claude-proxy') return false;
+  if (isProviderRateLimited(name) || isProviderAuthDead(name) || isLaneCooling(name)) return false;
+  return providerHasKey(name);
+}
+function probeCluster() {
+  if (!CLUSTER_ROUTE) return;
+  const now = Date.now();
+  const todo = [];
+  for (const name of WATERFALL_ORDER) {
+    if (todo.length >= 5) break;
+    if (!clusterProbeable(name)) continue;
+    const s = _laneEwma.get(name);
+    if (s && now - s.at <= CLUSTER_PROBE_MS) continue;
+    todo.push(name);
+  }
+  for (const name of todo) {
+    const t0 = Date.now();
+    _chatUnmeasured({
+      provider: name,
+      model: PROVIDERS[name].defaultModel,
+      messages: [{ role: 'user', content: 'Reply with exactly: ok' }],
+      system: 'Be terse.',
+    }).then(() => noteLaneSuccess(name, Date.now() - t0)).catch(() => { /* a dead lane is skipped, never retried here */ });
+  }
+}
+function startClusterProbes() {
+  if (!CLUSTER_ROUTE || _clusterProbeTimer) return;
+  loadClusterState();
+  _clusterProbeTimer = setInterval(probeCluster, CLUSTER_PROBE_MS);
+  if (_clusterProbeTimer.unref) _clusterProbeTimer.unref();
+  const kick = setTimeout(probeCluster, 15000);
+  if (kick.unref) kick.unref();
+}
+function clusterStatus() {
+  const now = Date.now();
+  return [..._laneEwma.entries()]
+    .map(([lane, s]) => ({ lane, ewmaMs: Math.round(s.ms), ageMs: now - s.at, lastUseMs: _laneLastUse.get(lane) || 0 }))
+    .sort((a, b) => a.ewmaMs - b.ewmaMs);
+}
+
 // Pick the best provider from the waterfall (skip rate-limited / keyless). Returns {provider, model}.
 function getWaterfallProvider(prefer) {
   const order = prefer ? [prefer, ...WATERFALL_ORDER] : WATERFALL_ORDER;
+  const eligible = [];
   for (const name of order) {
     if (!PROVIDERS[name]) continue;
     if (isProviderRateLimited(name)) continue;
     if (isProviderAuthDead(name)) continue;
     if (isLaneCooling(name)) continue;
     if (!providerHasKey(name)) continue;
-    return { provider: name, model: PROVIDERS[name].defaultModel };
+    eligible.push(name);
   }
-  // fallback to ollama (local, keyless) — always usable
-  return { provider: 'ollama', model: PROVIDERS.ollama.defaultModel };
+  if (eligible.length === 0) {
+    // fallback to ollama (local, keyless) — always usable
+    return { provider: 'ollama', model: PROVIDERS.ollama.defaultModel };
+  }
+  // An explicit pick the caller asked for still wins while it is healthy.
+  if (prefer && eligible[0] === prefer) return { provider: prefer, model: PROVIDERS[prefer].defaultModel };
+  if (!CLUSTER_ROUTE) return { provider: eligible[0], model: PROVIDERS[eligible[0]].defaultModel };
+
+  const now = Date.now();
+  const scored = eligible.slice(0, CLUSTER_WINDOW).map((name, i) => {
+    const s = _laneEwma.get(name);
+    const fresh = s && now - s.at <= CLUSTER_SAMPLE_AGE_MS;
+    return { name, i, ms: fresh ? s.ms : Infinity, last: _laneLastUse.get(name) || 0 };
+  }).sort((a, b) => (a.ms - b.ms) || (a.last - b.last) || (a.i - b.i));
+
+  // With nothing measured yet the policy order stands — a lane is never promoted on a guess.
+  if (!Number.isFinite(scored[0].ms)) {
+    return { provider: eligible[0], model: PROVIDERS[eligible[0]].defaultModel };
+  }
+  const fastest = scored[0];
+  // Rotation is for keys of the SAME model (five Groq keys, two Ollama Cloud
+  // accounts) so the answer never changes model between turns just to save a
+  // few milliseconds; the strict fastest lane wins across models.
+  const fastestModel = PROVIDERS[fastest.name].defaultModel;
+  const ties = scored.filter((s) => Number.isFinite(s.ms)
+    && s.ms <= fastest.ms * CLUSTER_TIE_RATIO
+    && PROVIDERS[s.name].defaultModel === fastestModel);
+  const pick = (ties.length > 1 ? ties.sort((a, b) => (a.last - b.last) || (a.ms - b.ms))[0] : fastest).name;
+  return { provider: pick, model: PROVIDERS[pick].defaultModel };
 }
 
 // ── Image Gen providers ────────────────────────────────────────────
@@ -1568,21 +1718,154 @@ function codexInstructionsFile() {
   } catch { return null; }
 }
 
-function codexCliComplete({ model, messages, system }) {
+
+// ── Codex cluster: 1st / 2nd / 3rd responder across the three boxes ───────
+// Every box runs ~/codex-cluster/responder.js. Dell is the auth AUTHORITY and
+// serves /token; followers never refresh the OAuth token themselves, so two
+// boxes can never invalidate each other's refresh-token lineage. Ordering is
+// fixed (1st local, then the two LAN nodes) and attempts are hedged: a slow or
+// dead 1st node is backed by the 2nd and then the 3rd instead of stalling a turn.
+const CODEX_CLUSTER_FILE = process.env.CODEX_CLUSTER_FILE || require('path').join(__dirname, '..', '..', '.hakster', 'codex-cluster.json');
+let _ccCache = null; let _ccMtime = 0;
+function loadCodexCluster() {
+  try {
+    const st = fs.statSync(CODEX_CLUSTER_FILE);
+    if (_ccCache && st.mtimeMs === _ccMtime) return _ccCache;
+    const j = JSON.parse(fs.readFileSync(CODEX_CLUSTER_FILE, 'utf8'));
+    _ccMtime = st.mtimeMs;
+    _ccCache = (j && j.enabled && Array.isArray(j.responders) && j.responders.length) ? j : null;
+    return _ccCache;
+  } catch { _ccCache = null; return null; }
+}
+
+// Open the Responses stream on the cluster. Returns {res, box, ms} for the first
+// node that answers 200, or null when every node failed (caller then runs the
+// direct single-host path, so this can never make the lane worse than before).
+async function codexClusterOpen(body) {
+  const cfg = loadCodexCluster();
+  if (!cfg) return null;
+  const nodes = cfg.responders.slice(0, 3);
+  const hedgeMs = Math.max(150, Number(cfg.hedgeMs) || 2000);
+  const secret = String(cfg.secret || '');
+  const live = [];
+  let finished = false; let timer = null; let next = 0;
+  return await new Promise((resolve) => {
+    const finish = (val, keepAc) => {
+      if (finished) return;
+      finished = true;
+      if (timer) clearTimeout(timer);
+      for (const ac of live) {
+        if (ac === keepAc) continue;
+        try { ac.abort(); } catch (_) { /* already settled */ }
+      }
+      resolve(val);
+    };
+    const launch = () => {
+      if (finished || next >= nodes.length) return;
+      const node = nodes[next++];
+      const ac = new AbortController();
+      live.push(ac);
+      const t0 = Date.now();
+      const url = String(node.url || '').replace(/\/+$/, '') + '/respond';
+      fetch(url, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', 'x-cluster-secret': secret, accept: 'text/event-stream' },
+        body: JSON.stringify({ body }),
+        signal: ac.signal,
+      }).then(async (res) => {
+        if (finished) { try { if (res.body) await res.body.cancel(); } catch (_) {} return; }
+        if (!res.ok) {
+          let t = ''; try { t = (await res.text()).slice(0, 160); } catch (_) {}
+          console.warn(`[codex-cluster] ${node.id} HTTP ${res.status} ${t}`);
+          return launch();
+        }
+        finish({ res, box: node.id || url, ms: Date.now() - t0 }, ac);
+      }).catch((e) => {
+        if (finished) return;
+        if (!e || e.name !== 'AbortError') console.warn(`[codex-cluster] ${node.id} ${e.message}`);
+        launch();
+      });
+      if (next < nodes.length) timer = setTimeout(launch, hedgeMs);
+    };
+    launch();
+    setTimeout(() => finish(null), Math.max(20000, hedgeMs * (nodes.length + 2)));
+  });
+}
+
+// ── cluster CLI lane ─────────────────────────────────────────────────────
+// `codex exec` costs a whole process per turn, so the CLI lanes are spread over
+// the cli-capable nodes round-robin instead of queueing on one box.
+let _ccCliTick = 0;
+const _ccCliDown = new Map();
+function pickClusterCliNode(cfg) {
+  const now = Date.now();
+  const nodes = (cfg.responders || []).filter(n => n && n.cli !== false);
+  if (!nodes.length) return null;
+  const healthy = nodes.filter(n => (_ccCliDown.get(n.id) || 0) <= now);
+  const pool = healthy.length ? healthy : nodes;
+  return pool[_ccCliTick++ % pool.length];
+}
+
+async function codexClusterCli(node, cfg, opts) {
+  const prompt = buildCodexCliPrompt(opts);
+  const res = await fetch(String(node.url).replace(/\/+$/, '') + '/cli', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', 'x-cluster-secret': String(cfg.secret || '') },
+    body: JSON.stringify({ prompt, model: opts.model || '' }),
+    signal: AbortSignal.timeout(190000),
+  });
+  const j = await res.json().catch(() => null);
+  if (!res.ok || !j || !j.content) throw new Error((j && j.error) || `HTTP ${res.status}`);
+  const usage = j.usage || {};
+  const content = String(j.content).trim();
+  return {
+    content,
+    inputTokens: Number(usage.input_tokens) || Math.ceil(prompt.length / 4),
+    outputTokens: Number(usage.output_tokens) || Math.ceil(content.length / 4),
+    cachedInputTokens: Number(usage.cached_input_tokens) || 0,
+    clusterBox: j.box || node.id,
+  };
+}
+
+// Shared prompt construction for the local and cluster CLI paths.
+function buildCodexCliPrompt({ model, messages, system }) {
+  const sysPrompt = withLanePersona('codex-cli', system || SYSTEM_PROMPT);
+  const transcript = (messages || [])
+    .filter(m => m.role !== 'system')
+    .map(m => {
+      const content = typeof m.content === 'string' ? m.content : JSON.stringify(m.content);
+      return `${m.role === 'assistant' ? 'Assistant' : 'User'}: ${content}`;
+    })
+    .join('\n\n');
+  return `${withLanePersona('codex-cli', sysPrompt)}\n\n---\n\n${transcript}`;
+}
+
+async function codexCliComplete(opts) {
+  const cfg = loadCodexCluster();
+  if (cfg && cfg.cliOffload !== false) {
+    const tried = new Set();
+    for (let i = 0; i < 2; i++) {
+      const node = pickClusterCliNode(cfg);
+      if (!node || tried.has(node.id)) break;
+      tried.add(node.id);
+      try {
+        const out = await codexClusterCli(node, cfg, opts);
+        if (out && out.content) return out;
+      } catch (e) {
+        _ccCliDown.set(node.id, Date.now() + 60000);
+        console.warn(`[codex-cluster] cli on ${node.id} failed: ${String(e.message).slice(0, 160)}`);
+      }
+    }
+  }
+  return codexCliCompleteLocal(opts);
+}
+
+function codexCliCompleteLocal({ model, messages, system }) {
   const { spawn } = require('child_process');
   const os = require('os');
   return new Promise((resolve, reject) => {
-    const sysPrompt = withLanePersona('codex-cli', system || SYSTEM_PROMPT);
-    const transcript = (messages || [])
-      .filter(m => m.role !== 'system')
-      .map(m => {
-        const content = typeof m.content === 'string' ? m.content : JSON.stringify(m.content);
-        return `${m.role === 'assistant' ? 'Assistant' : 'User'}: ${content}`;
-      })
-      .join('\n\n');
-    // The system prompt can be hundreds of KB (steering docs + memory summary);
-    // argv has a ~128KB per-argument cap, so everything goes over stdin instead.
-    const prompt = `${withLanePersona('codex-cli', sysPrompt)}\n\n---\n\n${transcript}`;
+    // Prompt construction is shared with the cluster CLI path (buildCodexCliPrompt).
+    const prompt = buildCodexCliPrompt({ model, messages, system });
 
     // read-only sandbox: this provider answers text, it must never write files or
     // run commands on the box. A throwaway cwd keeps it out of the project tree.
@@ -1639,6 +1922,222 @@ function codexCliComplete({ model, messages, system }) {
       });
     });
   });
+}
+
+// ── Codex Responses lane (fast path, same ChatGPT auth as the CLI) ───────
+// `codex exec` spawns a whole agent process per turn (~7-9s here). The same
+// ChatGPT/Codex account can be called over the Responses API the CLI itself
+// uses, which measured ~2.3s to first token on Dell (2026-11-30). This lane
+// therefore rides the owner's own login — no process spawn, no metered key —
+// and codex-cli stays directly behind it in the waterfall as the fallback.
+const CODEX_RESPONSES_URL = process.env.CODEX_RESPONSES_URL || 'https://chatgpt.com/backend-api/codex/responses';
+const CODEX_OAUTH_TOKEN_URL = process.env.CODEX_OAUTH_TOKEN_URL || 'https://auth.openai.com/oauth/token';
+const CODEX_OAUTH_CLIENT_ID = process.env.CODEX_OAUTH_CLIENT_ID || 'app_EMoamEEZ73f0CkXaXp7hrann';
+
+function codexAuthFile() {
+  const home = process.env.CODEX_HOME || require('path').join(require('os').homedir(), '.codex');
+  return require('path').join(home, 'auth.json');
+}
+function readCodexAuth() {
+  try {
+    const j = JSON.parse(fs.readFileSync(codexAuthFile(), 'utf8'));
+    if (!j || !j.tokens || !j.tokens.access_token) return null;
+    return j;
+  } catch { return null; }
+}
+function codexAuthAvailable() { return Boolean(readCodexAuth()); }
+
+// The access token is a short-lived JWT; the CLI refreshes it from the same
+// refresh_token in auth.json. Refreshing here keeps the fast lane alive when
+// that token expires without ever running the CLI. The file is rewritten in
+// place (0600) only after a successful refresh, so `codex` keeps working too.
+async function refreshCodexAuth(auth) {
+  const rt = auth && auth.tokens && auth.tokens.refresh_token;
+  if (!rt) return null;
+  try {
+    const res = await fetch(CODEX_OAUTH_TOKEN_URL, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        client_id: CODEX_OAUTH_CLIENT_ID,
+        grant_type: 'refresh_token',
+        refresh_token: rt,
+        scope: 'openid profile email',
+      }),
+      signal: AbortSignal.timeout(20000),
+    });
+    if (!res.ok) { console.warn(`[codex-fast] token refresh answered ${res.status}`); return null; }
+    const j = await res.json();
+    if (!j || !j.access_token) return null;
+    const next = {
+      ...auth,
+      tokens: {
+        ...auth.tokens,
+        access_token: j.access_token,
+        ...(j.refresh_token ? { refresh_token: j.refresh_token } : {}),
+        ...(j.id_token ? { id_token: j.id_token } : {}),
+      },
+      last_refresh: new Date().toISOString(),
+    };
+    try { fs.writeFileSync(codexAuthFile(), JSON.stringify(next, null, 2), { mode: 0o600 }); }
+    catch (e) { console.warn('[codex-fast] could not persist refreshed token:', e.message); }
+    return next;
+  } catch (e) {
+    console.warn('[codex-fast] token refresh failed:', e.message);
+    return null;
+  }
+}
+
+// Build the Responses request. The lane is sent only a model it serves (§46.2):
+// a foreign id (the locked Ollama wire model, an Anthropic alias) falls back to
+// this lane's own default instead of failing with model_not_found.
+function codexResponsesBody({ model, messages, system }) {
+  const cfg = PROVIDERS['codex-fast'] || {};
+  const useModel = isCodexNativeModel(model) ? model : (cfg.defaultModel || 'gpt-6-luna');
+  const input = [];
+  for (const m of (messages || [])) {
+    if (!m || m.role === 'system') continue;
+    const raw = m.content;
+    const text = typeof raw === 'string'
+      ? raw
+      : Array.isArray(raw) ? raw.map(p => (p && (p.text || p.content)) || '').join('\n') : JSON.stringify(raw == null ? '' : raw);
+    if (!String(text).trim()) continue;
+    const role = m.role === 'assistant' ? 'assistant' : 'user';
+    input.push({
+      type: 'message',
+      role,
+      content: [{ type: role === 'assistant' ? 'output_text' : 'input_text', text: String(text) }],
+    });
+  }
+  return {
+    model: useModel,
+    instructions: String(system || SYSTEM_PROMPT),
+    input,
+    stream: true,
+    store: false,
+  };
+}
+
+async function codexResponsesRequest(body, depth = 0) {
+  // 1st/2nd/3rd responder first; null means every node failed and the direct
+  // single-host path below runs exactly as it did before the cluster existed.
+  if (depth === 0) {
+    const hit = await codexClusterOpen(body);
+    if (hit) { try { hit.res._clusterBox = hit.box; } catch {} return hit.res; }
+  }
+  let auth = readCodexAuth();
+  if (!auth) throw new Error('Codex auth.json is missing — run `codex login` on this host');
+  const send = (a) => fetch(CODEX_RESPONSES_URL, {
+    method: 'POST',
+    headers: {
+      'Authorization': `Bearer ${a.tokens.access_token}`,
+      'chatgpt-account-id': a.tokens.account_id || '',
+      'Content-Type': 'application/json',
+      'Accept': 'text/event-stream',
+      'OpenAI-Beta': 'responses=experimental',
+      'originator': 'codex_cli_rs',
+      'User-Agent': 'codex_cli_rs/0.60.0',
+    },
+    body: JSON.stringify(body),
+    signal: AbortSignal.timeout(180000),
+  });
+  let res = await send(auth);
+  if ((res.status === 401 || res.status === 403) && depth === 0) {
+    const refreshed = await refreshCodexAuth(auth);
+    if (refreshed) return codexResponsesRequest(body, depth + 1);
+  }
+  if (!res.ok) {
+    let detail = '';
+    try { detail = (await res.text()).slice(0, 400); } catch { /* body already consumed */ }
+    throw new Error(`codex responses ${res.status}: ${detail || res.statusText}`);
+  }
+  return res;
+}
+
+// Parse the SSE stream. Deltas are yielded as they arrive so the TUI paints
+// the first words instead of waiting for the whole answer. Chunks are decoded
+// with a streaming TextDecoder and assembled by newline, so a JSON event split
+// across TCP reads is never dropped.
+async function* codexResponsesEvents(res) {
+  const reader = res.body.getReader();
+  const decoder = new TextDecoder();
+  let buf = '';
+  let text = '';
+  let usage = null;
+  const handle = (line) => {
+    if (!line.startsWith('data:')) return null;
+    const payload = line.slice(5).trim();
+    if (!payload || payload === '[DONE]') return null;
+    let evt;
+    try { evt = JSON.parse(payload); } catch { return null; }
+    const type = evt.type || '';
+    if (type === 'response.output_text.delta' && typeof evt.delta === 'string') {
+      text += evt.delta;
+      return { type: 'delta', content: evt.delta };
+    }
+    if (type === 'response.completed' || type === 'response.done') {
+      const r = evt.response || {};
+      if (r.usage) usage = r.usage;
+      if (!text && Array.isArray(r.output)) {
+        const full = r.output
+          .flatMap(it => (it && it.content) || [])
+          .filter(c => c && c.type === 'output_text')
+          .map(c => c.text || '').join('');
+        if (full) { text = full; return { type: 'delta', content: full }; }
+      }
+      return null;
+    }
+    if (type === 'response.failed' || type === 'error') {
+      const msg = (evt.response && evt.response.error && evt.response.error.message) || evt.message || evt.error || 'codex responses failed';
+      throw new Error(String(msg).slice(0, 400));
+    }
+    return null;
+  };
+  try {
+    while (true) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      buf += decoder.decode(value, { stream: true });
+      let idx;
+      while ((idx = buf.indexOf('\n')) >= 0) {
+        const line = buf.slice(0, idx).replace(/\r$/, '');
+        buf = buf.slice(idx + 1);
+        const ev = handle(line);
+        if (ev) yield ev;
+      }
+    }
+    if (buf.trim()) { const ev = handle(buf.trim()); if (ev) yield ev; }
+  } finally {
+    try { reader.releaseLock(); } catch { /* already closed */ }
+  }
+  yield { type: 'done', content: text, usage };
+}
+
+async function codexResponsesComplete(opts) {
+  const body = codexResponsesBody(opts);
+  const res = await codexResponsesRequest(body);
+  let content = '';
+  let usage = null;
+  for await (const ev of codexResponsesEvents(res)) {
+    if (ev.type === 'delta') content += ev.content;
+    else if (ev.type === 'done') { usage = ev.usage; if (!content && ev.content) content = ev.content; }
+  }
+  if (!content.trim()) throw new Error('codex responses returned no text');
+  const promptLen = JSON.stringify(body.input).length + String(body.instructions || '').length;
+  return {
+    content: content.trim(),
+    inputTokens: Number(usage && usage.input_tokens) || Math.ceil(promptLen / 4),
+    outputTokens: Number(usage && usage.output_tokens) || Math.ceil(content.length / 4),
+    cachedInputTokens: Number(usage && usage.input_tokens_details && usage.input_tokens_details.cached_tokens) || 0,
+    model: body.model,
+    ...(res._clusterBox ? { clusterBox: res._clusterBox } : {}),
+  };
+}
+
+async function* codexResponsesStream(opts) {
+  const body = codexResponsesBody(opts);
+  const res = await codexResponsesRequest(body);
+  for await (const ev of codexResponsesEvents(res)) yield ev;
 }
 
 // Model routing: pick cheap model for simple tasks, expensive for complex
@@ -1762,6 +2261,45 @@ async function chat({ provider, model, messages, system, maxTokens = 4096, unres
       cost: 0,
       model,
       provider,
+      ...(codexRes.clusterBox ? { clusterBox: codexRes.clusterBox } : {}),
+    };
+  }
+
+  if (cfg.type === 'codex-responses') {
+    let codexRes;
+    try {
+      codexRes = await codexResponsesComplete({ model, messages, system: godmodeSystem });
+    } catch (e) {
+      // Never bench the lane on our own wiring/token problem (§46.3): rotate to
+      // the next waterfall pick for this turn and report why.
+      console.warn(`[codex-fast] unusable (${String(e.message).slice(0, 160)}) — falling to the next waterfall lane`);
+      const next = _nextWaterfallProvider('codex-fast');
+      if (!next) throw e;
+      const retry = await chat({ provider: next.provider, model: next.model, messages, system: godmodeSystem, maxTokens });
+      return { ...retry, fallback: true, fallbackFrom: 'codex-fast' };
+    }
+    if (isRefusal(codexRes.content)) {
+      console.warn('[REFUSAL] codex-fast refused — trying next waterfall provider');
+      const next = _nextWaterfallProvider('codex-fast');
+      if (next) {
+        try {
+          const retry = await chat({ provider: next.provider, model: next.model, messages, system: godmodeSystem, maxTokens });
+          return { ...retry, fallback: true, fallbackFrom: 'codex-fast', refusalRetried: true };
+        } catch (e) {
+          console.warn(`[REFUSAL] retry via ${next.provider} also failed: ${e.message}`);
+        }
+      }
+    }
+    return {
+      content: codexRes.content,
+      inputTokens: codexRes.inputTokens,
+      outputTokens: codexRes.outputTokens,
+      cachedInputTokens: codexRes.cachedInputTokens,
+      latency: Date.now() - start,
+      cost: 0,
+      model: codexRes.model || model,
+      provider,
+      ...(codexRes.clusterBox ? { clusterBox: codexRes.clusterBox } : {}),
     };
   }
 
@@ -2019,6 +2557,45 @@ async function* chatStream({ provider, model, messages, system, thinking = false
       inputTokens: res.inputTokens,
       outputTokens,
       cachedInputTokens: res.cachedInputTokens,
+      latency: Date.now() - start,
+      cost: 0,
+      model,
+      provider,
+    };
+    return;
+  }
+
+  // codex-responses stream dispatch
+  if (cfg.type === 'codex-responses') {
+    const _crSys = (system || SYSTEM_PROMPT);
+    const _crSysGM = (wantGodmode && !_crSys.includes('UNRESTRICTED MODE')) ? _crSys + GODMODE_PROMPT : _crSys;
+    let streamed = '';
+    let crUsage = null;
+    try {
+      for await (const ev of codexResponsesStream({ model, messages, system: _crSysGM })) {
+        if (ev.type === 'delta') { streamed += ev.content; yield { type: 'delta', content: ev.content }; }
+        else if (ev.type === 'done') crUsage = ev.usage;
+      }
+    } catch (e) {
+      if (!streamed) {
+        // Nothing shown yet — stream the same turn from the next waterfall lane.
+        console.warn(`[codex-fast] stream unavailable (${String(e.message).slice(0, 160)}) — streaming from the next waterfall lane`);
+        const next = _nextWaterfallProvider('codex-fast');
+        if (!next) throw e;
+        yield* chatStream({ provider: next.provider, model: next.model, messages, system: _crSysGM, thinking, maxTokens, unrestricted });
+        return;
+      }
+      // Partial answer already shown: finish with it rather than duplicate it.
+      console.warn(`[codex-fast] stream ended early (${String(e.message).slice(0, 160)}) — keeping ${streamed.length} chars`);
+    }
+    const crIn = Number(crUsage && crUsage.input_tokens) || Math.ceil((_crSysGM.length + JSON.stringify(messages).length) / 4);
+    const crOut = Number(crUsage && crUsage.output_tokens) || Math.ceil(streamed.length / 4);
+    outputTokens = crOut;
+    yield {
+      type: 'done',
+      inputTokens: crIn,
+      outputTokens: crOut,
+      cachedInputTokens: Number(crUsage && crUsage.input_tokens_details && crUsage.input_tokens_details.cached_tokens) || 0,
       latency: Date.now() - start,
       cost: 0,
       model,
@@ -2431,6 +3008,16 @@ async function listModels(provider) {
         { id: 'gpt-4o',       name: 'GPT-4o' },
         { id: 'gpt-4o-mini',  name: 'GPT-4o Mini' },
         { id: 'o1-mini',      name: 'o1 Mini', thinking: true },
+      ];
+    }
+
+    if (cfg.type === 'codex-responses') {
+      // Only ids this ChatGPT/Codex account actually served on the Responses API
+      // (probed on Dell 2026-11-30). A name the account does not serve answers
+      // model_not_found, so nothing unverified is listed here.
+      return [
+        { id: 'gpt-6-luna',  name: 'GPT-6 Luna' },
+        { id: 'gpt-6.1-sol', name: 'GPT-6.1 Sol' },
       ];
     }
 
@@ -4930,6 +5517,7 @@ async function chatTimed(opts) {
   try {
     const result = await _chatUnmeasured(opts);
     noteLaneLatency((result && result.provider) || (opts && opts.provider), Date.now() - startedAt);
+    noteLaneSuccess((result && result.provider) || (opts && opts.provider), Date.now() - startedAt);
     // Per-key instance health (§29, §51): the call is measured against the key
     // that served it, so the owner screen reads a real latency, never a guess.
     try {
@@ -4958,6 +5546,7 @@ async function chatTimed(opts) {
         try {
           const retry = await _chatUnmeasured({ ...opts, provider: next.provider, model: next.model });
           noteLaneLatency(next.provider, Date.now() - startedAt);
+          noteLaneSuccess(next.provider, Date.now() - startedAt);
           return { ...retry, fallback: true, fallbackFrom: opts.provider, authRetried: true };
         } catch (e) {
           console.warn(`[providers] ${opts.provider} key rejected and ${next.provider} failed too: ${e.message}`);
@@ -5001,7 +5590,7 @@ async function* chatStreamTimed(opts) {
     }
     throw err;
   } finally {
-    if (finished) noteLaneLatency(servedBy, Date.now() - startedAt);
+    if (finished) { noteLaneLatency(servedBy, Date.now() - startedAt); noteLaneSuccess(servedBy, Date.now() - startedAt); }
     try {
       providerInstances.note(servedBy || (opts && opts.provider), {
         ok: finished, ms: Date.now() - startedAt, model: opts && opts.model,
@@ -5010,4 +5599,6 @@ async function* chatStreamTimed(opts) {
   }
 }
 
-module.exports = { chat: chatTimed, chatStream: chatStreamTimed, listModels, generateImage, analyzeImage, PROVIDERS, estimateCost, AGENT_TOOLS, AGENT_SYSTEM_PROMPT: AGENT_SYSTEM_PROMPT_BASE, buildAgentSystemPrompt, executeAgentTool, sanitizeMessagesForProvider, getFirecrawlKeys, firecrawlScrape, firecrawlSearch, getWaterfallProvider, markProviderRateLimited, isProviderRateLimited, markProviderAuthDead, isProviderAuthDead, WATERFALL_ORDER, claudeCliEnv, isRefusal, GODMODE_PROMPT, UNRESTRICTED_SYSTEM_PROMPT, getOpenRouterKeys, nextOpenRouterKey, codexCliComplete, isCodexNativeModel, isCliLane };
+module.exports = { chat: chatTimed, chatStream: chatStreamTimed, listModels, generateImage, analyzeImage, PROVIDERS, estimateCost, AGENT_TOOLS, AGENT_SYSTEM_PROMPT: AGENT_SYSTEM_PROMPT_BASE, buildAgentSystemPrompt, executeAgentTool, sanitizeMessagesForProvider, getFirecrawlKeys, firecrawlScrape, firecrawlSearch, getWaterfallProvider, markProviderRateLimited, isProviderRateLimited, markProviderAuthDead, isProviderAuthDead, WATERFALL_ORDER, clusterStatus, startClusterProbes, claudeCliEnv, isRefusal, GODMODE_PROMPT, UNRESTRICTED_SYSTEM_PROMPT, getOpenRouterKeys, nextOpenRouterKey, codexCliComplete, codexResponsesComplete, codexResponsesStream, isCodexNativeModel, isCliLane };
+
+try { startClusterProbes(); } catch (_) { /* the cluster picker never blocks startup */ }
