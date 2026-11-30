@@ -138,7 +138,15 @@ const tsOf = (e) => Date.parse(e.timestamp || e.bankedAt || '') || 0;
 
 function tokenSet(text) {
   const set = new Set();
-  for (const t of norm(text).split(/[^a-z0-9@._-]+/)) if (t) set.add(t);
+  for (const raw of norm(text).split(/[^a-z0-9@._-]+/)) {
+    // `.` and `-` stay inside a token so an address or a host is one word
+    // (`alpha@example.com`, `api-v2`), but at either END they are sentence
+    // punctuation, not part of the fact: "stream." and "stream" are the same
+    // token. Measured 2026-11-30 — without this, the same sentence banked with
+    // and without a full stop never condensed.
+    const t = raw.replace(/^[.-]+/, '').replace(/[.-]+$/, '');
+    if (t) set.add(t);
+  }
   return set;
 }
 
@@ -300,6 +308,12 @@ function buildIndex(memDir, roots) {
   const add = (rootRel, bankFile, e, archivedAt) => {
     const id = String(e.id || contentKey(e));
     const key = `${rootRel || '_owner'}|${bankFile}|${id}`;
+    // The canonical entry of a merged cluster lives in the active bank AND in
+    // that run's archive. It is one memory, still live: a live row always wins
+    // over its archived copy, so --find never reports a live memory as
+    // archived and the total counts distinct ids rather than copies.
+    const prev = index.entries[key];
+    if (prev && !prev.archivedAt) return;
     const entry = {
       root: rootRel || '', bank: bankFile.replace(/\.json$/, ''), id,
       key: contentKey(e), type: e.type || null,
@@ -363,7 +377,7 @@ function usage(msg) {
     '  --apply   condense token-identical entries, trim at cap, archive every removed entry, rebuild index\n' +
     '  --index   build/refresh the index only (no bank is modified)\n' +
     '  --list    per-bank counts and % of the 300 cap\n' +
-    '  --find q  search the index by id / tag / text, print bank + snippet\n'
+    '  --find q  search the index by #id / tag / bank name / text, print bank + snippet\n'
   );
   process.exit(2);
 }
@@ -411,7 +425,10 @@ function listBanks(memDir, asJson) {
 }
 
 function findInIndex(memDir, q, asJson) {
-  const ql = String(q).toLowerCase();
+  // Accept the form the operator actually types: `#mem_123` reaches the id,
+  // and a bank's own name (`project-facts`) lists that bank's memories.
+  const ql = String(q).toLowerCase().replace(/^#/, '').trim();
+  if (!ql) { process.stdout.write('no memory matched (empty query)\n'); return 0; }
   const indexFile = path.join(memDir, 'bank-index.json');
   let entries = [];
   if (fs.existsSync(indexFile)) {
@@ -430,6 +447,7 @@ function findInIndex(memDir, q, asJson) {
   const hits = entries.filter((e) =>
     String(e.id).toLowerCase().includes(ql) ||
     (e.snippet || '').toLowerCase().includes(ql) ||
+    String(e.bank || '').toLowerCase().includes(ql) ||
     (Array.isArray(e.tags) && e.tags.some((t) => String(t).toLowerCase().includes(ql)))
   );
   if (asJson) { process.stdout.write(`${JSON.stringify({ query: q, hits: hits.length, entries: hits }, null, 2)}\n`); return 0; }
