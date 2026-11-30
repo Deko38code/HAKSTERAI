@@ -157,3 +157,85 @@ html::-webkit-scrollbar-corner { background: #14141d; }
   .hkpay-head, .hkpay-sum, .hkpay-foot { padding-left: 10px; padding-right: 10px; }
   .hkpay-sum-price { font-size: 13px; }
 }
+
+/* ── Floating live checkout panel (owner 2026-11-30) ──────────────────────────
+   Our own Stripe panel floating over our own page — draggable and resizable on
+   desktop, docked as a bottom sheet on a phone (the CineVault live-panel idea).
+   It renders the real embedded Stripe Checkout inside the .hkpay shell and
+   ALWAYS keeps a visible hosted-checkout fallback, so it can never trap a
+   buyer behind a blocked iframe. Additive: no existing card flow changes. */
+#hkfloat-launch {
+  position: fixed; left: 16px; bottom: 16px; z-index: 2147482900;
+  display: inline-flex; align-items: center; gap: 8px;
+  min-height: 44px; padding: 0 16px; border-radius: 999px;
+  border: 1px solid rgba(124,58,237,.55);
+  background: linear-gradient(180deg, rgba(124,58,237,.22), rgba(10,10,15,.95));
+  color: #e2e8f0; font-size: 13px; font-weight: 700; letter-spacing: .01em;
+  cursor: pointer; box-shadow: 0 10px 30px rgba(0,0,0,.45), 0 0 0 1px rgba(124,58,237,.15);
+  backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px);
+  transition: transform .15s ease, box-shadow .15s ease;
+}
+#hkfloat-launch:hover { transform: translateY(-1px); box-shadow: 0 14px 34px rgba(0,0,0,.5), 0 0 22px rgba(124,58,237,.35); }
+@media (max-width: 480px) { #hkfloat-launch { left: 12px; bottom: 12px; padding: 0 14px; font-size: 12px; } }
+
+.hkfloat {
+  position: fixed; left: 16px; bottom: 72px; z-index: 2147483000;
+  display: flex; flex-direction: column;
+  width: 420px; max-width: calc(100vw - 24px);
+  height: 640px; max-height: calc(100vh - 96px);
+  border-radius: 16px; overflow: hidden;
+  border: 1px solid rgba(124,58,237,.5);
+  background: #0b0b12;
+  box-shadow: 0 24px 70px rgba(0,0,0,.65), 0 0 0 1px rgba(124,58,237,.18), 0 0 40px rgba(124,58,237,.18);
+}
+.hkfloat[hidden] { display: none; }
+.hkfloat-head {
+  display: flex; align-items: center; gap: 8px;
+  padding: 10px 12px; cursor: grab; user-select: none;
+  border-bottom: 1px solid rgba(124,58,237,.28);
+  background: linear-gradient(180deg, rgba(124,58,237,.20), rgba(10,10,15,.9));
+}
+.hkfloat-head.dragging { cursor: grabbing; }
+.hkfloat-title { font-size: 12.5px; font-weight: 800; letter-spacing: .02em; color: #e2e8f0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.hkfloat-live { display: inline-flex; align-items: center; gap: 5px; font-size: 9.5px; font-weight: 800; letter-spacing: .08em; color: #00ff41; flex: none; }
+.hkfloat-live i { width: 7px; height: 7px; border-radius: 50%; background: #00ff41; box-shadow: 0 0 8px #00ff41; animation: hkfloat-pulse 1.6s ease-in-out infinite; }
+@keyframes hkfloat-pulse { 0%,100%{opacity:1} 50%{opacity:.35} }
+.hkfloat-spacer { flex: 1; }
+.hkfloat-btn {
+  display: inline-flex; align-items: center; justify-content: center;
+  min-width: 30px; min-height: 30px; padding: 0 8px; border-radius: 8px;
+  border: 1px solid rgba(124,58,237,.35); background: rgba(124,58,237,.10);
+  color: #c084fc; font-size: 12px; font-weight: 700; cursor: pointer;
+  transition: background .15s ease, color .15s ease;
+}
+.hkfloat-btn:hover { background: rgba(124,58,237,.22); color: #e9d5ff; }
+.hkfloat-bar { display: flex; align-items: center; gap: 8px; padding: 8px 12px; border-bottom: 1px solid rgba(148,163,184,.12); }
+.hkfloat-url {
+  flex: 1; min-width: 0; font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 10.5px; color: #7dd3fc; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  background: rgba(2,132,199,.08); border: 1px solid rgba(56,189,248,.25);
+  border-radius: 7px; padding: 5px 8px;
+}
+.hkfloat-select {
+  width: 100%; padding: 7px 9px; border-radius: 8px;
+  border: 1px solid rgba(124,58,237,.35); background: #0f0f18;
+  color: #e2e8f0; font-size: 12px;
+}
+.hkfloat-body { flex: 1; overflow: auto; padding: 12px; display: flex; flex-direction: column; gap: 10px; -webkit-overflow-scrolling: touch; }
+.hkfloat-body .hkpay { margin-top: 0; }
+.hkfloat-fallback { width: 100%; }
+.hkfloat-snap {
+  margin: 0; padding: 8px 10px; border-radius: 8px; font-size: 10.5px; line-height: 1.5;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace; color: #86efac;
+  background: rgba(0,255,65,.06); border: 1px solid rgba(0,255,65,.25);
+  white-space: pre-wrap; word-break: break-all;
+}
+.hkfloat-resize { position: absolute; right: 0; bottom: 0; width: 20px; height: 20px; cursor: nwse-resize; touch-action: none; z-index: 2; }
+.hkfloat-resize::after { content: ''; position: absolute; right: 4px; bottom: 4px; width: 9px; height: 9px; border-right: 2px solid rgba(192,132,252,.6); border-bottom: 2px solid rgba(192,132,252,.6); border-radius: 0 0 3px 0; }
+@media (max-width: 640px) {
+  .hkfloat { left: 0; right: 0; bottom: 0; width: auto; height: auto; max-height: 88vh;
+    border-radius: 16px 16px 0 0; border-left: 0; border-right: 0; border-bottom: 0; }
+  .hkfloat-head { cursor: default; }
+  .hkfloat-resize { display: none; }
+  .hkfloat-body { max-height: calc(88vh - 118px); }
+}

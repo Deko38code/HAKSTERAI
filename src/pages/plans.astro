@@ -116,6 +116,15 @@ import Layout from '../layouts/Layout.astro';
     const featureEmbedWide = (function () {
       try { return window.matchMedia('(min-width: 640px)').matches; } catch (_) { return true; }
     })();
+    // The live catalog as loaded, kept so the floating checkout panel can offer
+    // a plan chooser without refetching. Nothing here is invented — it is the
+    // same rows the grid renders.
+    let _catalog = [];
+    // The single active Stripe EmbeddedCheckout instance on the page (Stripe.js
+    // permits only one). The featured card and the floating panel share it via
+    // destroyHkCheckout(); see mountEmbedded().
+    let _hkCheckout = null;
+    let _hkCheckoutShelf = null;
     // Whether Bitcoin is payable is decided by the server's own provider config,
     // so the ₿ buttons appear only when a payment can actually be created.
     const btcReady = fetch(API + '/api/btc/status', { cache: 'no-store' })
@@ -515,6 +524,17 @@ import Layout from '../layouts/Layout.astro';
       return window.__haksterStripeJs;
     }
 
+    // Tear down the previous embedded checkout before mounting a new one. The
+    // shelf being replaced (keepShelf) is left in place so the caller can reuse
+    // the element; every other stale shell is removed from the page.
+    function destroyHkCheckout(keepShelf) {
+      if (_hkCheckout) { try { _hkCheckout.destroy(); } catch (_) {} _hkCheckout = null; }
+      if (_hkCheckoutShelf && _hkCheckoutShelf !== keepShelf && _hkCheckoutShelf.parentNode) {
+        try { _hkCheckoutShelf.remove(); } catch (_) {}
+      }
+      _hkCheckoutShelf = null;
+    }
+
     async function mountEmbedded(plan, price, shelf, fallbackBtn) {
       const priceKey = price.priceId || price.id;
 
@@ -576,7 +596,17 @@ import Layout from '../layouts/Layout.astro';
           throw new Error(data.error || 'embedded checkout unavailable');
         }
         const Stripe = await loadStripeJs();
+        // Stripe.js allows exactly ONE embedded Checkout instance per page, and
+        // it throws "You cannot have multiple Embedded Checkout objects"
+        // otherwise. The featured card mounts one inline and the floating panel
+        // mounts another, so we keep a single active instance: mounting a new
+        // one destroys the old one and removes its now-empty shell. The old
+        // card's Subscribe button is never hidden (§56), so the card stays
+        // usable — it simply reads like every other card again.
+        destroyHkCheckout(shelf);
         const checkout = await Stripe(data.publishableKey).initEmbeddedCheckout({ clientSecret: data.clientSecret });
+        _hkCheckout = checkout;
+        _hkCheckoutShelf = shelf;
         formEl.textContent = '';
         formEl.classList.add('hkpay-form-ready');
         checkout.mount(formEl);
@@ -694,6 +724,22 @@ import Layout from '../layouts/Layout.astro';
             startCheckout(priceKey, plan.id, btn, seats);
           });
           row.appendChild(btn);
+          // Floating live-checkout panel opener (owner 2026-11-30). Additive:
+          // the Subscribe button above is untouched and still redirects to the
+          // hosted Stripe page exactly as before. This just offers the same
+          // price in our own floating Stripe panel, where the embedded form can
+          // render on any screen. Seat-priced rows are skipped — they need the
+          // seat input, which the panel does not carry.
+          if (p.amount > 0 && !p.perSeat) {
+            const expand = document.createElement('button');
+            expand.type = 'button';
+            expand.className = 'min-h-11 w-11 shrink-0 rounded-lg border border-[#7c3aed]/50 px-2 text-base font-semibold text-[#c084fc] hover:bg-[#7c3aed]/10 transition-colors';
+            expand.title = 'Open in the live checkout panel';
+            expand.setAttribute('aria-label', 'Open ' + (plan.name || plan.id) + ' in the live checkout panel');
+            expand.textContent = '⤢';
+            expand.addEventListener('click', function () { openLivePanel(plan, p); });
+            row.appendChild(expand);
+          }
         }
         priceBox.appendChild(row);
 
@@ -819,6 +865,286 @@ import Layout from '../layouts/Layout.astro';
       return card;
     }
 
+    // ── Floating live checkout panel ────────────────────────────────────────
+    // Owner 2026-11-30: "make our own stripe panel on our page that floats …
+    // like cinevault has an adjustable panel". This is our own panel on our own
+    // page. It renders the real embedded Stripe Checkout inside the .hkpay
+    // shell, shows the live URL it is serving from, offers a plan chooser, and
+    // is draggable + resizable on desktop and a docked sheet on a phone. Every
+    // state keeps a visible hosted-checkout fallback, so a blocked iframe can
+    // never leave a buyer with no way to pay (§56). Nothing here changes any
+    // existing card's Subscribe flow — those still redirect to Stripe as before.
+    let _hkfloat = null;
+
+    function liveUrl() {
+      try { return location.origin + '/plans'; } catch (_) { return 'https://haksterai.com/plans'; }
+    }
+
+    function buildFloat() {
+      const root = document.createElement('div');
+      root.className = 'hkfloat';
+      root.hidden = true;
+      root.setAttribute('role', 'dialog');
+      root.setAttribute('aria-modal', 'false');
+      root.setAttribute('aria-label', 'Live checkout panel');
+
+      // Header — drag handle, live dot, title, copy-url, close.
+      const head = document.createElement('div');
+      head.className = 'hkfloat-head';
+      const title = document.createElement('span');
+      title.className = 'hkfloat-title';
+      title.textContent = '👻 Live checkout';
+      const live = document.createElement('span');
+      live.className = 'hkfloat-live';
+      live.appendChild(document.createElement('i'));
+      live.appendChild(document.createTextNode('LIVE'));
+      const spacer = document.createElement('span');
+      spacer.className = 'hkfloat-spacer';
+      const copyBtn = document.createElement('button');
+      copyBtn.type = 'button';
+      copyBtn.className = 'hkfloat-btn';
+      copyBtn.title = 'Copy the live URL';
+      copyBtn.setAttribute('aria-label', 'Copy the live URL');
+      copyBtn.textContent = '🔗';
+      const closeBtn = document.createElement('button');
+      closeBtn.type = 'button';
+      closeBtn.className = 'hkfloat-btn hkfloat-close';
+      closeBtn.title = 'Close (Esc)';
+      closeBtn.setAttribute('aria-label', 'Close the live checkout panel');
+      closeBtn.textContent = '✕';
+      head.appendChild(title);
+      head.appendChild(live);
+      head.appendChild(spacer);
+      head.appendChild(copyBtn);
+      head.appendChild(closeBtn);
+
+      // Live URL readout + plan chooser.
+      const bar = document.createElement('div');
+      bar.className = 'hkfloat-bar';
+      const urlEl = document.createElement('span');
+      urlEl.className = 'hkfloat-url';
+      urlEl.textContent = liveUrl();
+      bar.appendChild(urlEl);
+
+      const chooser = document.createElement('div');
+      chooser.style.padding = '8px 12px 0';
+      const select = document.createElement('select');
+      select.className = 'hkfloat-select';
+      select.setAttribute('aria-label', 'Choose the plan this panel checks out');
+      chooser.appendChild(select);
+
+      // Body: the .hkpay shell mounts here, then the fallback + snap readout.
+      const body = document.createElement('div');
+      body.className = 'hkfloat-body';
+      const shelf = document.createElement('div');
+      const fallback = document.createElement('button');
+      fallback.type = 'button';
+      fallback.className = 'hkfloat-fallback min-h-11 rounded-lg border border-[#7c3aed]/60 px-4 py-2 text-sm font-semibold text-[#c084fc] hover:bg-[#7c3aed]/10 transition-colors';
+      fallback.textContent = 'Open secure checkout ↗';
+      const snapBtn = document.createElement('button');
+      snapBtn.type = 'button';
+      snapBtn.className = 'hkfloat-btn';
+      snapBtn.style.width = '100%';
+      snapBtn.style.minHeight = '36px';
+      snapBtn.textContent = '📸 Live snap';
+      const snapOut = document.createElement('pre');
+      snapOut.className = 'hkfloat-snap';
+      snapOut.hidden = true;
+      body.appendChild(shelf);
+      body.appendChild(fallback);
+      body.appendChild(snapBtn);
+      body.appendChild(snapOut);
+
+      const resize = document.createElement('div');
+      resize.className = 'hkfloat-resize';
+      resize.setAttribute('aria-hidden', 'true');
+
+      root.appendChild(head);
+      root.appendChild(bar);
+      root.appendChild(chooser);
+      root.appendChild(body);
+      root.appendChild(resize);
+
+      const f = { root: root, head: head, titleEl: title, urlEl: urlEl, select: select,
+        shelf: shelf, fallback: fallback, body: body, snapBtn: snapBtn, snapOut: snapOut,
+        plan: null, price: null };
+
+      closeBtn.addEventListener('click', function () { closeLivePanel(); });
+      copyBtn.addEventListener('click', function () {
+        const u = liveUrl();
+        try {
+          navigator.clipboard.writeText(u).then(function () { copyBtn.textContent = '✓'; },
+            function () { copyBtn.textContent = '🔗'; });
+        } catch (_) {}
+        copyBtn.title = u;
+        setTimeout(function () { copyBtn.textContent = '🔗'; }, 1500);
+      });
+      select.addEventListener('change', function () {
+        const parts = String(select.value).split('|');
+        const pl = _catalog.find(function (x) { return x.id === parts[0]; });
+        if (!pl) return;
+        const pr = (pl.prices || []).find(function (x) { return (x.priceId || x.id) === parts[1]; });
+        if (pr) openLivePanel(pl, pr);
+      });
+      snapBtn.addEventListener('click', function () { snapLivePanel(f); });
+      fallback.addEventListener('click', function () {
+        if (!f.plan || !f.price) return;
+        startCheckout(f.price.priceId || f.price.id, f.plan.id, fallback, 1);
+      });
+      makeDraggable(root, head);
+      makeResizable(root, resize);
+
+      document.body.appendChild(root);
+      return f;
+    }
+
+    function fillChooser(f, plan, price) {
+      if (!f.select) return;
+      f.select.textContent = '';
+      (_catalog || []).forEach(function (pl) {
+        (pl.prices || []).forEach(function (pr) {
+          if (!(pr.amount > 0) || pr.perSeat) return;
+          const o = document.createElement('option');
+          o.value = (pl.id || '') + '|' + (pr.priceId || pr.id || '');
+          o.textContent = (pl.name || pl.id) + ' · ' + money(pr.amount) + (pr.oneTime ? ' once' : perCycle(pr.billingCycle));
+          if (pl === plan && (pr === price || (pr.priceId && pr.priceId === price.priceId))) o.selected = true;
+          f.select.appendChild(o);
+        });
+      });
+    }
+
+    function openLivePanel(plan, price) {
+      if (!plan || !price) return;
+      if (!_hkfloat) _hkfloat = buildFloat();
+      const f = _hkfloat;
+      f.plan = plan;
+      f.price = price;
+      f.titleEl.textContent = '👻 ' + ((plan && plan.name) || 'Live checkout');
+      f.urlEl.textContent = liveUrl();
+      f.urlEl.title = liveUrl();
+      fillChooser(f, plan, price);
+      f.snapOut.hidden = true;
+      f.snapOut.textContent = '';
+      f.fallback.classList.remove('hidden');
+      // Release any instance the panel (or the featured card) was holding before
+      // we reuse this shelf — keeps the "one instance" rule true on every open.
+      destroyHkCheckout(f.shelf);
+      f.shelf.textContent = '';
+      f.root.hidden = false;
+      f.root.setAttribute('aria-hidden', 'false');
+      mountEmbedded(plan, price, f.shelf, f.fallback);
+      try { f.body.scrollTop = 0; } catch (_) {}
+    }
+
+    function closeLivePanel() {
+      if (_hkfloat) {
+        _hkfloat.root.hidden = true;
+        _hkfloat.root.setAttribute('aria-hidden', 'true');
+      }
+    }
+
+    function snapLivePanel(f) {
+      const name = (f.plan && f.plan.name) || '';
+      const amt = f.price ? (f.price.oneTime ? money(f.price.amount) + ' once'
+        : money(f.price.amount) + perCycle(f.price.billingCycle)) : '';
+      const when = new Date().toISOString();
+      const text = 'HaksterAI live checkout snap\n'
+        + 'plan : ' + name + '\n'
+        + 'price: ' + amt + '\n'
+        + 'url  : ' + liveUrl() + '\n'
+        + 'at   : ' + when;
+      f.snapOut.textContent = text;
+      f.snapOut.hidden = false;
+      try { navigator.clipboard.writeText(text); } catch (_) {}
+    }
+
+    function makeDraggable(root, handle) {
+      let sx = 0, sy = 0, ox = 0, oy = 0, dragging = false;
+      handle.addEventListener('pointerdown', function (e) {
+        if (e.target.closest('button, select, a, input')) return;
+        try { if (window.matchMedia('(max-width: 640px)').matches) return; } catch (_) {}
+        const r = root.getBoundingClientRect();
+        sx = e.clientX; sy = e.clientY; ox = r.left; oy = r.top;
+        root.style.left = r.left + 'px';
+        root.style.top = r.top + 'px';
+        root.style.right = 'auto';
+        root.style.bottom = 'auto';
+        dragging = true;
+        handle.classList.add('dragging');
+        try { handle.setPointerCapture(e.pointerId); } catch (_) {}
+        e.preventDefault();
+      });
+      handle.addEventListener('pointermove', function (e) {
+        if (!dragging) return;
+        const nx = Math.max(8, Math.min(window.innerWidth - root.offsetWidth - 8, ox + (e.clientX - sx)));
+        const ny = Math.max(8, Math.min(window.innerHeight - 48, oy + (e.clientY - sy)));
+        root.style.left = nx + 'px';
+        root.style.top = ny + 'px';
+      });
+      function end() { dragging = false; handle.classList.remove('dragging'); }
+      handle.addEventListener('pointerup', end);
+      handle.addEventListener('pointercancel', end);
+    }
+
+    function makeResizable(root, handle) {
+      handle.addEventListener('pointerdown', function (e) {
+        try { if (window.matchMedia('(max-width: 640px)').matches) return; } catch (_) {}
+        const r = root.getBoundingClientRect();
+        const sx = e.clientX, sy = e.clientY, ow = r.width, oh = r.height;
+        root.style.width = ow + 'px';
+        root.style.height = oh + 'px';
+        root.style.left = r.left + 'px';
+        root.style.top = r.top + 'px';
+        root.style.right = 'auto';
+        root.style.bottom = 'auto';
+        try { handle.setPointerCapture(e.pointerId); } catch (_) {}
+        e.preventDefault();
+        function mv(ev) {
+          const nw = Math.max(300, Math.min(window.innerWidth - 16, ow + (ev.clientX - sx)));
+          const nh = Math.max(320, Math.min(window.innerHeight - 24, oh + (ev.clientY - sy)));
+          root.style.width = nw + 'px';
+          root.style.height = nh + 'px';
+        }
+        function up() {
+          window.removeEventListener('pointermove', mv);
+          window.removeEventListener('pointerup', up);
+        }
+        window.addEventListener('pointermove', mv);
+        window.addEventListener('pointerup', up);
+      });
+    }
+
+    // Esc closes the panel from anywhere. The panel has no backdrop — it is a
+    // floating side panel, so an outside click must NOT close it mid-checkout.
+    document.addEventListener('keydown', function (e) {
+      if (e.key === 'Escape' && _hkfloat && !_hkfloat.root.hidden) closeLivePanel();
+    });
+
+    // Floating launcher, bottom-left, so the panel is reachable without hunting
+    // for the ⤢ on a card. It opens the featured plan by default.
+    (function launchFloat() {
+      const b = document.createElement('button');
+      b.id = 'hkfloat-launch';
+      b.type = 'button';
+      b.title = 'Open the live checkout panel';
+      b.innerHTML = '🛒 <span>Live checkout</span>';
+      b.addEventListener('click', function () {
+        const source = _catalog.length ? _catalog : [];
+        let plan = source[FEATURED_INDEX] || source[0];
+        if (!plan) { say('Prices are still loading…', 'bad'); return; }
+        let price = (plan.prices || []).find(function (p) { return p.amount > 0 && !p.perSeat; });
+        if (!price) {
+          for (let i = 0; i < source.length && !price; i++) {
+            const cand = (source[i].prices || []).find(function (p) { return p.amount > 0 && !p.perSeat; });
+            if (cand) { plan = source[i]; price = cand; }
+          }
+        }
+        if (!price) { say('No payable plan is available right now.', 'bad'); return; }
+        openLivePanel(plan, price);
+      });
+      document.body.appendChild(b);
+    })();
+
     // The first call after a server restart can take ~20 s while prices refresh
     // from Stripe. One slow first attempt must not leave the page buttonless, so
     // retry a few times before showing an error.
@@ -835,6 +1161,7 @@ import Layout from '../layouts/Layout.astro';
           if (!plans.length) throw new Error('empty catalog');
           setRenewClaim(plans);
           setPriceRangeClaim(plans);
+          _catalog = plans;
           grid.textContent = '';
           plans.forEach(function (plan, i) { grid.appendChild(planCard(plan, btc, i === FEATURED_INDEX)); });
         })
