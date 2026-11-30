@@ -481,8 +481,13 @@ import Layout from '../layouts/Layout.astro';
       // plan on their own account instead, then continue into the app.
       if (authToken()) {
         say('Payment received — activating your plan...', 'ok');
-        for (let attempt = 0; attempt < 8; attempt++) {
-          if (attempt) await new Promise(function (r) { setTimeout(r, attempt * 1200); });
+        // A team card stores its allowance on the enterprise account plan and a
+        // one-time pack changes credits, not the plan, so `usage.plan` never
+        // equals the plan id the buyer clicked. Waiting for an exact match used
+        // to spin ~33 s ("activating your plan") after a payment that had
+        // already landed. Poll quickly, then say the truth and open the app.
+        for (let attempt = 0; attempt < 4; attempt++) {
+          if (attempt) await new Promise(function (r) { setTimeout(r, 1200); });
           try {
             const res = await fetch(API + '/api/usage', { headers: { 'x-api-key': authToken() }, cache: 'no-store' });
             if (!res.ok) continue;
@@ -499,13 +504,21 @@ import Layout from '../layouts/Layout.astro';
         // Paid, but the plan has not shown up on the account yet. Never tell a
         // paying buyer it failed — tell them the truth and let them continue.
         clearCheckoutParams();
-        say('Payment received. Your plan activates within a minute — reload /build to see it.', 'ok');
+        say('Payment received — opening your dashboard. If your plan still shows the old one there, reload in a few seconds.', 'ok');
         setTimeout(function () { location.href = '/build'; }, 1800);
         return;
       }
 
+      // A session id we cannot use — absent, or a literal {CHECKOUT_SESSION_ID}
+      // template that a redirect-based payment method returned unsubstituted —
+      // used to clear the URL and say NOTHING, so a guest who really paid got a
+      // plain pricing page and no key. Say the one true thing instead.
       const sessionId = params.get('session_id') || '';
-      if (!sessionId) { clearCheckoutParams(); return; }
+      if (!/^cs_(live|test)_[A-Za-z0-9]+$/.test(sessionId)) {
+        clearCheckoutParams();
+        say('Payment received — sign in with the email you paid with to open your account and get your API key.', 'ok');
+        return;
+      }
       say('Payment received — finishing your account...', 'ok');
       // The browser usually gets back here before the paid webhook has landed,
       // so a 404 means "not yet" — retry rather than telling a paying buyer
@@ -649,7 +662,25 @@ import Layout from '../layouts/Layout.astro';
         // card's Subscribe button is never hidden (§56), so the card stays
         // usable — it simply reads like every other card again.
         destroyHkCheckout(shelf);
-        const checkout = await Stripe(data.publishableKey).initEmbeddedCheckout({ clientSecret: data.clientSecret });
+        // Owner 2026-11-30: "the stripe redirects for plans aint working". An
+        // embedded session does NOT redirect on its own — `redirect_on_completion`
+        // defaults to `if_required`, so a card paid in this panel completed
+        // inside the iframe and nothing else happened: no claim, no key for a
+        // guest, no confirmation, no dashboard. `onComplete` fires the moment
+        // Stripe confirms the payment, and we finish the exact handshake every
+        // hosted card uses — the REAL session id (from the event, else the one
+        // this page already holds), on /plans. No template placeholder is
+        // trusted here, so an unsubstituted {CHECKOUT_SESSION_ID} can never be
+        // mistaken for a session.
+        const checkout = await Stripe(data.publishableKey).initEmbeddedCheckout({
+          clientSecret: data.clientSecret,
+          onComplete: function (event) {
+            const sid = String((event && event.sessionId) || data.sessionId || '');
+            const q = 'checkout=success&plan=' + encodeURIComponent(plan.id || '')
+              + (sid ? '&session_id=' + encodeURIComponent(sid) : '');
+            try { window.location.href = '/plans/?' + q; } catch (_) { location.href = '/plans/?' + q; }
+          },
+        });
         _hkCheckout = checkout;
         _hkCheckoutShelf = shelf;
         formEl.textContent = '';
