@@ -39,7 +39,23 @@ import {
  */
 
 const DEFAULT_API = process.env.HAKSTER_API_URL || 'http://localhost:3579';
+
+/* A turn is abandoned for SILENCE, not for duration.
+ *
+ * This was one flat 300 s timer for the whole request, so a turn that was
+ * working perfectly — a long build, a big search, an agent round that keeps
+ * streaming — was cut off at five minutes by the client itself while the
+ * server was still answering. The operator saw the CLI "drop" mid-work.
+ * The server already learned this lesson (AGENT_IDLE_TIMEOUT_MS /
+ * AGENT_HARD_TIMEOUT_MS in server/src/index.js): ten minutes with nothing on
+ * the wire kills the run, forty-five minutes is the absolute ceiling. Mirror
+ * it here so neither end ends a run that is still producing output.
+ */
 const DEFAULT_TIMEOUT_MS = Math.max(30000, Number(process.env.HAKSTER_AGENT_TIMEOUT_MS) || 300000);
+const HARD_TIMEOUT_MS = Math.max(
+  DEFAULT_TIMEOUT_MS,
+  Number(process.env.HAKSTER_AGENT_HARD_TIMEOUT_MS) || 2700000,
+);
 
 /* Auto-reconnect (owner, 2026-11-24: "and add auto reconnect in tui").
  *
@@ -1005,7 +1021,15 @@ export function useAgentStream({
         activeRunIdRef.current = runId;
         const controller = new AbortController();
         abortRef.current = controller;
-        const timeout = setTimeout(() => controller.abort(), DEFAULT_TIMEOUT_MS);
+        // Two clocks, exactly as the server runs them: silence ends the turn,
+        // duration alone does not. bumpIdle() is called for every chunk that
+        // arrives, so only a stream that has genuinely gone quiet hits it.
+        let idleTimer = setTimeout(() => controller.abort(), DEFAULT_TIMEOUT_MS);
+        const bumpIdle = () => {
+          clearTimeout(idleTimer);
+          idleTimer = setTimeout(() => controller.abort(), DEFAULT_TIMEOUT_MS);
+        };
+        const hardTimer = setTimeout(() => controller.abort(), HARD_TIMEOUT_MS);
         try {
           const res = await fetch(`${api}/api/agent/run`, {
             method: 'POST',
@@ -1075,6 +1099,8 @@ export function useAgentStream({
           for (;;) {
             const { value, done } = await reader.read();
             if (done) break;
+            // Output is arriving: the run is alive, so the silence clock restarts.
+            bumpIdle();
             buffer += decoder.decode(value, { stream: true });
 
             // SSE frames are newline-delimited. A partial trailing line stays
@@ -1113,7 +1139,9 @@ export function useAgentStream({
               ok: false,
               aborted: true,
               ...ctx,
-              error: userAbortRef.current ? 'run cancelled' : 'timed out',
+              error: userAbortRef.current
+                ? 'run cancelled'
+                : `no output from the server for ${Math.round(DEFAULT_TIMEOUT_MS / 60000)} min — run abandoned`,
             };
           }
           const transport = isTransportError(e);
@@ -1130,7 +1158,8 @@ export function useAgentStream({
               : ((e && e.message) || 'request failed'),
           };
         } finally {
-          clearTimeout(timeout);
+          clearTimeout(idleTimer);
+          clearTimeout(hardTimer);
         }
       };
 

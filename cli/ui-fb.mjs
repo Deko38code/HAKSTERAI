@@ -6583,6 +6583,10 @@ function trimMessages(list, max = MAX_MESSAGES) {
 // src/hooks/useAgentStream.js
 var DEFAULT_API2 = process.env.HAKSTER_API_URL || "http://localhost:3579";
 var DEFAULT_TIMEOUT_MS = Math.max(3e4, Number(process.env.HAKSTER_AGENT_TIMEOUT_MS) || 3e5);
+var HARD_TIMEOUT_MS = Math.max(
+  DEFAULT_TIMEOUT_MS,
+  Number(process.env.HAKSTER_AGENT_HARD_TIMEOUT_MS) || 27e5
+);
 var RECONNECT_WINDOW_MS = Math.max(5e3, Number(process.env.HAKSTER_RECONNECT_MS) || 6e4);
 var RECONNECT_PROBE_MS = 2500;
 var RECONNECT_MAX_TRIES = 40;
@@ -7215,7 +7219,12 @@ function useAgentStream({
         activeRunIdRef.current = runId;
         const controller = new AbortController();
         abortRef.current = controller;
-        const timeout = setTimeout(() => controller.abort(), DEFAULT_TIMEOUT_MS);
+        let idleTimer = setTimeout(() => controller.abort(), DEFAULT_TIMEOUT_MS);
+        const bumpIdle = () => {
+          clearTimeout(idleTimer);
+          idleTimer = setTimeout(() => controller.abort(), DEFAULT_TIMEOUT_MS);
+        };
+        const hardTimer = setTimeout(() => controller.abort(), HARD_TIMEOUT_MS);
         try {
           const res = await fetch(`${api}/api/agent/run`, {
             method: "POST",
@@ -7274,6 +7283,7 @@ function useAgentStream({
           for (; ; ) {
             const { value, done } = await reader.read();
             if (done) break;
+            bumpIdle();
             buffer += decoder.decode(value, { stream: true });
             let idx;
             while ((idx = buffer.indexOf("\n")) !== -1) {
@@ -7300,7 +7310,7 @@ function useAgentStream({
               ok: false,
               aborted: true,
               ...ctx,
-              error: userAbortRef.current ? "run cancelled" : "timed out"
+              error: userAbortRef.current ? "run cancelled" : `no output from the server for ${Math.round(DEFAULT_TIMEOUT_MS / 6e4)} min \u2014 run abandoned`
             };
           }
           const transport = isTransportError(e);
@@ -7315,7 +7325,8 @@ function useAgentStream({
             error: transport ? `cannot reach ${api} (${e && e.message || "fetch failed"})` : e && e.message || "request failed"
           };
         } finally {
-          clearTimeout(timeout);
+          clearTimeout(idleTimer);
+          clearTimeout(hardTimer);
         }
       };
       const runAttempt = async (target) => {
