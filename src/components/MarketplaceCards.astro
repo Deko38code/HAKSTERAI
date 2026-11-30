@@ -132,7 +132,7 @@
     // Same checkout the plans page and the Telegram mini app use: a signed-in
     // buyer sends their key; a signed-out buyer goes to Stripe, which collects
     // the email and the paid webhook creates the account.
-    async function startCheckout(priceId, planId, btn, note) {
+    async function startCheckout(priceId, planId, btn, note, seats) {
       const token = authToken();
       const original = btn.textContent;
       btn.disabled = true;
@@ -142,7 +142,7 @@
         const res = await fetch(API + '/api/stripe/checkout', {
           method: 'POST',
           headers: Object.assign({ 'Content-Type': 'application/json' }, token ? { 'x-api-key': token } : {}),
-          body: JSON.stringify({ priceId, planId, returnTo: '/' }),
+          body: JSON.stringify({ priceId, planId, seats: seats || 1, returnTo: '/' }),
         });
         const data = await res.json();
         btn.disabled = false;
@@ -181,7 +181,13 @@
         card.appendChild(d);
       }
 
-      const prices = (plan.prices || []).filter((p) => p.amount === 0 || p.priceId);
+      // Every buyable price renders a working button. A row's checkout key is its
+      // Stripe price id when it has one, or the plan/price id the server resolves an
+      // inline (catalogue-built) recurring price from. Filtering on priceId alone
+      // stripped all 34 inline-priced cards of their button (owner 2026-11-30,
+      // "fix all missing buttons on pricing cards").
+      const isBuyable = (p) => p.amount > 0 && !!(p.priceId || p.oneTime || p.perSeat || p.inlineRecurring);
+      const prices = (plan.prices || []).filter((p) => p.amount === 0 || isBuyable(p));
       const priceBox = document.createElement('div');
       priceBox.className = 'mt-4 space-y-2';
       prices.forEach((p) => {
@@ -193,15 +199,35 @@
         amount.textContent = p.amount === 0 ? 'Free' : money(p.amount) + priceSuffix(p);
         row.appendChild(amount);
 
-        if (p.amount > 0 && p.priceId) {
+        // Seats are per member and the team is optional, so the buyer picks the
+        // count here — same control the plans page uses.
+        let seatInput = null;
+        if (p.amount > 0 && p.perSeat) {
+          seatInput = document.createElement('input');
+          seatInput.type = 'number';
+          seatInput.min = '1';
+          seatInput.max = '100';
+          seatInput.value = '1';
+          seatInput.setAttribute('aria-label', 'Number of seats (members)');
+          seatInput.className = 'h-11 w-16 rounded-lg border border-[#1e1e2e] bg-[#0a0a0f] px-2 text-center text-sm text-[#e2e8f0]';
+          row.appendChild(seatInput);
+        }
+
+        if (isBuyable(p)) {
           const btn = document.createElement('button');
           btn.type = 'button';
           btn.className = 'rounded-lg bg-[#7c3aed] px-3 py-2 text-xs font-semibold text-white hover:bg-[#6d28d9] transition-colors disabled:opacity-50';
-          btn.textContent = (p.introAmount ? 'Start for ' + money(p.introAmount) : 'Subscribe') + ' →';
+          btn.textContent = (p.introAmount ? 'Start for ' + money(p.introAmount)
+            : p.oneTime ? 'Buy now'
+            : p.perSeat ? 'Add seats'
+            : (p.billingCycle === 'yearly' ? 'Subscribe yearly' : 'Subscribe')) + ' →';
           const note = document.createElement('p');
           note.className = 'text-[11px] text-[#64748b] min-h-[1em]';
           note.setAttribute('role', 'status');
-          btn.addEventListener('click', () => startCheckout(p.priceId, plan.id, btn, note));
+          btn.addEventListener('click', () => {
+            const seats = seatInput ? Math.max(1, Math.min(100, Math.round(Number(seatInput.value) || 1))) : 1;
+            startCheckout(p.priceId || p.id, plan.id, btn, note, seats);
+          });
           row.appendChild(btn);
           priceBox.appendChild(row);
           if (p.introLabel || p.introAmount) {
@@ -243,6 +269,17 @@
         a.className = 'mt-4 rounded-lg border border-[#1e1e2e] px-3 py-2 text-center text-xs font-semibold text-[#e2e8f0] hover:border-[#7c3aed]/60 transition-colors';
         a.textContent = 'Start free';
         card.appendChild(a);
+      }
+
+      // Guarantee: no card is ever left without a control. A free or
+      // information-only card used to render as a dead box with nothing to
+      // click; it now links to the page it describes (owner 2026-11-30).
+      if (!card.querySelector('button, a[href]')) {
+        const link = document.createElement('a');
+        link.href = (plan.group === 'tracker') ? '/tracker' : '/build';
+        link.className = 'mt-4 rounded-lg border border-[#1e1e2e] px-3 py-2 text-center text-xs font-semibold text-[#e2e8f0] hover:border-[#7c3aed]/60 transition-colors';
+        link.textContent = (plan.group === 'tracker') ? 'Open the live tracker →' : 'Get started →';
+        card.appendChild(link);
       }
 
       return card;
