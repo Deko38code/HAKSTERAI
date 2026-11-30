@@ -151,7 +151,7 @@ function auditCatalog(catalog, callLimits, measured) {
       const worstWhy = introIgnored
         ? 'introAmount on a yearly price is not a monthly price — ignored, not divided by 12'
         : introCents != null
-          ? `intro month ${(introCents / 100).toFixed(2)}`
+          ? `intro month $${(introCents / 100).toFixed(2)}`
           : (worstCalls != null && calls != null && worstCalls !== calls ? `${MAX_DAYS_IN_MONTH}-day month, ${worstCalls} calls` : null);
 
       rows.push({

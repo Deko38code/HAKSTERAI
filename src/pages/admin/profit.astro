@@ -256,7 +256,7 @@ import Layout from '../../layouts/Layout.astro';
         return '<div class="pl-tile ' + (cls || '') + '"><p class="k">' + esc(k) + '</p><p class="v">' + esc(v) + '</p><div class="s">' + esc(s || '') + '</div></div>';
       }
       function row(k, v, cls) {
-        return '<div class="pl-row"><span class="k">' + esc(k) + '</span><span class="v ' + (cls || '') + '">' + esc(v) + '</span></div>';
+        return '<div class="pl-row"><span class="k">' + esc(k) + '</span><span class="v ' + esc(cls || '') + '">' + esc(v) + '</span></div>';
       }
 
       // ── Admin session card ─────────────────────────────────────────────
@@ -742,19 +742,37 @@ import Layout from '../../layouts/Layout.astro';
             '<h3>Every price clears the floor <span class="pl-badge ' + (((pa.belowFloor || []).length === 0) ? 'live' : 'off') + '">' +
               ((pa.belowFloor || []).length === 0 ? 'ALL ' + pa.summary.paidPrices + ' PROFIT' : (pa.belowFloor || []).length + ' BELOW FLOOR') + '</span></h3>' +
             row('Prices audited', pa.summary.prices + ' · ' + pa.summary.paidPrices + ' paid · ' + pa.summary.freePrices + ' free') +
+            row('What this measures', 'the allowance each price states in the catalog (seats \u00d7 1,000, per-day caps, intro months) \u2014 it does not read what the checkout webhook writes onto an account') +
             row('Floor', pa.floorRatio + ':1 net of the ' + money(pa.cardFeeCents) + ' card fee') +
             row('Catalog basis', '$' + Number(pa.bases.catalog.perCallUsd).toFixed(5) + '/call · ' + esc(pa.bases.catalog.label)) +
             row('Measured basis', '$' + Number(pa.bases.measured.perCallUsd).toFixed(5) + '/call · ' + esc(pa.bases.measured.label)) +
-            row('Cash basis (our lanes)', '$0.00/call · ' + esc(pa.bases.cash.label), 'deepseek-v4.1-flash:cloud quota + Codex Pro') +
+            row('Cash basis (our lanes)', '$0.00/call · ' + esc(pa.bases.cash.label) + ' — deepseek-v4.1-flash:cloud quota + Codex Pro') +
             row('Measured calls / cash cost', compact(pa.measured.calls) + ' calls · ' + money(Math.round(pa.measured.recordedCostUsd * 100)) + ' recorded') +
             row('Profit at the catalog basis', pa.summary.profitAtCatalogBasis + ' of ' + pa.summary.paidPrices) +
-            row('At this box&rsquo;s measured call size',
-              (pa.summary.thinAtMeasuredBasis == null ? 'pending — the running server predates this reading' : pa.summary.thinAtMeasuredBasis + ' of ' + pa.summary.paidPrices + ' between 1:1 and 5:1'),
-              (pa.bases && pa.bases.measured) ? 'list price at the call size we actually serve, not the size the caps were set at' : '') +
+            row("At this box's measured call size",
+              (pa.summary.thinAtMeasuredBasis == null
+                ? 'pending — the running server predates this reading'
+                : pa.summary.thinAtMeasuredBasis + ' of ' + pa.summary.paidPrices + ' between 1:1 and 5:1 · list price at the call size we actually serve, not the size the caps were set at')) +
             row('Worst-case buyable month',
-              (pa.summary.worstMonthBelowFloor == null ? 'pending — the running server predates this reading' : pa.summary.worstMonthBelowFloor + ' below the floor'),
-              'an intro month or a 31-day allowance — the longest month, never the average') +
+              (pa.summary.worstMonthBelowFloor == null
+                ? 'pending — the running server predates this reading'
+                : pa.summary.worstMonthBelowFloor + ' below the floor · an intro month or a 31-day allowance, the longest month, never the average')) +
             row('Any price losing money', pa.summary.anyLoss ? 'YES — see below' : 'no', 'on any of the three bases, worst month included') +
+            ((pa.belowMeasured || []).length
+              ? '<h3 style="margin-top:12px;">Losing money at this box&rsquo;s measured call size <span class="pl-badge off">' + pa.belowMeasured.length + '</span></h3>' +
+                '<ul class="pl-list">' + pa.belowMeasured.map(function (r) {
+                  return '<li><strong>' + esc(r.price) + '</strong>: ' + ratioText(r.bases && r.bases.measured && r.bases.measured.ratio) +
+                    ' at the measured basis (' + compact(r.monthlyCalls) + ' calls, ' + money(r.monthlyNetCents) + ' net) — <strong>LOSES MONEY</strong>; ' +
+                    'this audit never changes a cap, so the allowance or the price is the owner&rsquo;s call.</li>';
+                }).join('') + '</ul>'
+              : '') +
+            ((pa.introLossAtMeasured || []).length
+              ? '<h3 style="margin-top:12px;">Intro month loses money at the measured call size <span class="pl-badge off">' + pa.introLossAtMeasured.length + '</span></h3>' +
+                '<ul class="pl-list">' + pa.introLossAtMeasured.map(function (r) {
+                  return '<li><strong>' + esc(r.price) + '</strong>: worst month ' + ratioText(r.worstMonth && r.worstMonth.measuredRatio) +
+                    ' at the measured basis (' + money(r.worstMonth && r.worstMonth.netCents) + ' net) — <strong>LOSES MONEY</strong>.</li>';
+                }).join('') + '</ul>'
+              : '') +
             ((pa.worstMonthBelowFloor || []).length
               ? '<h3 style="margin-top:12px;">Worst-case months below the floor <span class="pl-badge off">' + pa.worstMonthBelowFloor.length + '</span></h3>' +
                 '<ul class="pl-list">' + pa.worstMonthBelowFloor.map(function (r) {
