@@ -7211,13 +7211,30 @@ app.post('/api/agent/run', requireSignedIn, requireCliEntitlement, async (req, r
         // Guard against a stuck spawn (e.g. MCP tool-discovery hanging) —
         // without this, a hung `claude` process never closes and the SSE
         // request just sits open forever with no error surfaced.
-        const AGENT_TIMEOUT_MS = 600000; // 10 min — generous for multi-tool-call turns
+        // A run is killed for SILENCE, not for duration. A multi-tool-call turn
+        // that is still producing output is work in progress, and killing it
+        // drops the CLI's stream mid-turn (measured 2026-12-01: 33 kills in this
+        // log, every one of them a live run). The idle window keeps the original
+        // 10-minute bound for a genuinely stuck child; the hard ceiling still
+        // stops a process that stays up without ever finishing.
+        const AGENT_IDLE_TIMEOUT_MS = 600000;   // 10 min with no output at all
+        const AGENT_HARD_TIMEOUT_MS = 2700000;  // 45 min absolute ceiling
         let timedOut = false;
-        const timeoutTimer = setTimeout(() => {
+        let timeoutReason = '';
+        const killRun = (reason) => {
+          if (timedOut) return;
           timedOut = true;
+          timeoutReason = reason;
           child.kill('SIGTERM');
           setTimeout(() => { try { child.kill('SIGKILL'); } catch {} }, 5000);
-        }, AGENT_TIMEOUT_MS);
+        };
+        let idleTimer = setTimeout(() => killRun(`produced no output for ${AGENT_IDLE_TIMEOUT_MS / 1000}s`), AGENT_IDLE_TIMEOUT_MS);
+        const hardTimer = setTimeout(() => killRun(`exceeded the ${AGENT_HARD_TIMEOUT_MS / 60000} min ceiling`), AGENT_HARD_TIMEOUT_MS);
+        const bumpIdle = () => {
+          if (timedOut) return;
+          clearTimeout(idleTimer);
+          idleTimer = setTimeout(() => killRun(`produced no output for ${AGENT_IDLE_TIMEOUT_MS / 1000}s`), AGENT_IDLE_TIMEOUT_MS);
+        };
 
         let toolCount = 0;
         let finalText = '';
@@ -7272,6 +7289,7 @@ app.post('/api/agent/run', requireSignedIn, requireCliEntitlement, async (req, r
         };
 
         child.stdout.on('data', (chunk) => {
+          bumpIdle();
           stdoutBuf += chunk.toString();
           const lines = stdoutBuf.split('\n');
           stdoutBuf = lines.pop();
@@ -7339,18 +7357,19 @@ app.post('/api/agent/run', requireSignedIn, requireCliEntitlement, async (req, r
             }
           }
         });
-        child.stderr.on('data', (c) => { stderrBuf += c.toString(); });
+        child.stderr.on('data', (c) => { bumpIdle(); stderrBuf += c.toString(); });
         const cleanupSysPromptFile = () => {
           if (sysPromptFile) { try { fs.unlinkSync(sysPromptFile); } catch { /* already gone */ } }
           if (leanMcpFile) { try { fs.unlinkSync(leanMcpFile); } catch { /* already gone */ } }
         };
-        child.on('error', (err) => { if (!settled) { settled = true; clearTimeout(timeoutTimer); cleanupSysPromptFile(); reject(err); } });
+        child.on('error', (err) => { if (!settled) { settled = true; clearTimeout(idleTimer); clearTimeout(hardTimer); cleanupSysPromptFile(); reject(err); } });
         child.on('close', (code) => {
           if (settled) return;
           settled = true;
-          clearTimeout(timeoutTimer);
+          clearTimeout(idleTimer);
+          clearTimeout(hardTimer);
           cleanupSysPromptFile();
-          if (timedOut) reject(new Error(`claude-cli timed out after ${AGENT_TIMEOUT_MS / 1000}s (killed)`));
+          if (timedOut) reject(new Error(`claude-cli ${timeoutReason || 'timed out'} (killed)`));
           // Any non-zero exit without an answer is a real failure; a turn is
           // never "stopped to take a steer" any more — the steer waits for the
           // boundary instead of cutting the turn (see takeSteerAtBoundary).
