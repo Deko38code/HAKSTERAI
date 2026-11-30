@@ -110,6 +110,12 @@ import Layout from '../layouts/Layout.astro';
     // The card that takes payment in place, through Stripe's embedded Checkout.
     // The grid is three across on lg, so index 1 is the top-middle card.
     const FEATURED_INDEX = 1;
+    // Only mount the embedded Stripe form on a wide screen, where it reliably
+    // paints. On phones it can render blank, so the featured card falls back to
+    // the same standard Subscribe button every other card uses (owner 2026-11-30).
+    const featureEmbedWide = (function () {
+      try { return window.matchMedia('(min-width: 640px)').matches; } catch (_) { return true; }
+    })();
     // Whether Bitcoin is payable is decided by the server's own provider config,
     // so the ₿ buttons appear only when a payment can actually be created.
     const btcReady = fetch(API + '/api/btc/status', { cache: 'no-store' })
@@ -574,9 +580,19 @@ import Layout from '../layouts/Layout.astro';
         formEl.textContent = '';
         formEl.classList.add('hkpay-form-ready');
         checkout.mount(formEl);
-        // The hosted-redirect button is only the fallback; hide it once the
-        // real form is on the page so there is one clear way to pay.
-        if (fallbackBtn) fallbackBtn.classList.add('hidden');
+        // Owner 2026-11-30 (§56): the embedded form is a bonus, never the only
+        // way to pay. "Mounted" only means Stripe created its iframe — it does
+        // NOT mean a usable form painted. On mobile Firefox, behind an
+        // ad-blocker, or across a third-party cookie wall that iframe sits
+        // blank, and hiding the fallback here left this card with NO button at
+        // all (the "top card is missing its button" bug). So the standard
+        // Subscribe button stays visible and working on the featured card too,
+        // styled as the secondary path so the two options read clearly together.
+        if (fallbackBtn) {
+          fallbackBtn.classList.remove('hidden');
+          fallbackBtn.classList.remove('bg-[#7c3aed]', 'hover:bg-[#6d28d9]', 'text-white');
+          fallbackBtn.classList.add('border', 'border-[#7c3aed]/60', 'bg-transparent', 'text-[#c084fc]', 'hover:bg-[#7c3aed]/10');
+        }
       } catch (err) {
         // Fallback-first: the card behaves exactly like every other card.
         shelf.remove();
@@ -686,7 +702,14 @@ import Layout from '../layouts/Layout.astro';
         // above stays as the fallback, so blocked Stripe.js or a server that
         // cannot build an embedded session leaves the card exactly like the
         // others — never a dead box.
-        if (featured && p.amount > 0 && !p.perSeat) {
+        //
+        // Owner 2026-11-30 (§56): the embedded iframe only reliably paints on a
+        // wider screen. On a phone it can sit blank (third-party/hCaptcha
+        // blocked in mobile Firefox), which is what left the top card looking
+        // buttonless. So on small screens we skip the embed entirely and this
+        // card uses the same proven standard Subscribe button as every other
+        // card; wide screens keep the pay-in-place form.
+        if (featured && p.amount > 0 && !p.perSeat && featureEmbedWide) {
           const shelf = document.createElement('div');
           priceBox.appendChild(shelf);
           mountEmbedded(plan, p, shelf, subscribeBtn);
