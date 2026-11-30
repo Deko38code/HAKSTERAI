@@ -267,6 +267,7 @@ const coinBots = require('./coinBots');
 // today; Meta Page + Instagram when their tokens are present). No simulation:
 // every post() is a real API call returning the platform's own id (§10, §13).
 const adBots = require('./adBots');
+const metaAgent = require('./metaAgent');
 // Live Bitcoin / market / network statistics for the KIMCHI Bot (owner,
 // 2026-11-30: "have all bitcoin stats real time coin gecko etc"). One shared
 // CoinGecko + mempool.space snapshot per minute, cached and served to every
@@ -5134,6 +5135,26 @@ app.get('/api/tracker/bots', (_req, res) => {
   } catch (e) {
     bots.push({ id: 'ad-bots', name: 'adBots', role: 'real ad posting', cats: ['growth'], status: 'unavailable', lastError: 'state unreadable', panel: '#ad-bots' });
   }
+  // metaAgent — one campaign across every platform (Facebook, Instagram,
+  // X, LinkedIn, Threads, Mastodon, Discord, Reddit, Pinterest, TikTok,
+  // YouTube) plus the Meta paid-ad chain. Same honesty rule as adBots: only
+  // what it measured — configured platforms, its own run count, last error.
+  try {
+    const ms = metaAgent.status();
+    const mrows = ms.platforms || [];
+    const mlive = mrows.filter((p) => p.configured).map((p) => p.key);
+    bots.push({
+      id: 'meta-agent', name: 'Meta agent', role: 'multiplatform ads · ' + (mlive.length ? mlive.length + ' ready (' + mlive.slice(0, 4).join(', ') + (mlive.length > 4 ? '…' : '') + ')' : 'no platform credentialed') + (ms.ads && ms.ads.configured ? ' · paid ads ready' : ''),
+      cats: ['growth'],
+      status: ms.lastError ? 'error' : (ms.runs ? 'ok' : 'idle'),
+      running: false, lastError: ms.lastError || null,
+      lastRunAt: ms.lastRunAt || null, cycles: ms.runs || 0,
+      metric: (ms.runs || 0) + ' campaign' + ((ms.runs || 0) === 1 ? '' : 's') + ' · ' + mrows.length + ' platforms · ' + mlive.length + ' ready',
+      panel: '#ad-bots',
+    });
+  } catch (e) {
+    bots.push({ id: 'meta-agent', name: 'Meta agent', role: 'multiplatform ads', cats: ['growth'], status: 'unavailable', lastError: 'state unreadable', panel: '#ad-bots' });
+  }
   // Counts are per category, from the bot's own cat list — nothing summed twice.
   const counts = {};
   TRACKER_BOT_CATEGORIES.forEach((c) => { counts[c.id] = bots.filter((b) => b.cats.indexOf(c.id) >= 0).length; });
@@ -5142,6 +5163,9 @@ app.get('/api/tracker/bots', (_req, res) => {
 // adBots routes — real posting, owner-gated. Mounted here so the ad bots sit
 // beside the other bot routes they're listed with on /tracker.
 try { adBots.mountAdBots(app, { requireOwner }); } catch (e) { console.warn('  ⚠ adBots routes failed to mount:', e.message); }
+// metaAgent routes — one campaign across every platform, owner-gated. Paid
+// ads are created PAUSED; activation is its own explicit call (§19.3, §24).
+try { metaAgent.mountMetaAgent(app, { requireOwner }); } catch (e) { console.warn('  ⚠ metaAgent routes failed to mount:', e.message); }
 // Memecoin terminal routes — owner-only (requireOwnerForbidden: 403 to every
 // stranger, §34). DexScreener reads, Jupiter quotes, local watch/positions book.
 try { memecoins.mount(app, { requireOwnerForbidden }); } catch (e) { console.warn('  ⚠ memecoins routes failed to mount:', e.message); }
