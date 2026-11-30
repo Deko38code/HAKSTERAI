@@ -449,14 +449,14 @@ var require_home_dir = __commonJS({
       const user = String(env && env.USERNAME || P.basename(home) || "user");
       if (!home || !P.isAbsolute(home)) return P.join(root2, "Users", user);
       if (driveOf(home) === want) return home;
-      const exists = opts.exists || ((p) => {
+      const exists2 = opts.exists || ((p) => {
         try {
           return fs12.existsSync(p);
         } catch {
           return false;
         }
       });
-      if (exists(P.join(home, ".hakster"))) return home;
+      if (exists2(P.join(home, ".hakster"))) return home;
       return P.join(root2, "Users", user);
     }
     function haksterDir5(env = process.env, platform = process.platform, opts = {}) {
@@ -511,8 +511,8 @@ var require_kitty_graphics = __commonJS({
       const root2 = process.env.HAKSTER_CLI_DIR || path10.join(__dirname, "..");
       return path10.join(root2, "assets", "haksterai-backdrop.png");
     }
-    function splashPath2({ checkout = false, exists = null } = {}) {
-      const has = typeof exists === "function" ? exists : (f) => {
+    function splashPath2({ checkout = false, exists: exists2 = null } = {}) {
+      const has = typeof exists2 === "function" ? exists2 : (f) => {
         try {
           return fs12.existsSync(f);
         } catch {
@@ -3714,6 +3714,7 @@ import fs3 from "node:fs";
 var import_home_dir2 = __toESM(require_home_dir());
 import path2 from "node:path";
 var DEFAULT_API = process.env.HAKSTER_API_URL || "http://localhost:3579";
+var USAGE_TIMEOUT_MS = 8e3;
 function configuredServer() {
   if (process.env.HAKSTER_API_URL) return String(process.env.HAKSTER_API_URL).replace(/\/+$/, "");
   try {
@@ -3727,6 +3728,7 @@ function useServerUsage(refreshSeconds = 15, enabled = true) {
   const [state, setState] = useState7({ data: null, error: null, updatedAt: null, loading: true });
   const timerRef = useRef5(null);
   const aliveRef = useRef5(true);
+  const inFlightRef = useRef5(false);
   const load = useCallback2(async () => {
     const key = process.env.HAKSTER_API_KEY || "";
     const base = configuredServer();
@@ -3734,10 +3736,13 @@ function useServerUsage(refreshSeconds = 15, enabled = true) {
       setState((s) => ({ ...s, loading: false, error: "not signed in \u2014 run hakster login" }));
       return;
     }
+    if (inFlightRef.current) return;
+    inFlightRef.current = true;
     try {
       const res = await fetch(`${base}/api/usage`, {
         headers: { "x-api-key": key },
-        cache: "no-store"
+        cache: "no-store",
+        signal: AbortSignal.timeout(USAGE_TIMEOUT_MS)
       });
       const body = await res.json().catch(() => null);
       if (!aliveRef.current) return;
@@ -3749,6 +3754,8 @@ function useServerUsage(refreshSeconds = 15, enabled = true) {
     } catch (e) {
       if (!aliveRef.current) return;
       setState((s) => ({ ...s, loading: false, error: `usage unavailable (${e && e.message || "network"})` }));
+    } finally {
+      inFlightRef.current = false;
     }
   }, []);
   useEffect7(() => {
@@ -5179,12 +5186,12 @@ var INSTALL_FILES = [
   "cli/src/models/ladder.js",
   "cli/src/self-config-guard.js"
 ];
-function findProjectTree(start2) {
+async function findProjectTreeAsync(start2) {
   let dir = start2;
   for (let i = 0; i < 6; i += 1) {
     try {
-      const isRepo = fs6.existsSync(path4.join(dir, "AGENTS.md")) || fs6.existsSync(path4.join(dir, ".git"));
-      if (isRepo && fs6.existsSync(path4.join(dir, "server", "src", "agent", "index.js"))) return dir;
+      const isRepo = await exists(path4.join(dir, "AGENTS.md")) || await exists(path4.join(dir, ".git"));
+      if (isRepo && await exists(path4.join(dir, "server", "src", "agent", "index.js"))) return dir;
     } catch {
     }
     const up = path4.dirname(dir);
@@ -5193,24 +5200,26 @@ function findProjectTree(start2) {
   }
   return null;
 }
-function countFiles(root2, list, mode) {
+async function exists(p) {
+  try {
+    await fs6.promises.access(p);
+    return true;
+  } catch {
+    return false;
+  }
+}
+async function countFilesAsync(root2, list, mode) {
+  const flags = await Promise.all(list.map((rel) => exists(path4.join(root2, rel))));
   const present = [];
   const missing = [];
-  for (const rel of list) {
-    try {
-      if (fs6.existsSync(path4.join(root2, rel))) present.push(rel);
-      else missing.push(rel);
-    } catch {
-      missing.push(rel);
-    }
-  }
+  list.forEach((rel, i) => flags[i] ? present.push(rel) : missing.push(rel));
   return { present: present.length, total: list.length, missing, mode, root: root2 };
 }
-function fileGuard(root2) {
-  if (root2) return countFiles(root2, IMPORTANT_FILES, "project");
-  const project = findProjectTree(CLI_DIR);
-  if (project) return countFiles(project, IMPORTANT_FILES, "project");
-  return countFiles(path4.resolve(CLI_DIR, ".."), INSTALL_FILES, "install");
+async function fileGuardAsync(root2) {
+  if (root2) return countFilesAsync(root2, IMPORTANT_FILES, "project");
+  const project = await findProjectTreeAsync(CLI_DIR);
+  if (project) return countFilesAsync(project, IMPORTANT_FILES, "project");
+  return countFilesAsync(path4.resolve(CLI_DIR, ".."), INSTALL_FILES, "install");
 }
 function portLabel(entry, max = 14) {
   const proc = String(entry && entry.proc || "").split(/\s+/)[0];
@@ -8058,25 +8067,12 @@ import fs8 from "node:fs";
 var import_home_dir4 = __toESM(require_home_dir());
 import path6 from "node:path";
 var BANK_DIR = path6.join((0, import_home_dir4.haksterDir)(), "memories", "banks");
-function readMemoryBanks(dir = BANK_DIR) {
-  let files;
-  try {
-    files = fs8.readdirSync(dir).filter((f) => f.endsWith(".json"));
-  } catch {
-    return null;
-  }
+function tally(loaded) {
   const banks = [];
   const tagCounts = /* @__PURE__ */ new Map();
   let total = 0;
   let newest = null;
-  for (const file of files) {
-    let entries;
-    try {
-      entries = JSON.parse(fs8.readFileSync(path6.join(dir, file), "utf8"));
-    } catch {
-      continue;
-    }
-    if (!Array.isArray(entries)) continue;
+  for (const { slug, entries } of loaded) {
     let last = 0;
     for (const entry of entries) {
       if (!entry || typeof entry !== "object") continue;
@@ -8088,7 +8084,6 @@ function readMemoryBanks(dir = BANK_DIR) {
       const ts = Date.parse(entry.bankedAt || entry.timestamp || "") || 0;
       if (ts > last) last = ts;
     }
-    const slug = file.replace(/\.json$/, "");
     banks.push({ slug, entries: entries.length, last });
     total += entries.length;
     if (last && (!newest || last > newest.last)) newest = { slug, last };
@@ -8097,16 +8092,51 @@ function readMemoryBanks(dir = BANK_DIR) {
   const topTags = [...tagCounts.entries()].sort((a, b) => b[1] - a[1]).slice(0, 3);
   return { banks, total, clusters: tagCounts.size, topTags, newest, sampledAt: Date.now() };
 }
+async function readMemoryBanksAsync(dir = BANK_DIR) {
+  let files;
+  try {
+    files = (await fs8.promises.readdir(dir)).filter((f) => f.endsWith(".json"));
+  } catch {
+    return null;
+  }
+  const parsed = await Promise.all(
+    files.map(async (file) => {
+      try {
+        const entries = JSON.parse(await fs8.promises.readFile(path6.join(dir, file), "utf8"));
+        return Array.isArray(entries) ? { slug: file.replace(/\.json$/, ""), entries } : null;
+      } catch {
+        return null;
+      }
+    })
+  );
+  return tally(parsed.filter(Boolean));
+}
 function useMemoryBank(intervalMs = 1e4) {
-  const [state, setState] = useState16(() => readMemoryBanks());
+  const [state, setState] = useState16(null);
   useEffect16(() => {
-    const tick = () => setState((prev) => readMemoryBanks() || prev);
+    let alive = true;
+    let inFlight = false;
+    const tick = async () => {
+      if (inFlight || !alive) return;
+      inFlight = true;
+      try {
+        const next = await readMemoryBanksAsync();
+        if (alive && next) setState(next);
+      } catch {
+      } finally {
+        inFlight = false;
+      }
+    };
+    tick();
     const id = setInterval(tick, intervalMs);
     try {
       if (typeof id.unref === "function") id.unref();
     } catch {
     }
-    return () => clearInterval(id);
+    return () => {
+      alive = false;
+      clearInterval(id);
+    };
   }, [intervalMs]);
   return state;
 }
@@ -8902,8 +8932,18 @@ function App({ version = "0.1.0" }) {
     }
   }, []);
   useEffect21(() => {
-    load();
-    const t = setInterval(load, 3e3);
+    let inFlight = false;
+    const tick = async () => {
+      if (inFlight) return;
+      inFlight = true;
+      try {
+        await load();
+      } finally {
+        inFlight = false;
+      }
+    };
+    tick();
+    const t = setInterval(tick, 3e3);
     return () => clearInterval(t);
   }, [load]);
   const mcpRefreshRef = useRef17(null);
@@ -8944,15 +8984,25 @@ function App({ version = "0.1.0" }) {
     };
   }, []);
   useEffect21(() => {
-    const tick = () => {
+    let alive = true;
+    let inFlight = false;
+    const tick = async () => {
+      if (inFlight || !alive) return;
+      inFlight = true;
       try {
-        setGuard(fileGuard());
+        const g = await fileGuardAsync();
+        if (alive && g) setGuard(g);
       } catch {
+      } finally {
+        inFlight = false;
       }
     };
     tick();
     const t = setInterval(tick, 1e4);
-    return () => clearInterval(t);
+    return () => {
+      alive = false;
+      clearInterval(t);
+    };
   }, []);
   const meterPoints = Number(agent.meters && agent.meters.points) || 0;
   useEffect21(() => {

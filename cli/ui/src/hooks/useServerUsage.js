@@ -21,6 +21,13 @@ import { haksterDir } from '../../../src/home-dir.js';
  */
 const DEFAULT_API = process.env.HAKSTER_API_URL || 'http://localhost:3579';
 
+/* A usage read is bounded. Without a signal this fetch had no deadline at all:
+ * on a server that accepted the socket and then never answered, the page sat on
+ * "loading" forever and the next poll piled another request on top of it. Eight
+ * seconds is generous for a JSON summary and still short enough to report a
+ * failure the operator can act on (owner, 2026-12-01: "run like butter smooth"). */
+const USAGE_TIMEOUT_MS = 8000;
+
 function configuredServer() {
   if (process.env.HAKSTER_API_URL) return String(process.env.HAKSTER_API_URL).replace(/\/+$/, '');
   try {
@@ -35,6 +42,7 @@ export function useServerUsage(refreshSeconds = 15, enabled = true) {
   const timerRef = useRef(null);
   const aliveRef = useRef(true);
 
+  const inFlightRef = useRef(false);
   const load = useCallback(async () => {
     const key = process.env.HAKSTER_API_KEY || '';
     const base = configuredServer();
@@ -42,10 +50,15 @@ export function useServerUsage(refreshSeconds = 15, enabled = true) {
       setState((s) => ({ ...s, loading: false, error: 'not signed in — run hakster login' }));
       return;
     }
+    // One read at a time: the poll interval must never stack requests behind a
+    // server that is answering slowly.
+    if (inFlightRef.current) return;
+    inFlightRef.current = true;
     try {
       const res = await fetch(`${base}/api/usage`, {
         headers: { 'x-api-key': key },
         cache: 'no-store',
+        signal: AbortSignal.timeout(USAGE_TIMEOUT_MS),
       });
       const body = await res.json().catch(() => null);
       if (!aliveRef.current) return;
@@ -57,6 +70,8 @@ export function useServerUsage(refreshSeconds = 15, enabled = true) {
     } catch (e) {
       if (!aliveRef.current) return;
       setState((s) => ({ ...s, loading: false, error: `usage unavailable (${(e && e.message) || 'network'})` }));
+    } finally {
+      inFlightRef.current = false;
     }
   }, []);
 

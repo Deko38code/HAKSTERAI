@@ -52,7 +52,7 @@ import { cpuBadge, cpuLevel } from './utils/cpuAlarm.js';
 import useCpuAlarm from './hooks/useCpuAlarm.js';
 import cliPrefs from '../../src/prefs.js';
 import { appendInputHistory, loadInputHistory } from '../../src/input-history.js';
-import { barColor, fileGuard, otherListening, scanPorts, serviceStates, smartLabel, meterArrow as arrowFor, arrowColor as arrowFg } from '../../smartness.mjs';
+import { barColor, fileGuardAsync, otherListening, scanPorts, serviceStates, smartLabel, meterArrow as arrowFor, arrowColor as arrowFg } from '../../smartness.mjs';
 import { quickStartEntry, quickStartNumber, quickStartRows, startPlan } from './ports-quickstart.mjs';
 import { MODEL_LADDER, PRIMARY_MODEL, PRIMARY_PROVIDER, displayModel } from '../../src/models/ladder.js';
 import catalog from '../../src/models/catalog.js';
@@ -394,8 +394,19 @@ export default function App({ version = '0.1.0' }) {
     }
   }, []);
   useEffect(() => {
-    load();
-    const t = setInterval(load, 3000);
+    // One status request at a time. The poll is 3 s and the timeout 4 s, so a
+    // server answering slowly used to have two requests in flight at once and
+    // could stack up behind a hung slot — more load on the box that is already
+    // the reason it is slow (owner, 2026-12-01: "run like butter smooth"). A
+    // manual refresh still calls `load()` directly and is never skipped.
+    let inFlight = false;
+    const tick = async () => {
+      if (inFlight) return;
+      inFlight = true;
+      try { await load(); } finally { inFlight = false; }
+    };
+    tick();
+    const t = setInterval(tick, 3000);
     return () => clearInterval(t);
   }, [load]);
 
@@ -435,13 +446,26 @@ export default function App({ version = '0.1.0' }) {
   }, []);
 
   // File guards: the same 13 entries the agent's integrity check counts.
+  // Read off the render thread and one read at a time — a sync stat here used
+  // to freeze the whole panel on a loaded disk for as long as the drive took.
   useEffect(() => {
-    const tick = () => {
-      try { setGuard(fileGuard()); } catch { /* leave the last reading */ }
+    let alive = true;
+    let inFlight = false;
+    const tick = async () => {
+      if (inFlight || !alive) return;
+      inFlight = true;
+      try {
+        const g = await fileGuardAsync();
+        if (alive && g) setGuard(g);
+      } catch {
+        /* leave the last reading */
+      } finally {
+        inFlight = false;
+      }
     };
     tick();
     const t = setInterval(tick, 10000);
-    return () => clearInterval(t);
+    return () => { alive = false; clearInterval(t); };
   }, []);
 
   // The autolearn sparkline is the session's point total over time — one

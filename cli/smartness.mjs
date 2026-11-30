@@ -360,6 +360,58 @@ export function fileGuard(root) {
   return countFiles(path.resolve(CLI_DIR, '..'), INSTALL_FILES, 'install');
 }
 
+/* The same guard, without touching the render thread.
+ *
+ * `fileGuard()` above is synchronous on purpose — it is a one-shot call in the
+ * REPL and in the tests. The TUI calls it every 10 s from inside a `setState`
+ * tick, and a synchronous stat on a disk that is under load blocks the whole
+ * event loop: on 2026-12-01 a page-starved box made every one of those ticks a
+ * multi-second freeze, so the panel stopped repainting while it waited on the
+ * drive (owner: "need the cli to run like butter smooth"). This twin does the
+ * same walk through `fs.promises`, so a slow disk costs one pending promise and
+ * the UI keeps drawing. Counting, lists and the returned shape are identical;
+ * only the waiting is off the render thread.
+ */
+async function findProjectTreeAsync(start) {
+  let dir = start;
+  for (let i = 0; i < 6; i += 1) {
+    try {
+      const isRepo = await exists(path.join(dir, 'AGENTS.md')) || await exists(path.join(dir, '.git'));
+      if (isRepo && await exists(path.join(dir, 'server', 'src', 'agent', 'index.js'))) return dir;
+    } catch { /* keep walking */ }
+    const up = path.dirname(dir);
+    if (up === dir) break;
+    dir = up;
+  }
+  return null;
+}
+
+/** `fs.existsSync` without the blocking call — never throws. */
+async function exists(p) {
+  try {
+    await fs.promises.access(p);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+async function countFilesAsync(root, list, mode) {
+  const flags = await Promise.all(list.map((rel) => exists(path.join(root, rel))));
+  const present = [];
+  const missing = [];
+  list.forEach((rel, i) => (flags[i] ? present.push(rel) : missing.push(rel)));
+  return { present: present.length, total: list.length, missing, mode, root };
+}
+
+/** Async twin of `fileGuard()` — same result, nothing blocked on the drive. */
+export async function fileGuardAsync(root) {
+  if (root) return countFilesAsync(root, IMPORTANT_FILES, 'project');
+  const project = await findProjectTreeAsync(CLI_DIR);
+  if (project) return countFilesAsync(project, IMPORTANT_FILES, 'project');
+  return countFilesAsync(path.resolve(CLI_DIR, '..'), INSTALL_FILES, 'install');
+}
+
 // A short human label for a listening port that is not a known service: the
 // command's first word, clipped, or "listening" when `ss` could not name it.
 export function portLabel(entry, max = 14) {
