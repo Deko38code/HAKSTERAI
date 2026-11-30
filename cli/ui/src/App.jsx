@@ -535,13 +535,17 @@ export default function App({ version = '0.1.0' }) {
   // "make sure the cpu ram meters run smoothly in cli with nice refresh rate but
   // not make lagg"), so the meters glide without re-rendering on idle ticks.
   const host = useHostStats(1000);
-  // ⚠ CPU alarm (owner, 2026-11-30: "add cpu warning alarm to know when to fix
-  // high loads cpu etc or when to work light"). The header carries the flag at
-  // all times (CPU HOT / busy / light) and the transcript gets ONE measured
-  // sentence when the box crosses in or out of hot — never a per-tick message.
-  // It has its own 1 s sampler because useHostStats only republishes when a
-  // shown value moves, and a box pinned at 95 % would never confirm there.
-  const cpuStateLevel = useCpuAlarm(host, agent.note);
+  // ⚠ CPU flag (owner, 2026-11-30: "add cpu warning alarm to know when to fix
+  // high loads cpu etc or when to work light", then: "make work silently not
+  // show in others clis mine users while agent is working … leave the light
+  // heavy badge up top in cli"). The header carries the flag at all times
+  // (CPU HOT / busy / light) and NOTHING is written to the transcript — the
+  // alerting and the CPU cutting happen in the server's background guard
+  // (server/src/cpuGuard.js), so no CLI session, the operator's or a user's,
+  // ever sees a CPU line it did not ask for. The hook has its own 1 s sampler
+  // because useHostStats only republishes when a shown value moves, and a box
+  // pinned at 95 % would never confirm there.
+  const cpuStateLevel = useCpuAlarm(host);
   // ◈ Memory: the same banks autolearn writes and the next run recalls,
   // counted from disk every 10 s (see useMemoryBank — counts only, no text).
   const memory = useMemoryBank(10000);

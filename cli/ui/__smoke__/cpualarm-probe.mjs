@@ -106,12 +106,13 @@ const nTop = narrow[0] || '';
 console.log(`\n[hot 64x30] top: ${nTop.trimEnd()}`);
 check('hot 64x30: still flagged on a narrow terminal', nTop.includes('CPU HOT'), `top="${nTop.trimEnd()}"`);
 
-// ── The alarm itself ──────────────────────────────────────────────────────
-// The badge is the at-a-glance state; the alarm is the one measured sentence
-// the transcript gets when the box crosses into hot. Start light, run hot
-// mid-frame, and assert the sentence lands — exactly once, so it cannot become
-// a per-tick message. Then cool it back down and assert the all-clear.
-async function alarmRun() {
+// ── Silence ───────────────────────────────────────────────────────────────
+// Owner, 2026-11-30 (amended): the badge is the ONLY CLI surface. Nothing about
+// CPU is written into the transcript — not on the way up and not on the way
+// down — so no session, the operator's or a user's, sees a CPU line it did not
+// ask for while the agent works. The alerting and the CPU cutting run in the
+// server's background guard, which logs privately.
+async function silenceRun() {
   state.busyShare = 0.05;
   state.load1 = 0.2;
   statCalls = 0;
@@ -123,27 +124,22 @@ async function alarmRun() {
   state.busyShare = 0.97;                  // now hot, and stays hot
   state.load1 = 6.1;
   await settle(3500);                      // two confirm ticks + render
-  const hotLines = setup.captureCharFrame().split('\n').map(strip);
+  const hotFrame = setup.captureCharFrame().split('\n').map(strip).join('\n');
   state.busyShare = 0.04;                  // cool back down
   state.load1 = 0.1;
   await settle(3500);
-  const coolLines = setup.captureCharFrame().split('\n').map(strip);
+  const coolFrame = setup.captureCharFrame().split('\n').map(strip).join('\n');
   root.unmount();
   setup.renderer.destroy();
-  return { hotLines, coolLines };
+  return { hotFrame, coolFrame };
 }
 
-const { hotLines, coolLines } = await alarmRun();
-const hotText = hotLines.join('\n');
-const coolText = coolLines.join('\n');
-const hotCount = (hotText.match(/hold heavy work until it cools/g) || []).length;
-const coolCount = (coolText.match(/cooled, light, clear to work/g) || []).length;
-console.log('\n[alarm] hot transcript carries the sentence:', hotCount, 'time(s)');
-console.log('[alarm] cooled transcript carries the all-clear:', coolCount, 'time(s)');
-check('alarm: a hot crossing writes one measured sentence', hotCount === 1, `count=${hotCount}`);
-check('alarm: that sentence names the real load', /load 6\.10 on 4 cores/.test(hotText), 'load not found');
-check('alarm: cooling writes one all-clear', coolCount === 1, `count=${coolCount}`);
-check('alarm: no duplicate alarms while it stays hot', hotCount < 2, `count=${hotCount}`);
+const { hotFrame, coolFrame } = await silenceRun();
+console.log('\n[silence] hot frame carries a CPU alarm sentence:',
+  /hold heavy work|cooled, light|clear to work/.test(hotFrame));
+check('silence: a hot crossing writes NO transcript line', !/hold heavy work|clear to work/.test(hotFrame));
+check('silence: cooling writes NO transcript line either', !/cooled, light|clear to work/.test(hotFrame + coolFrame));
+check('silence: the badge is still on the top row while hot', hotFrame.split('\n')[0].includes('CPU HOT'));
 
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);

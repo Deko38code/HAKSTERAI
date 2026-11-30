@@ -4,31 +4,35 @@
  * Owner, 2026-11-30: "and when u work add cpu warning alarm to know when to fix
  * high loads cpu etc or when to work light".
  *
- * Two outputs come from one reading, and they can never disagree because both
- * are computed here from the same numbers:
+ * One reading drives both the level and the flag, and they can never disagree
+ * because both are computed here from the same numbers:
  *
  *   cpuLevel()     one of hot / busy / light / ok / unknown — the headline
  *   cpuBadge()     the short flag the header row carries (⚠ CPU HOT / ◔ busy /
  *                  ✓ light), so the state is visible at a glance while working
- *   cpuAlarmText()the full, measured sentence the transcript carries once when
- *                  the box crosses in or out of hot — the actual alarm
+ *
+ * Nothing here writes into the transcript (owner, 2026-11-30: "make work
+ * silently not show in others clis mine users while agent is working"; "leave
+ * the light heavy badge up top in cli"). The badge is the only CLI surface;
+ * the alerting and the CPU cutting run in the server's background guard
+ * (server/src/cpuGuard.js), which logs privately and messages the owner —
+ * never a CLI session, the owner's or anyone else's.
  *
  * The load side is not decoration: on this box a high load with an idle CPU is
  * iowait (disk), and load average counts uninterruptible tasks, so `load1` per
  * core catches the case a CPU percentage alone would call "light" (§40.5, the
  * same distinction the memory bar draws).
  *
- * Nothing here guesses (§10, §13): a value that was not measured is left out of
- * the sentence rather than rendered as a zero, and a machine with no reading at
- * all is `unknown`, which draws no badge and raises no alarm. Where Windows has
- * no real load average, useHostStats already reports null and only the CPU
- * percentage is judged.
+ * Nothing here guesses (§10, §13): a value that was not measured is never read
+ * as a zero, and a machine with no reading at all is `unknown`, which draws no
+ * badge. Where Windows has no real load average, useHostStats already reports
+ * null and only the CPU percentage is judged.
  *
  * Hysteresis + confirmation keep it from crying wolf: entering hot takes a
  * higher reading than leaving it (85 % / 1.0× cores in, 65 % / 0.8× out), and
  * the hook that drives this module requires the state to hold for more than one
- * sample before anything is said (`confirmSamples`), so a one-second spike is
- * smoothed away instead of announced.
+ * sample before the badge changes (`confirmSamples`), so a one-second spike is
+ * smoothed away instead of flapping the header.
  */
 
 export const CPU_ALARM = Object.freeze({
@@ -43,10 +47,10 @@ export const CPU_ALARM = Object.freeze({
   // Light means "clear to work": low CPU and a low load share, both true.
   lightPct: 30,
   lightLoadRatio: 0.5,
-  // Consecutive samples a new state must hold before it is announced.
+  // Consecutive samples a new state must hold before the badge changes.
   confirmSamples: 2,
-  // Two hot alarms never land closer together than this (belt and braces —
-  // the transition check already prevents repeats without a crossing).
+  // The minimum gap the header will honour when the level changes — kept so a
+  // box hovering on a threshold cannot flap the badge more than once a minute.
   alarmCooldownMs: 60_000,
 });
 
@@ -94,29 +98,6 @@ export function cpuBadge(level) {
     default:
       return null;
   }
-}
-
-/** One measured sentence, for the transcript. Only figures that exist are in
- *  it. `kind` is 'hot' (the alarm) or 'cooled' (the all-clear). */
-export function cpuAlarmText(kind, host) {
-  const cpu = num(host && host.cpuPct);
-  const load1 = num(host && host.load1);
-  const cores = num(host && host.cores);
-  const bits = [];
-  if (cpu != null) bits.push(`CPU ${Math.round(cpu)}%`);
-  if (load1 != null) {
-    bits.push(cores != null
-      ? `load ${load1.toFixed(2)} on ${cores} core${cores === 1 ? '' : 's'}`
-      : `load ${load1.toFixed(2)}`);
-  }
-  const reading = bits.length ? bits.join(' · ') : 'CPU load';
-  if (kind === 'hot') {
-    return `⚠ ${reading} — hold heavy work until it cools`;
-  }
-  if (kind === 'cooled') {
-    return `✓ ${reading} — cooled, light, clear to work`;
-  }
-  return '';
 }
 
 export default cpuLevel;

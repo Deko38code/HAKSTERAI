@@ -257,6 +257,12 @@ const junkalotUpdate = require('./junkalotUpdate');
 // 3 min, alerts on bot 5, restores the dep tree from the editing copy when it vanishes.
 const junkalotGuard = require('./junkalotGuard');
 const bankSync = require('./bankSync');
+// CPU guard (owner, 2026-11-30): watches the box in the background, alerts the
+// owner privately when it runs hot and holds our own background work until it
+// cools. It writes no CLI line — the CLI keeps only its light/heavy badge —
+// never kills or reprioritises a process (§0, §37, §45) and never writes into
+// another project (§16).
+const cpuGuard = require('./cpuGuard');
 // KIMCHI Bot — token sentinel that runs on this server: a 90 s cycle of public
 // DexScreener + Solana RPC reads per watched token, a watchlist, snapshots and
 // append-only alerts (owner, 2026-11-30: "make and build a kim-chi bot to on
@@ -5009,6 +5015,18 @@ app.post('/api/agent/memory-banks/sync', requireOwnerForbidden, async (req, res)
     res.json(await bankSync.syncNow({}));
   } catch (err) {
     res.status(500).json({ error: 'bank sync failed', detail: err && err.message });
+  }
+});
+
+// ── CPU guard — read-only state for the owner (owner 2026-11-30: the guard runs
+// in the background and never writes into a CLI). Owner-only: a non-owner and a
+// signed-out caller get 403, so a host reading is never public (§34). It reports
+// only what it measured; a machine with no readable CPU counter says `unknown`.
+app.get('/api/cpu-guard/health', requireOwnerForbidden, (req, res) => {
+  try {
+    res.json({ ok: true, ...cpuGuard.cpuGuard.state() });
+  } catch (err) {
+    res.status(500).json({ ok: false, error: 'cpu guard state failed', detail: err && err.message });
   }
 });
 
@@ -16821,6 +16839,17 @@ function startServer(delay = 2000) {
       autoHeal.startAutoHealScheduler();
     } catch (e) {
       console.warn('  ⚠ Auto-heal scheduler failed to start:', e.message);
+    }
+
+    // CPU guard: one /proc/stat + loadavg read every 15 s, a private owner
+    // alert on a confirmed crossing, and a defer signal our own background
+    // work asks before it starts. Silent in every CLI by design (owner,
+    // 2026-11-30); the CLI keeps its badge only. Writes logs/cpu-guard.log.
+    try {
+      const cg = cpuGuard.startCpuGuard();
+      if (cg && cg.running) console.log('  ✓ CPU guard started (background, silent, 15 s sample)');
+    } catch (e) {
+      console.warn('  ⚠ CPU guard failed to start:', e.message);
     }
 
     // Memory banks: measure both boxes every 10 min and union them append-only

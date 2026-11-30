@@ -8408,10 +8408,10 @@ var CPU_ALARM = Object.freeze({
   // Light means "clear to work": low CPU and a low load share, both true.
   lightPct: 30,
   lightLoadRatio: 0.5,
-  // Consecutive samples a new state must hold before it is announced.
+  // Consecutive samples a new state must hold before the badge changes.
   confirmSamples: 2,
-  // Two hot alarms never land closer together than this (belt and braces —
-  // the transition check already prevents repeats without a crossing).
+  // The minimum gap the header will honour when the level changes — kept so a
+  // box hovering on a threshold cannot flap the badge more than once a minute.
   alarmCooldownMs: 6e4
 });
 var num = (v) => {
@@ -8451,35 +8451,14 @@ function cpuBadge(level) {
       return null;
   }
 }
-function cpuAlarmText(kind, host) {
-  const cpu = num(host && host.cpuPct);
-  const load1 = num(host && host.load1);
-  const cores = num(host && host.cores);
-  const bits = [];
-  if (cpu != null) bits.push(`CPU ${Math.round(cpu)}%`);
-  if (load1 != null) {
-    bits.push(cores != null ? `load ${load1.toFixed(2)} on ${cores} core${cores === 1 ? "" : "s"}` : `load ${load1.toFixed(2)}`);
-  }
-  const reading = bits.length ? bits.join(" \xB7 ") : "CPU load";
-  if (kind === "hot") {
-    return `\u26A0 ${reading} \u2014 hold heavy work until it cools`;
-  }
-  if (kind === "cooled") {
-    return `\u2713 ${reading} \u2014 cooled, light, clear to work`;
-  }
-  return "";
-}
 
 // src/hooks/useCpuAlarm.js
 import { useEffect as useEffect20, useRef as useRef16, useState as useState20 } from "react";
-function useCpuAlarm(host, note, intervalMs = 1e3) {
+function useCpuAlarm(host, intervalMs = 1e3) {
   const [level, setLevel] = useState20("unknown");
   const hostRef = useRef16(null);
   const levelRef = useRef16("unknown");
   const pendingRef = useRef16(null);
-  const lastAlarmRef = useRef16(0);
-  const noteRef = useRef16(note);
-  noteRef.current = note;
   useEffect20(() => {
     hostRef.current = host || null;
   }, [host]);
@@ -8503,19 +8482,6 @@ function useCpuAlarm(host, note, intervalMs = 1e3) {
       pendingRef.current = null;
       levelRef.current = next;
       setLevel(next);
-      const say = noteRef.current;
-      if (typeof say !== "function") return;
-      const now = Date.now();
-      if (next === "hot") {
-        if (now - lastAlarmRef.current >= CPU_ALARM.alarmCooldownMs) {
-          lastAlarmRef.current = now;
-          const text = cpuAlarmText("hot", h);
-          if (text) say(text, "warn");
-        }
-      } else if (prev === "hot") {
-        const text = cpuAlarmText("cooled", h);
-        if (text) say(text, "notice");
-      }
     };
     evaluate();
     const t = setInterval(evaluate, Math.max(250, Number(intervalMs) || 1e3));
@@ -8872,7 +8838,7 @@ function App({ version = "0.1.0" }) {
   }, [lastAssistant, lastTool]);
   const liveImage = React32.useMemo(() => lastAssistant ? (0, import_live_image2.findImageSource)([lastTool && lastTool.result != null ? String(lastTool.result) : "", String(lastAssistant.text || "")]) : null, [lastAssistant, lastTool]);
   const host = useHostStats(1e3);
-  const cpuStateLevel = useCpuAlarm(host, agent.note);
+  const cpuStateLevel = useCpuAlarm(host);
   const memory = useMemoryBank(1e4);
   const bankDrift = useBankDrift(6e4);
   const update = useCliUpdate(void 0, version);

@@ -361,6 +361,17 @@ function startAutoSync(opts = {}) {
     if (_busy) return;
     _busy = true;
     try {
+      // CPU guard (owner, 2026-11-30): while the box is hot, hold this cycle
+      // rather than add SSH + a node child on top of the load. The next cycle
+      // runs it (and the 5-min failover sync still unions the banks), so a hold
+      // costs nothing but a few minutes — and it is logged, never silent (§10).
+      try {
+        if (require('./cpuGuard').cpuGuard.shouldDeferBackground()) {
+          state.lastResult = 'held: cpu hot';
+          appendLog('held: cpu hot — bank check deferred to the next cycle');
+          return;
+        }
+      } catch { /* no guard available — behave exactly as before */ }
       const h = await health({ budgetMs: 8000 });
       state.lastRunAt = new Date().toISOString();
       if (!h.peer.reachable) {
