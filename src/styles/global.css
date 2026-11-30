@@ -196,6 +196,7 @@ html::-webkit-scrollbar-corner { background: #14141d; }
   background: linear-gradient(180deg, rgba(124,58,237,.20), rgba(10,10,15,.9));
 }
 .hkfloat-head.dragging { cursor: grabbing; }
+.hkfloat-logo { width: 20px; height: 20px; object-fit: contain; flex: none; border-radius: 5px; filter: drop-shadow(0 0 6px rgba(124,58,237,.45)); pointer-events: none; }
 .hkfloat-title { font-size: 12.5px; font-weight: 800; letter-spacing: .02em; color: #e2e8f0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .hkfloat-live { display: inline-flex; align-items: center; gap: 5px; font-size: 9.5px; font-weight: 800; letter-spacing: .08em; color: #00ff41; flex: none; }
 .hkfloat-live i { width: 7px; height: 7px; border-radius: 50%; background: #00ff41; box-shadow: 0 0 8px #00ff41; animation: hkfloat-pulse 1.6s ease-in-out infinite; }

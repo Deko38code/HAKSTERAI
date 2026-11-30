@@ -891,6 +891,15 @@ import Layout from '../layouts/Layout.astro';
       // Header — drag handle, live dot, title, copy-url, close.
       const head = document.createElement('div');
       head.className = 'hkfloat-head';
+      // Our own logo in the panel header, beside the plan title. Additive only:
+      // the title, live dot, copy and close controls are untouched (§49, §56).
+      const logo = document.createElement('img');
+      logo.className = 'hkfloat-logo';
+      logo.src = '/haksterai-logo-icon.png';
+      logo.alt = 'HaksterAI';
+      logo.width = 20;
+      logo.height = 20;
+      logo.draggable = false;
       const title = document.createElement('span');
       title.className = 'hkfloat-title';
       title.textContent = '👻 Live checkout';
@@ -912,6 +921,7 @@ import Layout from '../layouts/Layout.astro';
       closeBtn.title = 'Close (Esc)';
       closeBtn.setAttribute('aria-label', 'Close the live checkout panel');
       closeBtn.textContent = '✕';
+      head.appendChild(logo);
       head.appendChild(title);
       head.appendChild(live);
       head.appendChild(spacer);
