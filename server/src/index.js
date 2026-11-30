@@ -9,6 +9,7 @@ require('dotenv').config({ path: require('path').join(__dirname, '../.env'), ove
 const { initLicenseTables, createLicense, deactivateLicense } = require('./stripe-license');
 const { deriveJunkalotFromRates } = require('./profitWiring');
 const providerKeys = require('./providerKeys');
+const userProviderKeys = require('./userProviderKeys');
 const providerInstances = require('./providerInstances');
 
 
@@ -81,7 +82,7 @@ const fs = require('fs');
 const os = require('os');
 const crypto = require('crypto');
 const { Readable } = require('node:stream');
-const { chat, chatStream, listModels, generateImage, analyzeImage, PROVIDERS, estimateCost, AGENT_TOOLS, AGENT_SYSTEM_PROMPT, buildAgentSystemPrompt, executeAgentTool, sanitizeMessagesForProvider, getFirecrawlKeys, firecrawlScrape, firecrawlSearch, getWaterfallProvider, markProviderRateLimited, isProviderRateLimited, WATERFALL_ORDER, claudeCliEnv, codexCliComplete } = require('./providers');
+const { chat, chatStream, listModels, generateImage, analyzeImage, PROVIDERS, estimateCost, AGENT_TOOLS, AGENT_SYSTEM_PROMPT, buildAgentSystemPrompt, executeAgentTool, sanitizeMessagesForProvider, getFirecrawlKeys, firecrawlScrape, firecrawlSearch, getWaterfallProvider, markProviderRateLimited, isProviderRateLimited, WATERFALL_ORDER, claudeCliEnv, codexCliComplete, codexResponsesComplete, clusterStatus } = require('./providers');
 const { formatProjectInventory } = require('./projectInventory');
 const { buildCustomerChatDirective } = require('./customer-mode');
 const { installPasskeyRoutes } = require('./passkey');
@@ -2972,6 +2973,18 @@ function getHaksterModelConfig() {
   // Priority: env vars > hakster-config.json > hardcoded defaults
   const envProvider = process.env.DEFAULT_PROVIDER;
   const envModel = process.env.DEFAULT_MODEL;
+  // Owner 2026-11-30: "use the cluster for faster responses". With
+  // DEFAULT_PROVIDER=auto every request is served by the fastest healthy lane in
+  // the cluster (measured, not guessed), so a busy or dead lane costs one skip
+  // instead of the caller's whole wait. A named provider still wins verbatim.
+  // Opt-in flag, not a provider name: DEFAULT_PROVIDER stays a real lane so the
+  // subagent/telegram/CLI consumers that read it directly keep working, while the
+  // chat + agent default resolves through the cluster on every call.
+  const clusterDefault = String(process.env.HAKSTER_CLUSTER_DEFAULT || '').toLowerCase();
+  if (envProvider === 'auto' || clusterDefault === '1' || clusterDefault === 'true' || clusterDefault === 'auto') {
+    const wf = getWaterfallProvider();
+    return { provider: wf.provider, model: wf.model };
+  }
   if (envProvider && PROVIDERS[envProvider]) {
     // server/.env still carries the old GLM default (DEFAULT_MODEL=glm-5.3:cloud),
     // and because env wins here every agent run answered on GLM instead of the
@@ -5774,6 +5787,148 @@ app.delete('/api/sessions/:id', (req, res) => {
 });
 
 // ── Chat (non-streaming) ──────────────────────────────────────────
+// ── Per-user provider gateway — a pro account's own Codex/DeepSeek key ─────
+// Each paid account owns two gateway keys (`hkcx_` Codex Pro, `hkds_`
+// DeepSeek). They authorize ONLY the model API below — never a site/owner
+// route — so a leaked provider key cannot open the dashboard. OpenAI-shaped on
+// purpose: any client that speaks /v1/chat/completions works. Usage is booked
+// against the same ledger the rest of the dashboard reads.
+// Per-key ceiling, memory only. A metered plan already caps total calls; this
+// stops a leaked key from being scripted into a burst before the owner notices.
+const providerKeyRate = new Map(); // key row id -> { windowStart, count }
+const PROVIDER_KEY_RPM = Math.max(10, Number(process.env.PROVIDER_KEY_RPM) || 60);
+function providerKeyRateLimited(keyId) {
+  const now = Date.now();
+  let bucket = providerKeyRate.get(keyId);
+  if (!bucket || now - bucket.windowStart >= 60000) {
+    bucket = { windowStart: now, count: 0 };
+    providerKeyRate.set(keyId, bucket);
+  }
+  bucket.count += 1;
+  if (providerKeyRate.size > 5000) {
+    for (const [id, v] of providerKeyRate) { if (now - v.windowStart > 300000) providerKeyRate.delete(id); }
+  }
+  return bucket.count > PROVIDER_KEY_RPM;
+}
+
+function providerKeyFromReq(req) {
+  const auth = String(req.headers['authorization'] || '');
+  const bearer = auth.startsWith('Bearer ') ? auth.slice(7).trim() : '';
+  return String(req.headers['x-api-key'] || bearer || (req.body && req.body.api_key) || '').trim();
+}
+
+function providerKeyContext(req) {
+  const db = getDb();
+  const hit = userProviderKeys.resolve(db, providerKeyFromReq(req));
+  if (!hit) return { error: { status: 401, body: { error: { message: 'Invalid provider key', type: 'invalid_api_key' } } } };
+  const user = db.prepare("SELECT * FROM users WHERE id = ? AND status = 'active'").get(hit.row.user_id);
+  if (!user) return { error: { status: 401, body: { error: { message: 'Account is not active', type: 'account_inactive' } } } };
+  const ent = cliEntitlementState(user);
+  if (!ent.included) {
+    const lapsed = ent.source === 'stripe' && ent.plan && planIncludesCli(ent.plan);
+    return {
+      error: {
+        status: 403,
+        body: {
+          error: {
+            message: lapsed
+              ? `The ${ent.plan} subscription is not active (${ent.reason}).`
+              : 'The HaksterAI model API is included with every plan from $20 a month.',
+            type: 'entitlement',
+            upgrade: '/plans/',
+          },
+        },
+      },
+    };
+  }
+  return { db, user, hit, lane: hit.lane };
+}
+
+app.get('/api/provider/v1/models', (req, res) => {
+  res.set('Cache-Control', 'no-store');
+  const ctx = providerKeyContext(req);
+  if (ctx.error) return res.status(ctx.error.status).json(ctx.error.body);
+  const cfg = PROVIDERS[ctx.lane.provider] || {};
+  return res.json({
+    object: 'list',
+    data: [{ id: cfg.defaultModel || ctx.lane.provider, object: 'model', owned_by: ctx.lane.provider, lane: ctx.lane.id }],
+  });
+});
+
+app.post('/api/provider/v1/chat/completions', async (req, res) => {
+  res.set('Cache-Control', 'no-store');
+  const ctx = providerKeyContext(req);
+  if (ctx.error) return res.status(ctx.error.status).json(ctx.error.body);
+  const { db, user, hit, lane } = ctx;
+  if (providerKeyRateLimited(hit.row.id)) {
+    return res.status(429).json({ error: { message: `Rate limit exceeded (${PROVIDER_KEY_RPM}/min for this key)`, type: 'rate_limit' } });
+  }
+  const body = req.body || {};
+  const messages = Array.isArray(body.messages) ? body.messages : null;
+  if (!messages || !messages.length) {
+    return res.status(400).json({ error: { message: 'messages array required', type: 'invalid_request' } });
+  }
+  const usageCheck = reserveUsage(user);
+  if (!usageCheck.allowed) {
+    return res.status(402).json({ error: { message: 'Usage limit reached', type: 'usage_limit' }, ...usageCheck });
+  }
+  const cfg = PROVIDERS[lane.provider] || {};
+  const model = String(body.model || '').trim() || cfg.defaultModel || lane.provider;
+  const systemMsg = messages.find((m) => m && m.role === 'system');
+  const system = typeof body.system === 'string' ? body.system : (systemMsg && systemMsg.content);
+  const turns = messages.filter((m) => m && m.role !== 'system').map((m) => ({ role: m.role, content: m.content }));
+  try {
+    const result = await chat({ provider: lane.provider, model, messages: turns, system, unrestricted: body.unrestricted === true });
+    const tokens = (result.inputTokens || 0) + (result.outputTokens || 0);
+    try {
+      db.prepare(`INSERT INTO requests (id, session_id, type, provider, model, input_tokens, output_tokens, latency_ms, cost, status)
+                  VALUES (?, NULL, 'provider', ?, ?, ?, ?, ?, ?, 'ok')`)
+        .run(uuidv4(), lane.provider, result.model || model, result.inputTokens || 0, result.outputTokens || 0, result.latency || 0, result.cost || 0);
+    } catch (_) { /* ledger is accounting only */ }
+    try {
+      recordUserTokenUsage(user, {
+        sessionId: null,
+        endpoint: '/api/provider/v1/chat/completions',
+        provider: lane.provider,
+        model: result.model || model,
+        inputTokens: result.inputTokens || 0,
+        outputTokens: result.outputTokens || 0,
+        cost: result.cost || 0,
+      });
+    } catch (_) { /* ledger is accounting only */ }
+    userProviderKeys.recordUse(db, hit.row.id, { tokens });
+    const id = 'chatcmpl-' + crypto.randomBytes(12).toString('hex');
+    const created = Math.floor(Date.now() / 1000);
+    const payload = {
+      id,
+      object: 'chat.completion',
+      created,
+      model: result.model || model,
+      choices: [{ index: 0, message: { role: 'assistant', content: result.content }, finish_reason: 'stop' }],
+      usage: { prompt_tokens: result.inputTokens || 0, completion_tokens: result.outputTokens || 0, total_tokens: tokens },
+      lane: lane.id,
+    };
+    // Streaming clients get a valid one-chunk SSE answer; the lane call itself
+    // is non-streaming here, so a stream request can never hang.
+    if (body.stream === true) {
+      res.setHeader('Content-Type', 'text/event-stream');
+      res.setHeader('Cache-Control', 'no-cache');
+      res.write(`data: ${JSON.stringify({ id, object: 'chat.completion.chunk', created, model: payload.model,
+        choices: [{ index: 0, delta: { role: 'assistant', content: result.content }, finish_reason: 'stop' }] })}\n\n`);
+      res.write('data: [DONE]\n\n');
+      return res.end();
+    }
+    return res.json(payload);
+  } catch (err) {
+    try {
+      db.prepare(`INSERT INTO requests (id, session_id, type, provider, model, status, error)
+                  VALUES (?, NULL, 'provider', ?, ?, 'error', ?)`)
+        .run(uuidv4(), lane.provider, model, String(err.message || err).slice(0, 300));
+    } catch (_) { /* request log is best-effort */ }
+    return res.status(502).json({ error: { message: String(err.message || err), type: 'lane_error', lane: lane.id } });
+  }
+});
+
 app.post('/api/chat', requireSignedIn, async (req, res) => {
   const defaultCfg = getHaksterModelConfig();
   const { provider = defaultCfg.provider, model = defaultCfg.model, messages, system, sessionId, unrestricted = false } = req.body;
@@ -6488,6 +6643,10 @@ app.post('/api/agent/run', requireSignedIn, requireCliEntitlement, async (req, r
     if (!cfg) return false;
     agentModel = model || cfg.defaultModel;
     isAnthropicAgentProvider = cfg.type === 'anthropic' || cfg.type === 'claude-proxy';
+    // A responses-API lane carries no key in this process (it rides the same
+    // ChatGPT login as codex-cli) and is dispatched by its own block below, so
+    // it is never handed to the generic OpenAI client (the §46.1 failure).
+    if (cfg.type === 'codex-responses') { client = null; return true; }
     if (isAnthropicAgentProvider) {
       client = new AnthropicClient({
         apiKey: cfg.type === 'claude-proxy' ? (process.env.ANTHROPIC_API_KEY || 'proxy') : process.env.ANTHROPIC_API_KEY,
@@ -7100,6 +7259,58 @@ app.post('/api/agent/run', requireSignedIn, requireCliEntitlement, async (req, r
       console.error('[claude-cli] run failed:', err.message || err);
       res.write(`data: ${JSON.stringify({ type: 'error', error: (err.message || String(err)).slice(0, 500) })}\n\n`);
       res.write(`data: ${JSON.stringify({ type: 'done', provider: 'claude-cli', model: agentModel })}\n\n`);
+    } finally {
+      clearInterval(heartbeat);
+      res.end();
+    }
+    return;
+  }
+
+  // ── codex-fast: the Responses API form of the same Codex login ───────────
+  // Same account as codex-cli with no process spawn per turn (measured ~2.3s to
+  // first token vs ~7-9s for `codex exec` on Dell, 2026-11-30). Dispatched here,
+  // never given to the OpenAI SDK: this lane has no apiKey in this process and
+  // the generic client would 401 (§46.1). A failure rotates to the next
+  // waterfall lane for the rest of the run instead of benching this one.
+  if (cfg.type === 'codex-responses') {
+    const fastStartedAt = Date.now();
+    try {
+      const fastLastUser = messages.filter(m => m.role === 'user').pop();
+      const fastCtxTags = String(getMessageText(fastLastUser?.content) || '')
+        .split(/\s+/).filter(w => w.length > 3).slice(0, 10);
+      let fastSysPrompt = buildAgentSystemPrompt(workDir, fastCtxTags, { lowToken });
+      const fastSysMsg = messages.find(m => m.role === 'system');
+      const fastClientSys = fastSysMsg ? getMessageText(fastSysMsg.content) : '';
+      if (isAutonomousMode) {
+        fastSysPrompt += `\n=== AUTONOMOUS MODE (${effectiveApprovalMode === 'full-auto' ? 'FULL-AUTO' : 'AUTO-EDIT'}) ===\n`
+          + 'Do the work to completion without asking, and end with a short rundown of what was done and verified.\n';
+      }
+      if (fastClientSys) fastSysPrompt += `\n=== CLIENT DIRECTIVE ===\n${fastClientSys}\n`;
+      const fastRes = await codexResponsesComplete({
+        model: agentModel,
+        messages,
+        system: fastSysPrompt,
+      });
+      res.write(`data: ${JSON.stringify({ type: 'delta', content: fastRes.content })}\n\n`);
+      res.write(`data: ${JSON.stringify({
+        type: 'done',
+        provider: 'codex-fast',
+        model: fastRes.model || agentModel,
+        inputTokens: fastRes.inputTokens,
+        outputTokens: fastRes.outputTokens,
+        cachedInputTokens: fastRes.cachedInputTokens,
+        // Cost 0: this lane rides the owner's Codex login, not a metered API (§26.4).
+        cost: 0,
+      })}\n\n`);
+      try {
+        providerInstances.note('codex-fast', { ok: true, ms: Date.now() - fastStartedAt, model: fastRes.model || agentModel });
+      } catch (_) { /* accounting never breaks a served turn */ }
+    } catch (err) {
+      try { providerInstances.note('codex-fast', { ok: false, ms: Date.now() - fastStartedAt }); }
+      catch (_) { /* accounting never breaks a served turn */ }
+      console.error('[codex-fast] run failed:', err.message || err);
+      res.write(`data: ${JSON.stringify({ type: 'error', error: (err.message || String(err)).slice(0, 500) })}\n\n`);
+      res.write(`data: ${JSON.stringify({ type: 'done', provider: 'codex-fast', model: agentModel })}\n\n`);
     } finally {
       clearInterval(heartbeat);
       res.end();
@@ -7968,7 +8179,7 @@ ${dirListing}
             // lane (claude-cli, codex-cli) is dispatched by its own block at the
             // top of this handler, so rotating INTO one here would hand it to an
             // HTTP client and 401. Skip it; the next HTTP lane is the fallback.
-            if (PROVIDERS[_n].type === 'claude-cli' || PROVIDERS[_n].type === 'codex-cli') continue;
+            if (PROVIDERS[_n].type === 'claude-cli' || PROVIDERS[_n].type === 'codex-cli' || PROVIDERS[_n].type === 'codex-responses') continue;
             _next = _n; break;
           }
           if (_next) {
@@ -12140,6 +12351,333 @@ app.get('/api/auth/google/client-id', (_req, res) => {
   res.json({ clientId: GOOGLE_CLIENT_ID, configured: !!GOOGLE_CLIENT_ID });
 });
 
+// ── Per-user provider credentials (owner console + account status) ────────
+// One working Codex Pro key and one DeepSeek key per paid account. This console
+// reads masked hints only; plaintext exists at the CLI install checkpoint and
+// on an explicit owner rotation (shown once). Every action is audited.
+function providerCredUser(db, body) {
+  const b = body || {};
+  if (b.userId) return db.prepare('SELECT * FROM users WHERE id = ?').get(String(b.userId));
+  if (b.email) return db.prepare('SELECT * FROM users WHERE lower(email) = lower(?)').get(String(b.email));
+  return null;
+}
+
+app.get('/api/admin/provider-credentials', requireOwner, (req, res) => {
+  res.set('Cache-Control', 'no-store');
+  res.set('X-Robots-Tag', 'noindex, nofollow');
+  try {
+    const db = getDb();
+    const accounts = userProviderKeys.listAll(db, 500).map((a) => {
+      let included = false;
+      try { included = userIncludesCli(a); } catch (_) { included = false; }
+      return { ...a, cliIncluded: included };
+    });
+    const monthStart = nextUtcMonthStartSec(Math.floor(Date.now() / 1000)) - 32 * 86400;
+    const stats = userProviderKeys.stats(db, { sinceSec: monthStart, topLimit: 8 });
+    const entitled = accounts.filter((a) => a.cliIncluded).length;
+    const none = accounts.filter((a) => a.lanes.codex.status === 'not_issued' && a.lanes.deepseek.status === 'not_issued').length;
+    const laneStat = (id) => stats.lanes.find((l) => l.lane === id) || { active: 0, keys: 0, uses: 0, tokens: 0 };
+    res.json({
+      ok: true,
+      generatedAt: Math.floor(Date.now() / 1000),
+      lanes: userProviderKeys.laneList(),
+      summary: {
+        accounts: accounts.length,
+        entitled,
+        issued: stats.issued,
+        active: stats.active,
+        codexActive: laneStat('codex').active,
+        deepseekActive: laneStat('deepseek').active,
+        missing: Math.max(0, entitled - accounts.filter((a) => a.lanes.codex.status === 'active').length)
+          + Math.max(0, entitled - accounts.filter((a) => a.lanes.deepseek.status === 'active').length),
+      },
+      charts: {
+        distribution: [
+          { label: 'Codex keys', value: laneStat('codex').active, color: '#3987e5' },
+          { label: 'DeepSeek keys', value: laneStat('deepseek').active, color: '#d95926' },
+          { label: 'No key yet', value: none, color: '#64748b' },
+        ],
+        topUsers: stats.topUsers,
+        laneUsage: stats.lanes,
+      },
+      accounts,
+      note: 'Keys are masked here by design. Each account receives its own working key at the approved CLI install checkpoint; this console never returns plaintext.',
+    });
+  } catch (err) {
+    res.status(503).json({ ok: false, error: 'The provider credential store is unavailable right now', detail: String(err.message || err) });
+  }
+});
+
+app.post('/api/admin/provider-credentials/issue', express.json({ limit: '4kb' }), requireOwner, (req, res) => {
+  try {
+    const db = getDb();
+    const body = req.body || {};
+    const user = providerCredUser(db, body);
+    if (!user) return res.status(404).json({ error: 'No account for that email or id' });
+    const lane = String(body.lane || 'codex').toLowerCase();
+    const result = userProviderKeys.issue(db, user.id, lane, {
+      rotate: false,
+      performedBy: (req.user && req.user.email) || 'owner',
+      actorIp: req.ip,
+      reason: 'owner issued the provider key',
+    });
+    res.set('Cache-Control', 'no-store');
+    res.json({ ok: true, key: result.key, hint: result.row.key_hint, showOnce: true, lane,
+      account: { id: user.id, email: user.email, username: user.username, plan: user.plan } });
+  } catch (err) {
+    res.status(err.code === 'BAD_LANE' ? 400 : 500).json({ error: err.message });
+  }
+});
+
+app.post('/api/admin/provider-credentials/rotate', express.json({ limit: '4kb' }), requireOwner, (req, res) => {
+  try {
+    const db = getDb();
+    const body = req.body || {};
+    const user = providerCredUser(db, body);
+    if (!user) return res.status(404).json({ error: 'No account for that email or id' });
+    const lane = String(body.lane || 'codex').toLowerCase();
+    const result = userProviderKeys.issue(db, user.id, lane, {
+      rotate: true,
+      performedBy: (req.user && req.user.email) || 'owner',
+      actorIp: req.ip,
+      reason: 'owner rotated the provider key',
+    });
+    res.set('Cache-Control', 'no-store');
+    res.json({ ok: true, key: result.key, hint: result.row.key_hint, showOnce: true, lane,
+      account: { id: user.id, email: user.email, username: user.username, plan: user.plan } });
+  } catch (err) {
+    res.status(err.code === 'BAD_LANE' ? 400 : 500).json({ error: err.message });
+  }
+});
+
+app.post('/api/admin/provider-credentials/revoke', express.json({ limit: '4kb' }), requireOwner, (req, res) => {
+  try {
+    const db = getDb();
+    const body = req.body || {};
+    const user = providerCredUser(db, body);
+    if (!user) return res.status(404).json({ error: 'No account for that email or id' });
+    const lane = String(body.lane || 'codex').toLowerCase();
+    const out = userProviderKeys.revoke(db, user.id, lane, {
+      performedBy: (req.user && req.user.email) || 'owner',
+      actorIp: req.ip,
+      reason: body.reason || 'owner revoked the provider key',
+    });
+    res.json({ ok: true, revoked: out.revoked, lane, account: { id: user.id, email: user.email } });
+  } catch (err) {
+    res.status(err.code === 'BAD_LANE' ? 400 : 500).json({ error: err.message });
+  }
+});
+
+// Issue the two keys for every CLI-entitled account that is missing one. No
+// plaintext is returned: the key activates at each account's install.
+app.post('/api/admin/provider-credentials/ensure-all', express.json({ limit: '2kb' }), requireOwner, (req, res) => {
+  try {
+    const db = getDb();
+    const rows = db.prepare('SELECT * FROM users ORDER BY created_at DESC LIMIT 2000').all();
+    let issued = 0, accounts = 0;
+    for (const u of rows) {
+      let included = false;
+      try { included = userIncludesCli(u); } catch (_) { included = false; }
+      if (!included) continue;
+      accounts++;
+      for (const lane of userProviderKeys.laneList()) {
+        const existing = userProviderKeys.getForUser(db, u.id).find((l) => l.lane === lane.id);
+        // A revoked key was revoked on purpose — never resurrect it here.
+        if (existing && existing.status !== 'not_issued') continue;
+        userProviderKeys.issue(db, u.id, lane.id, { rotate: false,
+          performedBy: (req.user && req.user.email) || 'owner', actorIp: req.ip, reason: 'bulk ensure for pro accounts' });
+        issued++;
+      }
+    }
+    res.json({ ok: true, accounts, issued });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// ── Codex Pro cluster — 1st / 2nd / 3rd responder ────────────────────────
+// Owner asked for the three boxes (Dell → Parrot → box3) to be visible in the
+// admin tab and proven against the real Pro login. These routes probe each
+// responder's /health over the LAN (never returning the cluster secret) and
+// fold in the live waterfall slots, lane latency and issued-key usage so the
+// panel shows one honest picture instead of a guess.
+function readCodexClusterConfig() {
+  const fs = require('fs');
+  const path = require('path');
+  const file = process.env.CODEX_CLUSTER_FILE || path.join(__dirname, '..', '..', '.hakster', 'codex-cluster.json');
+  try { return JSON.parse(fs.readFileSync(file, 'utf8')); } catch (_) { return null; }
+}
+
+async function probeClusterNode(node, index) {
+  const id = (node && node.id) || ('node' + (index + 1));
+  const base = { order: index + 1, id, url: String((node && node.url) || ''), cliCapable: Boolean(node && node.cli !== false) };
+  const t0 = Date.now();
+  try {
+    const ac = new AbortController();
+    const timer = setTimeout(() => ac.abort(), 4000);
+    const r = await fetch(String(base.url).replace(/\/+$/, '') + '/health', { signal: ac.signal });
+    clearTimeout(timer);
+    const h = await r.json().catch(() => ({}));
+    return {
+      ...base, ok: r.ok && h.ok !== false, httpStatus: r.status, ms: Date.now() - t0,
+      box: h.box || id, role: h.role || null, caps: Array.isArray(h.caps) ? h.caps : [],
+      proAuth: Boolean(h.auth), tokenExp: Number(h.exp) || 0, codexBin: h.codexBin || null,
+    };
+  } catch (e) {
+    return { ...base, ok: false, ms: Date.now() - t0, error: String((e && e.message) || e).slice(0, 120) };
+  }
+}
+
+app.get('/api/admin/codex-cluster', requireOwner, async (_req, res) => {
+  res.set('Cache-Control', 'no-store');
+  res.set('X-Robots-Tag', 'noindex, nofollow');
+  try {
+    const cfg = readCodexClusterConfig();
+    const responders = (cfg && Array.isArray(cfg.responders)) ? cfg.responders.slice(0, 3) : [];
+    const nodes = await Promise.all(responders.map(probeClusterNode));
+    const now = Math.floor(Date.now() / 1000);
+    const order = Array.isArray(WATERFALL_ORDER) ? WATERFALL_ORDER : [];
+    const slot = (lane) => { const i = order.indexOf(lane); return i < 0 ? null : i + 1; };
+    const authNode = nodes.find((n) => n.ok && n.proAuth);
+    let usage = [];
+    try { usage = userProviderKeys.stats(getDb(), { sinceSec: 0, topLimit: 5 }).lanes || []; } catch (_) { usage = []; }
+    res.json({
+      ok: true,
+      generatedAt: now,
+      enabled: Boolean(cfg && cfg.enabled),
+      hedgeMs: Number((cfg && cfg.hedgeMs) || 0),
+      cliOffload: Boolean(cfg && cfg.cliOffload),
+      nodes,
+      proAuth: {
+        ok: Boolean(authNode),
+        box: authNode ? authNode.box : null,
+        tokenExp: authNode ? authNode.tokenExp : 0,
+        expiresInSec: authNode && authNode.tokenExp ? Math.max(0, authNode.tokenExp - now) : 0,
+      },
+      lanes: [
+        { id: 'codex-fast', label: 'Codex Pro · Responses API', transport: 'cluster /respond', slot: slot('codex-fast') },
+        { id: 'codex-cli', label: 'Codex Pro · CLI', transport: 'cluster /cli', slot: slot('codex-cli') },
+      ],
+      latency: (() => { try { return clusterStatus().slice(0, 10); } catch (_) { return []; } })(),
+      usage,
+      note: 'Health is probed live over the LAN. The token is never returned — only its presence and expiry.',
+    });
+  } catch (err) {
+    res.status(503).json({ ok: false, error: 'Cluster status unavailable', detail: String((err && err.message) || err) });
+  }
+});
+
+app.post('/api/admin/codex-cluster/test', express.json({ limit: '2kb' }), requireOwner, async (_req, res) => {
+  res.set('Cache-Control', 'no-store');
+  res.set('X-Robots-Tag', 'noindex, nofollow');
+  try {
+    const cfg = readCodexClusterConfig();
+    const secret = String((cfg && cfg.secret) || '');
+    const responders = (cfg && Array.isArray(cfg.responders)) ? cfg.responders.slice(0, 3) : [];
+    if (!secret || !responders.length) return res.status(409).json({ ok: false, error: 'No cluster secret or responders configured' });
+    const body = {
+      model: 'gpt-6-luna',
+      instructions: 'You are a health check. Reply with exactly PRO_AUTH_OK and nothing else.',
+      input: [{ type: 'message', role: 'user', content: [{ type: 'input_text', text: 'ping' }] }],
+      stream: true, store: false,
+    };
+    const runOne = async (node, index) => {
+      const base = { order: index + 1, id: (node && node.id) || ('node' + (index + 1)) };
+      const t0 = Date.now();
+      try {
+        const ac = new AbortController();
+        const timer = setTimeout(() => ac.abort(), 25000);
+        const r = await fetch(String(node.url).replace(/\/+$/, '') + '/respond', {
+          method: 'POST',
+          headers: { 'content-type': 'application/json', 'x-cluster-secret': secret, accept: 'text/event-stream' },
+          body: JSON.stringify({ body }),
+          signal: ac.signal,
+        });
+        const ttfb = Date.now() - t0;
+        if (!r.ok) { clearTimeout(timer); let t = ''; try { t = (await r.text()).slice(0, 200); } catch (_) {} return { ...base, ok: false, ms: ttfb, error: 'HTTP ' + r.status + ' ' + t }; }
+        let text = '';
+        const reader = r.body.getReader();
+        const dec = new TextDecoder();
+        let stop = false;
+        while (!stop) {
+          const { value, done } = await reader.read();
+          if (done) break;
+          text += dec.decode(value, { stream: true });
+          if (text.indexOf('response.completed') >= 0 && text.indexOf('output_text') >= 0) stop = true;
+          if (text.length > 60000) stop = true;
+        }
+        try { reader.cancel(); } catch (_) {}
+        clearTimeout(timer);
+        const m = [...text.matchAll(/"delta"\s*:\s*"((?:[^"\\]|\\.)*)"/g)].map((x) => x[1]).join('');
+        const joined = m;
+        return { ...base, ok: joined.length > 0, ms: Date.now() - t0, ttfbMs: ttfb, sample: joined.replace(/[^\x20-\x7e]+/g, ' ').slice(0, 40), servedBy: r.headers.get('x-responder-box') || base.id };
+      } catch (e) {
+        return { ...base, ok: false, ms: Date.now() - t0, error: String((e && e.message) || e).slice(0, 120) };
+      }
+    };
+    const nodes = await Promise.all(responders.map(runOne));
+    res.json({ ok: nodes.some((n) => n.ok), testedAt: Math.floor(Date.now() / 1000), nodes });
+  } catch (err) {
+    res.status(500).json({ ok: false, error: String((err && err.message) || err) });
+  }
+});
+
+
+// Keep every CLI-entitled account provisioned. Runs shortly after boot and
+// every 10 minutes: a newly paid account receives its two keys without an
+// admin click. A lane that was ever issued — active or revoked — is left
+// alone, so a deliberate revocation is never undone by this loop.
+function maintainProviderKeys() {
+  try {
+    const db = getDb();
+    const rows = db.prepare("SELECT * FROM users WHERE status = 'active' ORDER BY created_at DESC LIMIT 500").all();
+    let issued = 0;
+    for (const u of rows) {
+      let included = false;
+      try { included = userIncludesCli(u); } catch (_) { continue; }
+      if (!included) continue;
+      const have = new Map(userProviderKeys.getForUser(db, u.id).map((l) => [l.lane, l.status]));
+      for (const lane of userProviderKeys.laneList()) {
+        if (have.get(lane.id)) continue; // active or revoked — do not touch
+        userProviderKeys.issue(db, u.id, lane.id, {
+          performedBy: 'auto-provision',
+          reason: 'entitled account is missing this lane',
+        });
+        issued++;
+      }
+    }
+    if (issued) console.log(`[provider-keys] auto-provisioned ${issued} key(s)`);
+  } catch (err) {
+    console.warn('[provider-keys] auto-provision failed:', err.message);
+  }
+}
+try { const t = setInterval(maintainProviderKeys, 10 * 60 * 1000); if (t.unref) t.unref(); } catch (_) {}
+try { const t = setTimeout(maintainProviderKeys, 90 * 1000); if (t.unref) t.unref(); } catch (_) {}
+
+// A signed-in account's own credential status — masked only.
+app.get('/api/credentials', (req, res) => {
+  const user = getUserByApiKey(req);
+  if (!user) return res.status(401).json({ error: 'Sign in required', redirect: '/?signin=1' });
+  res.set('Cache-Control', 'no-store');
+  const db = getDb();
+  const ent = cliEntitlementState(user);
+  // First visit by an entitled account provisions both keys so the status is
+  // real rather than 'not_issued'; nothing is shown in clear.
+  if (ent.included) {
+    for (const lane of userProviderKeys.laneList()) {
+      try { userProviderKeys.ensureLane(db, user.id, lane.id, { performedBy: 'dashboard', reason: 'auto-provision on first view' }); }
+      catch (err) { console.warn('[credentials] ensure failed:', err.message); }
+    }
+  }
+  res.json({
+    ok: true,
+    entitlement: { included: ent.included, plan: ent.plan, status: ent.status, source: ent.source, paidUntil: ent.paidUntil, reason: ent.reason },
+    lanes: userProviderKeys.getForUser(db, user.id),
+    basePath: '/api/provider/v1',
+    note: 'Masked by design. Your CLI receives the working keys at install; the plaintext is never shown here.',
+  });
+});
+
 // ── Owner-only Gmail monitor (read + send OAuth; refresh token stays encrypted on this server) ──
 const GMAIL_MONITOR_SCOPES = ['https://www.googleapis.com/auth/gmail.readonly', 'https://www.googleapis.com/auth/gmail.send'];
 const GMAIL_MONITOR_CALLBACK = '/api/admin/gmail/callback';
@@ -12479,6 +13017,7 @@ app.get('/api/auth/me', (req, res) => {
       email: user.email,
       role: isOwnerUser(user) ? 'admin' : (user.role || 'user'),
       is_owner: isOwnerUser(user),
+      hakterm_access: haktermAccessAllowed(user),
       plan: user.plan,
       status: user.status,
       referralCode,
@@ -14763,11 +15302,112 @@ const distPath = path.join(__dirname, '../../dist');
 // JavaScript dead: typing shows, Enter and every button do nothing. Both gates
 // undo the rewrite (and drop the injected loader tag) before writing the page in,
 // so the real page boots exactly as it does when served directly.
-const HAKTERM_GATE = `<!doctype html><html lang="en"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0"><meta name="robots" content="noindex,nofollow"><link rel="icon" type="image/png" sizes="32x32" href="/haksterai-logo.png"><title>HakTerm — haksterAi</title><style>html,body{height:100%;margin:0;background:#0a0a0f;color:#e2e8f0;font-family:ui-monospace,SFMono-Regular,Menlo,monospace}#gate{min-height:100%;display:flex;align-items:center;justify-content:center;padding:24px}.box{background:#111118;border:1px solid #7c3aed;border-radius:16px;padding:32px 28px;text-align:center;max-width:420px;width:100%;box-shadow:0 0 40px #7c3aed33}.t{font-weight:800;letter-spacing:1px;font-size:1.05rem;margin-bottom:6px}.s{color:#94a3b8;font-size:.8rem;line-height:1.5;margin-bottom:18px;word-break:break-word}a{display:inline-block;background:#7c3aed;color:#fff;text-decoration:none;font-size:.85rem;font-weight:700;border-radius:9px;padding:10px 16px}a[hidden]{display:none}</style></head><body><div id="gate"><div class="box"><div class="t">HAKTERM</div><div class="s" id="msg">Verifying owner session…</div><a id="signin" hidden href="/?signin=1&redirect=%2Fhakterm%2F">Sign in as owner</a></div></div><script data-cfasync="false">(async () => {const msg=document.getElementById('msg');const signin=document.getElementById('signin');const fail=t=>{msg.textContent=t;signin.hidden=false;};const key=(()=>{try{return localStorage.getItem('hakster_google_token')||localStorage.getItem('hakster_api_key')||'';}catch{return '';}})();if(!key){fail('Sign in with the owner account to open HakTerm.');return;}try{const meRes=await fetch('/api/auth/me',{headers:{'x-api-key':key},cache:'no-store'});const me=meRes.ok?await meRes.json():null;if(!me||!me.user||!me.user.is_owner){fail('HakTerm is owner-only. Sign in with the owner account.');return;}const pageRes=await fetch('/api/hakterm/page',{headers:{'x-api-key':key},cache:'no-store'});if(!pageRes.ok){fail('Owner session could not open HakTerm ('+pageRes.status+').');return;}const html=await pageRes.text();const unRocket=s=>s.replace(/type="[A-Za-z0-9_-]+-text\\/javascript"/g,'type="text/javascript"').replace(/type="[A-Za-z0-9_-]+-module"/g,'type="module"').replace(/<script[^>]*rocket-loader[^>]*>[\\s\\S]*?<\\/script>/g,'');document.open();document.write(unRocket(html));document.close();setTimeout(()=>{const left=document.querySelectorAll('script[type$="-text/javascript"],script[type$="-module"]').length;if(!left&&window.__haktermBooted)return;const d=document.createElement('div');d.setAttribute('style','position:fixed;left:12px;right:12px;bottom:12px;z-index:2147483647;background:#3b0d12;color:#fecdd3;border:1px solid #f43f5e;border-radius:10px;padding:12px 14px;font:600 13px/1.5 ui-monospace,monospace');d.textContent='HakTerm loaded but its page scripts did not finish starting. Reload once; if it repeats, the gate transform needs updating. ('+left+' rewritten script tag(s) left)';document.body.appendChild(d);},6000);}catch(e){fail('HakTerm could not load: '+((e&&e.message)||'network error'));}})();</script></body></html>`;
+const HAKTERM_GATE = `<!doctype html><html lang="en"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0"><meta name="robots" content="noindex,nofollow"><link rel="icon" type="image/png" sizes="32x32" href="/haksterai-logo.png"><title>HakTerm — haksterAi</title><style>html,body{height:100%;margin:0;background:#0a0a0f;color:#e2e8f0;font-family:ui-monospace,SFMono-Regular,Menlo,monospace}#gate{min-height:100%;display:flex;align-items:center;justify-content:center;padding:24px}.box{background:#111118;border:1px solid #7c3aed;border-radius:16px;padding:32px 28px;text-align:center;max-width:420px;width:100%;box-shadow:0 0 40px #7c3aed33}.t{font-weight:800;letter-spacing:1px;font-size:1.05rem;margin-bottom:6px}.s{color:#94a3b8;font-size:.8rem;line-height:1.5;margin-bottom:18px;word-break:break-word}a{display:inline-block;background:#7c3aed;color:#fff;text-decoration:none;font-size:.85rem;font-weight:700;border-radius:9px;padding:10px 16px}a[hidden]{display:none}</style></head><body><div id="gate"><div class="box"><div class="t">HAKTERM</div><div class="s" id="msg">Verifying owner session…</div><a id="signin" hidden href="/?signin=1&redirect=%2Fhakterm%2F">Sign in as owner</a></div></div><script data-cfasync="false">(async () => {const msg=document.getElementById('msg');const signin=document.getElementById('signin');const fail=t=>{msg.textContent=t;signin.hidden=false;};const key=(()=>{try{return localStorage.getItem('hakster_google_token')||localStorage.getItem('hakster_api_key')||'';}catch{return '';}})();if(!key){fail('Sign in with the owner account to open HakTerm.');return;}try{const meRes=await fetch('/api/auth/me',{headers:{'x-api-key':key},cache:'no-store'});const me=meRes.ok?await meRes.json():null;if(!me||!me.user||(!me.user.is_owner&&!me.user.hakterm_access)){fail('HakTerm is restricted. Sign in with an approved account.');return;}const pageRes=await fetch('/api/hakterm/page',{headers:{'x-api-key':key},cache:'no-store'});if(!pageRes.ok){fail('Owner session could not open HakTerm ('+pageRes.status+').');return;}const html=await pageRes.text();const unRocket=s=>s.replace(/type="[A-Za-z0-9_-]+-text\\/javascript"/g,'type="text/javascript"').replace(/type="[A-Za-z0-9_-]+-module"/g,'type="module"').replace(/<script[^>]*rocket-loader[^>]*>[\\s\\S]*?<\\/script>/g,'');document.open();document.write(unRocket(html));document.close();setTimeout(()=>{const left=document.querySelectorAll('script[type$="-text/javascript"],script[type$="-module"]').length;if(!left&&window.__haktermBooted)return;const d=document.createElement('div');d.setAttribute('style','position:fixed;left:12px;right:12px;bottom:12px;z-index:2147483647;background:#3b0d12;color:#fecdd3;border:1px solid #f43f5e;border-radius:10px;padding:12px 14px;font:600 13px/1.5 ui-monospace,monospace');d.textContent='HakTerm loaded but its page scripts did not finish starting. Reload once; if it repeats, the gate transform needs updating. ('+left+' rewritten script tag(s) left)';document.body.appendChild(d);},6000);}catch(e){fail('HakTerm could not load: '+((e&&e.message)||'network error'));}})();</script></body></html>`;
 
-app.get('/api/hakterm/page', requireOwner, async (req, res) => {
+// ── HakTerm multi-user instance pool ─────────────────────────────
+// Every approved account gets its own hakterm.mjs process with a private
+// workspace and session store (owner, 2026-11-29: "each cli on separate
+// instances ... handle multiple users"). Owners always have access; extra
+// accounts are granted with HAKTERM_ALLOWED_EMAILS (comma-separated).
+const haktermPool = require('./hakterm-pool');
+// Allowlist = HAKTERM_ALLOWED_EMAILS env (boot-time) plus an optional JSON file
+// (HAKTERM_ALLOWLIST_FILE, default <pool root>/allowlist.json) that is re-read
+// whenever its mtime changes. The file makes granting or revoking access a live
+// operation: no server restart, so no live per-user terminal gets dropped.
+const HAKTERM_ALLOWLIST_FILE = process.env.HAKTERM_ALLOWLIST_FILE
+  || path.join(haktermPool.ROOT, 'allowlist.json');
+const HAKTERM_ENV_EMAILS = new Set(
+  String(process.env.HAKTERM_ALLOWED_EMAILS || '')
+    .split(',')
+    .map((email) => normalizeEmail(email.trim()))
+    .filter(Boolean)
+);
+let _haktermFileCache = { mtimeMs: -1, emails: new Set() };
+function haktermAllowlistEmails() {
+  const emails = new Set(HAKTERM_ENV_EMAILS);
   try {
-    const upstream = await fetch('http://127.0.0.1:8100/', { signal: AbortSignal.timeout(15000) });
+    const stat = fs.statSync(HAKTERM_ALLOWLIST_FILE);
+    if (stat.mtimeMs !== _haktermFileCache.mtimeMs) {
+      const parsed = JSON.parse(fs.readFileSync(HAKTERM_ALLOWLIST_FILE, 'utf8'));
+      const list = Array.isArray(parsed)
+        ? parsed
+        : (Array.isArray(parsed.emails) ? parsed.emails : Object.keys(parsed));
+      _haktermFileCache = {
+        mtimeMs: stat.mtimeMs,
+        emails: new Set(list.map((email) => normalizeEmail(String(email || '').trim())).filter(Boolean)),
+      };
+    }
+    for (const email of _haktermFileCache.emails) emails.add(email);
+  } catch { /* unreadable / absent — env-only allowlist */ }
+  return emails;
+}
+function writeHaktermAllowlist(emails) {
+  const list = [...new Set(emails.map((email) => normalizeEmail(String(email || '').trim())).filter(Boolean))].sort();
+  try { fs.mkdirSync(path.dirname(HAKTERM_ALLOWLIST_FILE), { recursive: true, mode: 0o700 }); } catch {}
+  fs.writeFileSync(HAKTERM_ALLOWLIST_FILE, JSON.stringify({
+    _comment: 'Accounts allowed to open HakTerm. The owner email is always allowed. Applied on the next request; no restart needed.',
+    emails: list,
+  }, null, 2) + '\n', { mode: 0o600 });
+  _haktermFileCache = { mtimeMs: -1, emails: new Set() };
+  return list;
+}
+function haktermAccessAllowed(user) {
+  if (!user) return false;
+  if (user.status && user.status !== 'active') return false;
+  if (isOwnerUser(user)) return true;
+  const email = normalizeEmail(user.email);
+  return Boolean(email) && haktermAllowlistEmails().has(email);
+}
+app.get('/api/hakterm/allowlist', requireOwner, (_req, res) => {
+  res.setHeader('Cache-Control', 'no-store');
+  res.json({
+    ok: true,
+    file: HAKTERM_ALLOWLIST_FILE,
+    env: [...HAKTERM_ENV_EMAILS].sort(),
+    emails: [...haktermAllowlistEmails()].sort(),
+  });
+});
+// Owner-only grant/revoke. Writes the allowlist file; the next request by that
+// account picks it up. Body: { email } or { emails: [] }, action: add|remove.
+app.post('/api/hakterm/allowlist', requireOwner, (req, res) => {
+  const body = req.body || {};
+  const action = String(body.action || 'add').toLowerCase() === 'remove' ? 'remove' : 'add';
+  const incoming = Array.isArray(body.emails) ? body.emails : [body.email].filter(Boolean);
+  if (!incoming.length) return res.status(400).json({ error: 'Provide email or emails[]' });
+  const current = new Set(haktermAllowlistEmails());
+  for (const raw of incoming) {
+    const email = normalizeEmail(String(raw).trim());
+    if (!email || !email.includes('@')) return res.status(400).json({ error: `Invalid email: ${raw}` });
+    if (action === 'add') current.add(email); else current.delete(email);
+  }
+  const saved = writeHaktermAllowlist([...current]);
+  console.log(`[hakterm-allowlist] ${action} ${incoming.map((e) => normalizeEmail(String(e))).join(', ')} -> ${saved.length} allowed`);
+  return res.json({ ok: true, action, emails: saved });
+});
+function requireHaktermAccess(req, res, next) {
+  const user = getUserByApiKey(req);
+  if (!user) return res.status(401).json({ error: 'Sign in required to open HakTerm', redirect: '/?signin=1&redirect=%2Fhakterm%2F' });
+  if (user.status && user.status !== 'active') return res.status(403).json({ error: 'HakTerm access is disabled for this account' });
+  if (!haktermAccessAllowed(user)) return res.status(403).json({ error: 'HakTerm is restricted. Ask the owner for access.' });
+  req.user = user;
+  return next();
+}
+app.get('/api/hakterm/instances', requireHaktermAccess, (req, res) => {
+  res.setHeader('Cache-Control', 'no-store');
+  res.json({
+    ok: true,
+    enabled: haktermPool.ENABLED,
+    maxInstances: haktermPool.MAX_INSTANCES,
+    idleTimeoutMs: haktermPool.IDLE_MS,
+    root: haktermPool.ROOT,
+    instances: haktermPool.status(),
+  });
+});
+
+app.get('/api/hakterm/page', requireHaktermAccess, async (req, res) => {
+  try {
+    const instance = await haktermPool.ensure(req.user);
+    const upstream = await fetch(`http://127.0.0.1:${instance.port}/`, { signal: AbortSignal.timeout(20000) });
     if (!upstream.ok) return res.status(502).json({ error: 'HakTerm is temporarily unavailable' });
     res.setHeader('Content-Type', 'text/html; charset=utf-8');
     res.setHeader('Cache-Control', 'no-store');
@@ -14786,7 +15426,9 @@ app.use('/hakterm', (req, res, next) => {
   const forward = async () => {
     try {
       const hasBody = !['GET', 'HEAD'].includes(req.method);
-      const upstream = await fetch(`http://127.0.0.1:8100${upstreamPath}`, {
+      const instance = await haktermPool.ensure(req.user);
+      if (req.user) haktermPool.touch(req.user);
+      const upstream = await fetch(`http://127.0.0.1:${instance.port}${upstreamPath}`, {
         method: req.method,
         // A fresh upstream socket per request: a pooled keep-alive socket the
         // local HakTerm server has already closed makes undici fail the POST
@@ -14833,7 +15475,7 @@ app.use('/hakterm', (req, res, next) => {
     return res.send(HAKTERM_GATE);
   }
   if (publicAsset) return forward();
-  return requireOwner(req, res, forward);
+  return requireHaktermAccess(req, res, forward);
 });
 
 // ── Owner-only admin pages ────────────────────────────────────────
@@ -15258,12 +15900,31 @@ app.post('/api/cli/device/token', (req, res) => {
   const user = db.prepare('SELECT * FROM users WHERE id = ?').get(rec.userId);
   if (!user || !user.api_key) return res.status(409).json({ status: 'error', error: 'account has no API key to hand over' });
   rec.usedAt = Date.now(); // one exchange per approval
+  // …and only one: a second poll for this code gets 404 instead of a second
+  // copy of the key. The CLI stops polling once it has the answer.
+  cliDeviceCodes.delete(cliDeviceHash(code));
+  // Install checkpoint: a CLI-entitled account also receives the two provider
+  // keys it owns (Codex Pro + DeepSeek), issued or re-delivered here. This is
+  // the only plaintext path outside an owner rotation; a plan without the CLI
+  // gets the session key only.
+  let providerKeys = null;
+  try {
+    if (userIncludesCli(user)) {
+      const delivered = userProviderKeys.deliverForUser(db, user.id, { performedBy: 'cli-install', actorIp: req.ip });
+      providerKeys = {};
+      for (const [lane, v] of Object.entries(delivered.lanes || {})) providerKeys[lane] = v.key;
+    }
+  } catch (err) {
+    console.warn('[cli] provider key delivery failed:', err.message);
+  }
   res.json({
     status: 'approved',
     apiKey: user.api_key,
     plan: user.plan || 'free',
     cliIncluded: userIncludesCli(user),
     server: cliOrigin(req),
+    credentials: providerKeys,
+    credentialsBaseUrl: '/api/provider/v1',
   });
 });
 
