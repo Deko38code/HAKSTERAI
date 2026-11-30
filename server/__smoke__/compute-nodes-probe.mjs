@@ -225,5 +225,9 @@ check('the shipped script exists and documents its flags', () => {
   assert.ok(!/\/home\/ghost694|phantom-ide\/|junkalot\/|phantomide\//i.test(script), 'script builds no other project path');
 });
 
+// The policy/ledger lived in a throwaway dir; leave nothing behind (the sibling
+// cpu-guard probe does the same).
+try { fs.rmSync(tmp, { recursive: true, force: true }); } catch { /* best-effort */ }
+
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);
