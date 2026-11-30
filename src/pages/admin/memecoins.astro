@@ -89,18 +89,49 @@ import Layout from '../../layouts/Layout.astro';
     .mc-qout{margin-top:12px;font:600 12.5px/1.6 ui-monospace,monospace;color:#cbd5e1;word-break:break-word;}
     .mc-qout b{color:#34d399;}
     .mc-warn{margin-top:10px;font-size:11.5px;color:#fbbf24;}
-    @media(max-width:480px){.mc-wrap{padding:16px 20px 80px;}}
+    /* on/off switch */
+    .mc-head{display:flex;align-items:flex-start;justify-content:space-between;gap:12px;flex-wrap:wrap;}
+    .mc-head .grow{min-width:0;flex:1 1 240px;}
+    .mc-switch{display:inline-flex;align-items:center;gap:9px;background:#0b0b12;border:1px solid #2a2a3a;border-radius:999px;
+      padding:8px 14px 8px 8px;cursor:pointer;min-height:44px;flex:0 0 auto;
+      color:#94a3b8;font:700 11.5px/1 ui-monospace,monospace;letter-spacing:.1em;}
+    .mc-switch .knob{width:39px;height:22px;border-radius:999px;background:#2a2a3a;position:relative;transition:background .15s;flex:0 0 auto;}
+    .mc-switch .knob::after{content:"";position:absolute;top:3px;left:3px;width:16px;height:16px;border-radius:50%;background:#94a3b8;transition:transform .15s,background .15s;}
+    .mc-switch[aria-checked="true"]{border-color:#1f5c3a;color:#34d399;}
+    .mc-switch[aria-checked="true"] .knob{background:#14532d;}
+    .mc-switch[aria-checked="true"] .knob::after{transform:translateX(17px);background:#34d399;}
+    .mc-switch:focus-visible{outline:2px solid #7c3aed;outline-offset:2px;}
+    .mc-switch:disabled{opacity:.5;cursor:default;}
+    .mc-offnote{border:1px solid #5c2530;background:#1a0f13;color:#fca5a5;border-radius:12px;padding:12px 14px;
+      font-size:12.5px;line-height:1.6;margin:0 0 16px;}
+    .mc-offnote b{color:#fff;}
+    @media(max-width:480px){
+      .mc-wrap{padding:16px 20px 80px;}
+      .mc-head{flex-direction:column;align-items:stretch;}
+      .mc-switch{justify-content:center;}
+    }
   </style>
 
   <div class="mc-wrap">
-    <p class="mc-eyebrow">HaksterAI · owner only · never public</p>
-    <h1 class="mc-title">Memecoin Terminal</h1>
+    <div class="mc-head">
+      <div class="grow">
+        <p class="mc-eyebrow">HaksterAI · owner only · never public</p>
+        <h1 class="mc-title">Memecoin Terminal</h1>
+      </div>
+      <button class="mc-switch" id="mc-switch" type="button" role="switch" aria-checked="true" aria-label="Terminal on or off" disabled title="Switch the terminal on or off">
+        <span class="knob" aria-hidden="true"></span><span class="lbl">ON</span>
+      </button>
+    </div>
     <p class="mc-note">
       Live DexScreener market data, a watchlist and a positions book marked to the live price, and real
       Jupiter swap quotes. <span class="mc-risk">Memecoins are extremely high-risk — most go to zero. Nothing here
       signs or sends a trade; execution is from a wallet you control.</span>
     </p>
-    <p class="mc-status" id="mc-status">Reading market…</p>
+    <p class="mc-status" id="mc-status">Reading switch…</p>
+    <div class="mc-offnote" id="mc-offnote" hidden>
+      <b>Switched off.</b> Nothing is fetched and nothing polls — the market APIs are not contacted.
+      Flip the switch back on when you want live data again.
+    </div>
 
     <div class="mc-bar">
       <input id="mc-q" type="text" placeholder="Search symbol or paste a contract address…" autocomplete="off" />
@@ -188,6 +219,9 @@ import Layout from '../../layouts/Layout.astro';
       if (!token) throw new Error('not signed in');
       const res = await fetch(path, Object.assign({ headers: { 'x-api-key': token }, cache: 'no-store' }, opts || {}));
       const data = await res.json().catch(() => ({}));
+      // The server refuses every data route while the switch is off; reflect it
+      // here so no panel keeps polling a module that is intentionally silent.
+      if (data && data.disabled === true) setUi(false, data.state || null);
       if (!res.ok) throw new Error(data.error || ('http ' + res.status));
       return data;
     }
@@ -373,10 +407,108 @@ import Layout from '../../layouts/Layout.astro';
     $('mc-do-trending').addEventListener('click', loadTrending);
     $('mc-do-quote').addEventListener('click', doQuote);
 
-    loadTrending();
-    loadWatch();
-    loadPositions();
-    // Refresh live marks while the tab is visible; never a tight loop.
-    setInterval(() => { if (document.visibilityState === 'visible') { loadPositions(); loadWatch(); } }, 30000);
+    // ---- on/off switch ---------------------------------------------------
+    // Owner (2026-11-30): "add off on switch if get cpu heavy feel me".
+    // Off stops everything on this page: the poll timer is cleared, no data route
+    // is called, the controls are disabled, and the server refuses the same
+    // routes — so a switched-off terminal costs no CPU and no market traffic.
+    let isOn = null;      // null until the server has told us the truth
+    let pollTimer = null;
+    let host = {};
+
+    function onOffText(on) {
+      const sw = $('mc-switch');
+      sw.setAttribute('aria-checked', on ? 'true' : 'false');
+      sw.querySelector('.lbl').textContent = on ? 'ON' : 'OFF';
+    }
+
+    function stopPoll() {
+      if (pollTimer) { clearInterval(pollTimer); pollTimer = null; }
+    }
+
+    function startPoll() {
+      stopPoll();
+      // Refresh live marks while the tab is visible; never a tight loop.
+      pollTimer = setInterval(async () => {
+        if (!isOn || document.visibilityState !== 'visible') return;
+        // Re-read the switch (cheap, local route) so a change in another tab is seen.
+        try { const d = await api('/api/admin/memecoins/state'); host = d.host || host; syncUi(!!(d.state && d.state.enabled)); }
+        catch (e) { return; }
+        if (!isOn) return;
+        if (host.pressure) {
+          // Host is heavy: skip this tick's market calls instead of adding load.
+          $('mc-status').innerHTML = 'Poll paused — host load <b>' + host.load1 + '</b> on ' + host.cpus
+            + ' cores. Switch off if it stays heavy.';
+          return;
+        }
+        loadPositions();
+        loadWatch();
+      }, 30000);
+    }
+
+    function setUi(on, state) {
+      const changed = on !== isOn;
+      isOn = on;
+      onOffText(on);
+      if (state && typeof state === 'object') host = host || {};
+      ['mc-do-search', 'mc-do-trending', 'mc-do-quote'].forEach((id) => { const el = $(id); if (el) el.disabled = !on; });
+      const off = $('mc-offnote');
+      if (off) off.hidden = !!on;
+      if (changed) {
+        if (on) { startPoll(); }
+        else {
+          stopPoll();
+          $('mc-status').innerHTML = 'Switched <b style="color:#fca5a5">off</b> — nothing is fetched or polled.';
+          $('mc-list').innerHTML = '<p class="mc-empty">Terminal is switched off.</p>';
+          $('mc-watch').innerHTML = '<span class="mc-empty">Paused.</span>';
+          $('mc-totals').innerHTML = '';
+          $('mc-pos').innerHTML = '<p class="mc-empty">Paused.</p>';
+          $('mc-qout').textContent = '';
+        }
+      }
+    }
+
+    async function toggleSwitch() {
+      const want = !isOn;
+      const sw = $('mc-switch');
+      sw.disabled = true;
+      try {
+        const d = await api('/api/admin/memecoins/state', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', 'x-api-key': token },
+          body: JSON.stringify({ enabled: want }),
+        });
+        host = d.host || host;
+        setUi(!!(d.state && d.state.enabled));
+        if (isOn) {
+          $('mc-status').textContent = 'Reading market…';
+          loadTrending(); loadWatch(); loadPositions();
+        }
+      } catch (e) {
+        $('mc-status').textContent = 'Could not switch the terminal: ' + e.message;
+      } finally {
+        sw.disabled = false;
+      }
+    }
+
+    function syncUi(on) { if (on !== isOn) setUi(on); }
+
+    $('mc-switch').addEventListener('click', toggleSwitch);
+
+    // ---- boot ------------------------------------------------------------
+    async function boot() {
+      let d;
+      try { d = await api('/api/admin/memecoins/state'); }
+      catch (e) { $('mc-status').textContent = 'Could not read the switch: ' + e.message; return; }
+      host = d.host || {};
+      const on = !!(d.state && d.state.enabled);
+      setUi(on);
+      $('mc-switch').disabled = false;
+      if (!on) return;
+      loadTrending();
+      loadWatch();
+      loadPositions();
+    }
+    boot();
   </script>
 </Layout>

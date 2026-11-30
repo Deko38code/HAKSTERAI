@@ -36,6 +36,7 @@ const path = require('path');
 const DATA_DIR = path.join(__dirname, '..', 'data', 'memecoins');
 const WATCH_FILE = path.join(DATA_DIR, 'watch.json');
 const POS_FILE = path.join(DATA_DIR, 'positions.json');
+const STATE_FILE = path.join(DATA_DIR, 'state.json');
 
 const DEX = 'https://api.dexscreener.com';
 const JUP = 'https://lite-api.jup.ag/swap/v1';
@@ -385,30 +386,99 @@ async function positionsMarked() {
   };
 }
 
+// ---- on/off switch -------------------------------------------------------
+// Owner (2026-11-30): "add off on switch if get cpu heavy feel me".
+//
+// The switch is persisted on disk and enforced HERE, on the routes, not in the
+// page. Switched off, this module answers every data route with 503 and makes
+// zero outbound calls, so the terminal costs nothing — no DexScreener/Jupiter
+// traffic, no JSON parsing, no timers. Switched on it behaves exactly as before.
+// State survives a restart because it lives in server/data/memecoins/state.json.
+function getState() {
+  const s = readJson(STATE_FILE, null);
+  if (!s || typeof s !== 'object' || typeof s.enabled !== 'boolean') {
+    // No file yet: the terminal has always been on, so that is the honest default.
+    return { enabled: true, updatedAt: null, note: null, defaulted: true };
+  }
+  return { enabled: s.enabled === true, updatedAt: s.updatedAt || null, note: s.note || null, defaulted: false };
+}
+
+function setEnabled(enabled, note) {
+  const next = {
+    enabled: enabled === true,
+    updatedAt: new Date().toISOString(),
+    note: String(note == null ? '' : note).trim().slice(0, 200) || null,
+  };
+  writeJsonAtomic(STATE_FILE, next);
+  return { ...next, defaulted: false };
+}
+
+// Free host reading — two syscalls, no process spawned — so the operator can see
+// WHY it feels heavy before flipping the switch (§10: a measured number, not a guess).
+function hostReading() {
+  const os = require('os');
+  const cpus = (os.cpus() || []).length || 1;
+  const la = os.loadavg();
+  const total = os.totalmem() || 1;
+  return {
+    load1: Math.round(la[0] * 100) / 100,
+    load5: Math.round(la[1] * 100) / 100,
+    cpus,
+    // per-core load >= 0.9 is "heavy" in the same sense the run gate uses.
+    pressure: la[0] / cpus >= 0.9,
+    memUsedPct: Math.round(((total - os.freemem()) / total) * 100),
+  };
+}
+
 // ---- route mount ---------------------------------------------------------
 // Follows the adBots.mount pattern: index.js calls this once with its owner gate
 // so every route here is owner-only (§34). No route is public.
-function mount(app, { requireOwnerForbidden }) {
-  const gate = requireOwnerForbidden || ((_req, res) => res.status(403).json({ error: 'forbidden' }));
+function mount(app, opts) {
+  const o = opts || {};
+  const gate = o.requireOwnerForbidden || ((_req, res) => res.status(403).json({ error: 'forbidden' }));
+  // Read through a seam so the probe can exercise both positions of the switch
+  // without writing a state file into the live data dir.
+  const stateOf = typeof o.stateOf === 'function' ? o.stateOf : getState;
+  const whenEnabled = (_req, res, next) => {
+    if (stateOf().enabled) return next();
+    return res.status(503).json({
+      error: 'memecoin terminal is switched off',
+      disabled: true,
+      hint: 'Switch it back on in the terminal header when the host is not busy.',
+    });
+  };
   const j = (fn) => async (req, res) => {
     try { res.setHeader('Cache-Control', 'no-store'); res.json(await fn(req)); }
     catch (e) { res.status(400).json({ error: String((e && e.message) || 'error').slice(0, 200) }); }
   };
 
-  app.get('/api/admin/memecoins/trending', gate, j(async (req) => ({ at: new Date().toISOString(), tokens: await trending(req.query.limit) })));
-  app.get('/api/admin/memecoins/search', gate, j(async (req) => ({ at: new Date().toISOString(), tokens: await search(req.query.q, req.query.limit) })));
-  app.get('/api/admin/memecoins/token', gate, j(async (req) => ({ at: new Date().toISOString(), pairs: await token(req.query.chain, req.query.address) })));
-  app.get('/api/admin/memecoins/quote', gate, j(async (req) => ({ at: new Date().toISOString(), quote: await quote(req.query) })));
-  app.get('/api/admin/memecoins/watch', gate, j(async () => ({ at: new Date().toISOString(), watch: await watchWithPrices() })));
-  app.post('/api/admin/memecoins/watch', gate, j(async (req) => addWatch(req.body)));
-  app.delete('/api/admin/memecoins/watch/:id', gate, j(async (req) => removeWatch(req.params.id)));
-  app.get('/api/admin/memecoins/positions', gate, j(async () => ({ at: new Date().toISOString(), ...(await positionsMarked()) })));
-  app.post('/api/admin/memecoins/positions', gate, j(async (req) => addPosition(req.body)));
-  app.delete('/api/admin/memecoins/positions/:id', gate, j(async (req) => removePosition(req.params.id)));
+  // The switch itself: readable and settable even while the terminal is off,
+  // otherwise it could never be switched back on.
+  app.get('/api/admin/memecoins/state', gate, j(async () => ({ at: new Date().toISOString(), state: stateOf(), host: hostReading() })));
+  app.post('/api/admin/memecoins/state', gate, j(async (req) => {
+    const b = req.body || {};
+    if (typeof b.enabled !== 'boolean') throw new Error('enabled must be true or false');
+    return { at: new Date().toISOString(), state: setEnabled(b.enabled, b.note), host: hostReading() };
+  }));
+
+  app.get('/api/admin/memecoins/trending', gate, whenEnabled, j(async (req) => ({ at: new Date().toISOString(), tokens: await trending(req.query.limit) })));
+  app.get('/api/admin/memecoins/search', gate, whenEnabled, j(async (req) => ({ at: new Date().toISOString(), tokens: await search(req.query.q, req.query.limit) })));
+  app.get('/api/admin/memecoins/token', gate, whenEnabled, j(async (req) => ({ at: new Date().toISOString(), pairs: await token(req.query.chain, req.query.address) })));
+  app.get('/api/admin/memecoins/quote', gate, whenEnabled, j(async (req) => ({ at: new Date().toISOString(), quote: await quote(req.query) })));
+  app.get('/api/admin/memecoins/watch', gate, whenEnabled, j(async () => ({ at: new Date().toISOString(), watch: await watchWithPrices() })));
+  app.post('/api/admin/memecoins/watch', gate, whenEnabled, j(async (req) => addWatch(req.body)));
+  app.delete('/api/admin/memecoins/watch/:id', gate, whenEnabled, j(async (req) => removeWatch(req.params.id)));
+  app.get('/api/admin/memecoins/positions', gate, whenEnabled, j(async () => ({ at: new Date().toISOString(), ...(await positionsMarked()) })));
+  app.post('/api/admin/memecoins/positions', gate, whenEnabled, j(async (req) => addPosition(req.body)));
+  app.delete('/api/admin/memecoins/positions/:id', gate, whenEnabled, j(async (req) => removePosition(req.params.id)));
 }
 
 module.exports = {
   mount,
+  // on/off switch:
+  getState,
+  setEnabled,
+  hostReading,
   // pure helpers (probe-tested, no network):
   normalizePair,
   rankPairs,

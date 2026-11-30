@@ -79,15 +79,58 @@ ok('accept good position', good.ok === true && good.value.qty === 5 && good.valu
 // 5. every mounted route is behind the gate
 const mounted = [];
 const fakeApp = {
-  get: (p, g) => mounted.push({ p, g }),
-  post: (p, g) => mounted.push({ p, g }),
-  delete: (p, g) => mounted.push({ p, g }),
+  get: (p, ...h) => mounted.push({ p, handlers: h }),
+  post: (p, ...h) => mounted.push({ p, handlers: h }),
+  delete: (p, ...h) => mounted.push({ p, handlers: h }),
 };
 const gateSentinel = function gateProbe() {};
 m.mount(fakeApp, { requireOwnerForbidden: gateSentinel });
-ok('mount registers routes', mounted.length >= 10);
-ok('every route carries the owner gate', mounted.every((r) => r.g === gateSentinel));
+ok('mount registers routes', mounted.length >= 12);
+ok('every route carries the owner gate first', mounted.every((r) => r.handlers[0] === gateSentinel));
 ok('no route path is public', mounted.every((r) => r.p.startsWith('/api/admin/memecoins/')));
+
+// 6. the on/off switch is enforced at the routes, not just in the page
+const dataRoutes = mounted.filter((r) => !r.p.startsWith('/api/admin/memecoins/state'));
+ok('every data route has a switch guard', dataRoutes.length >= 10 && dataRoutes.every((r) => r.handlers.length >= 3));
+
+// off: the guard answers 503 and never reaches the handler
+const mountedOff = [];
+const appOff = {
+  get: (p, ...h) => mountedOff.push({ p, handlers: h }),
+  post: (p, ...h) => mountedOff.push({ p, handlers: h }),
+  delete: (p, ...h) => mountedOff.push({ p, handlers: h }),
+};
+m.mount(appOff, { requireOwnerForbidden: gateSentinel, stateOf: () => ({ enabled: false }) });
+const offData = mountedOff.filter((r) => !r.p.startsWith('/api/admin/memecoins/state'));
+let refused = 0, reached = 0;
+for (const r of offData) {
+  const guard = r.handlers[1];
+  let nextCalled = false;
+  let code = null, body = null;
+  const res = { status(c) { code = c; return this; }, json(b) { body = b; return this; } };
+  guard({}, res, () => { nextCalled = true; });
+  if (code === 503 && body && body.disabled === true && !nextCalled) refused++; else reached++;
+}
+ok('switched off refuses every data route (503, handler never runs)', refused === offData.length && reached === 0, refused + '/' + offData.length);
+const offState = mountedOff.find((r) => r.p === '/api/admin/memecoins/state');
+ok('the switch route still answers while off (can be switched back on)', !!offState && offState.handlers.length === 2);
+
+// on: the guard passes through
+const appOn = [];
+const fakeOn = {
+  get: (p, ...h) => appOn.push({ p, handlers: h }),
+  post: (p, ...h) => appOn.push({ p, handlers: h }),
+  delete: (p, ...h) => appOn.push({ p, handlers: h }),
+};
+m.mount(fakeOn, { requireOwnerForbidden: gateSentinel, stateOf: () => ({ enabled: true }) });
+const onData = appOn.filter((r) => !r.p.startsWith('/api/admin/memecoins/state'));
+ok('switched on passes every data route through', onData.every((r) => { let n = false; r.handlers[1]({}, { status() { return this; }, json() { return this; } }, () => { n = true; }); return n; }));
+
+// 7. the switch state and host reading are real readings, not guesses
+ok('getState returns a boolean', typeof m.getState().enabled === 'boolean');
+const h = m.hostReading();
+ok('hostReading has load, cpus and mem', typeof h.load1 === 'number' && h.cpus >= 1 && h.memUsedPct >= 0 && h.memUsedPct <= 100);
+ok('hostReading pressure is derived from load/cpus', h.pressure === (h.load1 / h.cpus >= 0.9));
 
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);
