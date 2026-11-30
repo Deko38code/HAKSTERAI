@@ -8395,13 +8395,13 @@ ${dirListing}
 
       try {
       for await (const chunk of stream) {
-        bumpStream();
         // ── CLI killer: stop on the next chunk, never at the end of the answer ──
         // The operator quit the CLI (or their socket closed). Breaking here
         // closes this generator, and the claude-cli lane kills its model child
         // in its own `finally` (server/src/providers.js), so the PID stops
         // instead of streaming a reply nobody is reading (owner, 2026-11-30).
         if (aborted) break;
+        bumpStream(); // a chunk arrived: the stream is alive, so its silence clock restarts
         // ── Steering never interrupts a live answer ────────────────────
         // Killing 2 birds 1 stone: the run's steer inbox is drained only at
         // natural boundaries — before each model call (top of the turn loop)
