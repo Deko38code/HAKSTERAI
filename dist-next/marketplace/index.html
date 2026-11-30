@@ -494,21 +494,19 @@
   });
 
 
-  // Catalog builds come from the owner-managed marketplace API. The static list is
-  // the fallback used only when that API cannot be reached.
-  var CATALOG_FALLBACK = ['TapLocal', 'BookBloom', 'CartDash', 'MenuMingle', 'EventNest',
-                          'GearGlow', 'HomeSpark', 'StayScout', 'CreatorKit', 'ClassPop'];
+  // Catalog builds come from the owner-managed marketplace API. Every published
+  // item is URL-verified (HTTPS 200) before it can appear. When the catalog is
+  // empty or unreachable we say so — this page never invents a build name.
   var list = document.getElementById('catalog-list');
 
   function renderCatalog(items) {
     list.textContent = '';
     var shown = (items || []).filter(function (i) { return i && (i.name || i.slug); });
     if (!shown.length) {
-      CATALOG_FALLBACK.forEach(function (name) {
-        var li = document.createElement('li');
-        li.textContent = name;
-        list.appendChild(li);
-      });
+      var empty = document.createElement('li');
+      empty.className = 'meta';
+      empty.textContent = 'No catalog builds are published right now. Every build is published only after its site answers — ask for one and we confirm availability directly.';
+      list.appendChild(empty);
       return;
     }
     shown.forEach(function (item) {

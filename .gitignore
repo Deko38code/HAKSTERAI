@@ -4,6 +4,7 @@ server/node_modules/
 
 # Build output
 dist/
+dist-next/
 .astro/
 
 # Environment & secrets
