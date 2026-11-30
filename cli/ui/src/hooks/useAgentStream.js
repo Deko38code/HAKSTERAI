@@ -73,6 +73,14 @@ const HARD_TIMEOUT_MS = Math.max(
 const RECONNECT_WINDOW_MS = Math.max(5000, Number(process.env.HAKSTER_RECONNECT_MS) || 60000);
 const RECONNECT_PROBE_MS = 2500;
 const RECONNECT_MAX_TRIES = 40;
+/* The small control POSTs (approve/deny, steer) are bounded. The run itself has
+ * its own silence-based lifetime, but these were awaited with no deadline: on a
+ * server that accepted the socket and never answered (a box thrashing on its
+ * disk) an approval parked forever and a steer never returned, so the UI looked
+ * frozen with nothing to report. Past this bound the existing catch path speaks
+ * — `confirm failed (…)` or a queued steer — instead of silence (owner,
+ * 2026-12-01: "run like butter smooth"). */
+const CONTROL_POST_MS = 8000;
 
 /** Does this thrown value mean "the server was not there", not "the turn was bad"? */
 function isTransportError(e) {
@@ -555,6 +563,7 @@ export function useAgentStream({
         const res = await fetch(`${api}/api/agent/confirm`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json', ...(process.env.HAKSTER_API_KEY ? { 'x-api-key': process.env.HAKSTER_API_KEY } : {}) },
+          signal: AbortSignal.timeout(CONTROL_POST_MS),
           body: JSON.stringify({
             sessionId: sessionId || 'default',
             toolCallId: pending.toolCallId,
@@ -1385,6 +1394,7 @@ export function useAgentStream({
         method: 'POST',
         headers: { 'Content-Type': 'application/json', ...(process.env.HAKSTER_API_KEY ? { 'x-api-key': process.env.HAKSTER_API_KEY } : {}) },
         body: JSON.stringify({ runId, text: prompt }),
+        signal: AbortSignal.timeout(CONTROL_POST_MS),
       });
       if (!res.ok) return false;
       const data = await res.json().catch(() => ({}));

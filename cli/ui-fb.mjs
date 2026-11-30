@@ -6721,6 +6721,7 @@ var HARD_TIMEOUT_MS = Math.max(
 var RECONNECT_WINDOW_MS = Math.max(5e3, Number(process.env.HAKSTER_RECONNECT_MS) || 6e4);
 var RECONNECT_PROBE_MS = 2500;
 var RECONNECT_MAX_TRIES = 40;
+var CONTROL_POST_MS = 8e3;
 function isTransportError(e) {
   if (!e || e.name === "AbortError") return false;
   const code = String(e.cause && e.cause.code || e.code || "");
@@ -7008,6 +7009,7 @@ function useAgentStream({
         const res = await fetch(`${api}/api/agent/confirm`, {
           method: "POST",
           headers: { "Content-Type": "application/json", ...process.env.HAKSTER_API_KEY ? { "x-api-key": process.env.HAKSTER_API_KEY } : {} },
+          signal: AbortSignal.timeout(CONTROL_POST_MS),
           body: JSON.stringify({
             sessionId: sessionId || "default",
             toolCallId: pending.toolCallId,
@@ -7605,7 +7607,8 @@ function useAgentStream({
       const res = await fetch(`${api}/api/agent/steer`, {
         method: "POST",
         headers: { "Content-Type": "application/json", ...process.env.HAKSTER_API_KEY ? { "x-api-key": process.env.HAKSTER_API_KEY } : {} },
-        body: JSON.stringify({ runId, text: prompt })
+        body: JSON.stringify({ runId, text: prompt }),
+        signal: AbortSignal.timeout(CONTROL_POST_MS)
       });
       if (!res.ok) return false;
       const data = await res.json().catch(() => ({}));
@@ -8147,6 +8150,7 @@ import { useEffect as useEffect17, useRef as useRef13, useState as useState17 } 
 import fs9 from "node:fs";
 import path7 from "node:path";
 var DEFAULT_API3 = process.env.HAKSTER_API_URL || "http://localhost:3579";
+var DRIFT_TIMEOUT_MS = 5e3;
 function configuredServer2() {
   if (process.env.HAKSTER_API_URL) return String(process.env.HAKSTER_API_URL).replace(/\/+$/, "");
   try {
@@ -8160,16 +8164,20 @@ function useBankDrift(intervalMs = 6e4, enabled = true) {
   const [state, setState] = useState17({ localTotal: null, peerTotal: null, equal: null, peerLabel: null, restricted: false });
   const alive = useRef13(true);
   const timer = useRef13(null);
+  const inFlight = useRef13(false);
   useEffect17(() => {
     alive.current = true;
     if (!enabled) return void 0;
     const key = process.env.HAKSTER_API_KEY || "";
     if (!key) return void 0;
     const load = async () => {
+      if (inFlight.current) return;
+      inFlight.current = true;
       try {
         const res = await fetch(`${configuredServer2()}/api/agent/memory-banks/health`, {
           headers: { "x-api-key": key },
-          cache: "no-store"
+          cache: "no-store",
+          signal: AbortSignal.timeout(DRIFT_TIMEOUT_MS)
         });
         if (!alive.current) return;
         if (res.status === 403 || res.status === 401) {
@@ -8189,6 +8197,8 @@ function useBankDrift(intervalMs = 6e4, enabled = true) {
           restricted: false
         });
       } catch {
+      } finally {
+        inFlight.current = false;
       }
     };
     load();

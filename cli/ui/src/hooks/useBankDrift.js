@@ -21,6 +21,15 @@ import { haksterDir } from '../../../src/home-dir.js';
  */
 const DEFAULT_API = process.env.HAKSTER_API_URL || 'http://localhost:3579';
 
+/* A drift read is bounded, and one at a time. Without a deadline this fetch had
+ * no limit at all: a server that accepted the socket and then never answered (a
+ * box thrashing on its disk) left the request pending forever and the next
+ * 60-second tick stacked another one on top of it — the same leak that made the
+ * usage page sit on "loading" (owner, 2026-12-01: "run like butter smooth").
+ * Five seconds is enough on a healthy server; past it the last honest reading
+ * stands and nothing is claimed (§10, §13). */
+const DRIFT_TIMEOUT_MS = 5000;
+
 function configuredServer() {
   if (process.env.HAKSTER_API_URL) return String(process.env.HAKSTER_API_URL).replace(/\/+$/, '');
   try {
@@ -34,6 +43,7 @@ export default function useBankDrift(intervalMs = 60000, enabled = true) {
   const [state, setState] = useState({ localTotal: null, peerTotal: null, equal: null, peerLabel: null, restricted: false });
   const alive = useRef(true);
   const timer = useRef(null);
+  const inFlight = useRef(false);
 
   useEffect(() => {
     alive.current = true;
@@ -42,10 +52,13 @@ export default function useBankDrift(intervalMs = 60000, enabled = true) {
     if (!key) return undefined; // signed out: no read, nothing claimed
 
     const load = async () => {
+      if (inFlight.current) return; // never stack reads behind a slow server
+      inFlight.current = true;
       try {
         const res = await fetch(`${configuredServer()}/api/agent/memory-banks/health`, {
           headers: { 'x-api-key': key },
           cache: 'no-store',
+          signal: AbortSignal.timeout(DRIFT_TIMEOUT_MS),
         });
         if (!alive.current) return;
         // Owner-only route: a paid user's key reads 403 and the marker simply
@@ -73,7 +86,9 @@ export default function useBankDrift(intervalMs = 60000, enabled = true) {
           peerLabel: (body.peer && body.peer.label) || null,
           restricted: false,
         });
-      } catch { /* unreachable server: keep the last honest reading */ }
+      } catch { /* unreachable server: keep the last honest reading */ } finally {
+        inFlight.current = false;
+      }
     };
 
     load();
