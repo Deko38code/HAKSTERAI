@@ -19,10 +19,14 @@
  * and scripts/memory-bank-add.cjs both DROP the oldest entry when a bank passes
  * BANK_CAP = 300. That is a real wipe. This script never wipes:
  *
- *   - CONDENSE  near-identical entries within a bank are merged into the one
- *               canonical entry the union would keep (smallest id, union of
- *               tags, earlier timestamp, max confidence). The other originals
- *               are ARCHIVED, not dropped.
+ *   - CONDENSE  entries that carry the SAME set of word tokens (order and
+ *               punctuation ignored) are merged into the one canonical entry
+ *               the union would keep (smallest id, union of tags, earlier
+ *               timestamp, max confidence). The other originals are ARCHIVED,
+ *               not dropped. Two entries that differ by any token — two email
+ *               addresses, two ids, two numbers — are distinct facts and are
+ *               never merged (measured 2026-11-30: the banks' near-identical
+ *               account lines differ only by their address).
  *   - CLIP      (opt-in) an over-long observation is shortened in the active
  *               bank and the full text is ARCHIVED (--clip-max N). Off by
  *               default: clipping changes the content key, so it must be run on
@@ -44,7 +48,7 @@
  *
  * Determinism: the merge rule is the union's own (smallest id wins, tags
  * unioned, earlier timestamp, max confidence), so both boxes derive identical
- * banks from identical input. Near-duplicate clustering is order-independent.
+ * banks from identical input. Token-set clustering is order-independent.
  *
  * It prints COUNTS ONLY — never an observation's text (§9, §23), except the
  * snippets a deliberate --find returns.
@@ -54,7 +58,7 @@
  *   node scripts/memory-bank-compact.cjs --index         # build the index only (no bank change)
  *   node scripts/memory-bank-compact.cjs --list          # per-bank counts and % of cap
  *   node scripts/memory-bank-compact.cjs --find "<q>"    # fast lookup in the index/banks
- *   ... --keep 300 --threshold 0.92 --clip-max 0 --json --mem-dir DIR
+ *   ... --keep 300 --clip-max 0 --json --mem-dir DIR
  *
  * Exit 0 on success/no-op, 1 on failure, 2 on usage error.
  */
@@ -64,8 +68,10 @@ const os = require('os');
 const path = require('path');
 const crypto = require('crypto');
 
+// A closed pipe (e.g. `... --find x | head`) must end quietly, not crash.
+process.stdout.on('error', (e) => { if (e && e.code === 'EPIPE') process.exit(0); });
+
 const BANK_CAP = 300;                 // autolearn.js BANK_CAP — the server's drop threshold
-const NEAR_DUP = 0.92;               // conservative: distinct facts do not merge
 const LOCK_WAIT_MS = 3000;
 const LOCK_STALE_MS = 15000;
 const SNIPPET_LEN = 140;
@@ -124,20 +130,16 @@ function contentKey(e) {
 
 const tsOf = (e) => Date.parse(e.timestamp || e.bankedAt || '') || 0;
 
-// ---- similarity (only for near-duplicate condensation) ----------------------
+// ---- safe condensation ------------------------------------------------------
+// Two entries are mergeable only when they carry the SAME set of lowercased
+// word tokens (order and punctuation ignored). That collapses "the same fact
+// written twice" and never collapses two distinct facts: two different email
+// addresses / ids / numbers are different tokens, so those entries stay apart.
 
-function bigrams(s) {
+function tokenSet(text) {
   const set = new Set();
-  for (let i = 0; i < s.length - 1; i++) set.add(s.substring(i, i + 2));
+  for (const t of norm(text).split(/[^a-z0-9@._-]+/)) if (t) set.add(t);
   return set;
-}
-
-function bigramScore(aSet, bSet) {
-  if (!aSet.size || !bSet.size) return 0;
-  let overlap = 0;
-  const [small, large] = aSet.size <= bSet.size ? [aSet, bSet] : [bSet, aSet];
-  for (const bg of small) if (large.has(bg)) overlap++;
-  return (2 * overlap) / (aSet.size + bSet.size);
 }
 
 // ---- merge rule (identical to the union's mergeEntry) -----------------------
@@ -212,39 +214,30 @@ function archiveEntries(memDir, stamp, rootRel, bankFile, entries) {
 
 // ---- condensation -----------------------------------------------------------
 
-/** Cluster one bank's entries by near-duplicate observation, merge each cluster.
- *  Order-independent: entries are processed in a stable sort, unions are
- *  symmetric, and the canonical pick is by id. */
-function condense(entries, threshold) {
-  const withText = entries.map((e, i) => ({ e, i, key: contentKey(e), t: norm(observationOf(e)) }));
-  withText.sort((x, y) => (x.key < y.key ? -1 : x.key > y.key ? 1 : x.i - y.i));
-  const big = new Map(withText.map((w) => [w.i, bigrams(w.t)]));
-
-  const parent = new Map(withText.map((w) => [w.i, w.i]));
-  const find = (x) => { while (parent.get(x) !== x) { parent.set(x, parent.get(parent.get(x))); x = parent.get(x); } return x; };
-  const union = (x, y) => { const rx = find(x), ry = find(y); if (rx !== ry) parent.set(rx < ry ? ry : rx, rx < ry ? rx : ry); };
-
-  for (let a = 0; a < withText.length; a++) {
-    for (let b = a + 1; b < withText.length; b++) {
-      if (withText[a].key === withText[b].key) { union(withText[a].i, withText[b].i); continue; }
-      // Cheap length guard: near-duplicates are similar in length.
-      const la = withText[a].t.length, lb = withText[b].t.length;
-      if (la && lb && Math.min(la, lb) / Math.max(la, lb) < 0.6) continue;
-      if (bigramScore(big.get(withText[a].i), big.get(withText[b].i)) >= threshold) union(withText[a].i, withText[b].i);
+/** Cluster one bank's entries by identical word-token set and merge each cluster.
+ *  Order-independent: entries are bucketed in a stable pass and the canonical
+ *  pick is by id, so both boxes derive the same result from the same input. */
+function condense(entries) {
+  const buckets = new Map();
+  const order = [];
+  for (const e of entries) {
+    const toks = tokenSet(observationOf(e));
+    if (!toks.size) {                 // no readable text — never merge, keep as-is
+      const solo = '\u0000solo\u0000' + String(e.id || '') + '\u0000' + order.length;
+      buckets.set(solo, [e]); order.push(solo); continue;
     }
-  }
-
-  const clusters = new Map();
-  for (const w of withText) {
-    const r = find(w.i);
-    if (!clusters.has(r)) clusters.set(r, []);
-    clusters.get(r).push(w.e);
+    const sig = [...toks].sort().join('\u0001') + '\u0002' + String(e.type || '');
+    if (!buckets.has(sig)) { buckets.set(sig, []); order.push(sig); }
+    buckets.get(sig).push(e);
   }
 
   const kept = [];
   const archived = [];
-  for (const group of clusters.values()) {
+  let mergedGroups = 0;
+  for (const sig of order) {
+    const group = buckets.get(sig);
     if (group.length === 1) { kept.push(group[0]); continue; }
+    mergedGroups++;
     // Merge deterministically: start from the smallest id, fold the rest in.
     const sorted = group.slice().sort((x, y) => (String(x.id) < String(y.id) ? -1 : String(x.id) > String(y.id) ? 1 : 0));
     let canon = sorted[0];
@@ -252,7 +245,7 @@ function condense(entries, threshold) {
     kept.push(canon);
     for (const e of sorted) archived.push(e);   // every original is preserved
   }
-  return { kept, archived, mergedGroups: [...clusters.values()].filter((g) => g.length > 1).length };
+  return { kept, archived, mergedGroups };
 }
 
 // ---- clip (opt-in) ----------------------------------------------------------
@@ -365,9 +358,9 @@ function usage(msg) {
   if (msg) process.stderr.write(`memory-bank-compact: ${msg}\n`);
   process.stderr.write(
     'usage: memory-bank-compact [--apply | --index | --list | --find <q>] [--json]\n' +
-    '       [--keep 300] [--threshold 0.92] [--clip-max 0] [--mem-dir DIR]\n' +
+    '       [--keep 300] [--clip-max 0] [--mem-dir DIR]\n' +
     '  default   dry-run: print what --apply would condense/trim, change nothing\n' +
-    '  --apply   condense near-dupes, trim at cap, archive every removed entry, rebuild index\n' +
+    '  --apply   condense token-identical entries, trim at cap, archive every removed entry, rebuild index\n' +
     '  --index   build/refresh the index only (no bank is modified)\n' +
     '  --list    per-bank counts and % of the 300 cap\n' +
     '  --find q  search the index by id / tag / text, print bank + snippet\n'
@@ -376,7 +369,7 @@ function usage(msg) {
 }
 
 function parseArgs(argv) {
-  const out = { keep: BANK_CAP, threshold: NEAR_DUP, clipMax: 0 };
+  const out = { keep: BANK_CAP, clipMax: 0 };
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
     const next = () => { const v = argv[++i]; if (v === undefined) usage(`${a} needs a value`); return v; };
@@ -385,7 +378,6 @@ function parseArgs(argv) {
     else if (a === '--list' || a === '-l') out.list = true;
     else if (a === '--find') out.find = next();
     else if (a === '--keep') out.keep = Math.max(1, parseInt(next(), 10) || BANK_CAP);
-    else if (a === '--threshold') out.threshold = Math.min(0.999, Math.max(0.5, Number(next()) || NEAR_DUP));
     else if (a === '--clip-max') out.clipMax = Math.max(0, parseInt(next(), 10) || 0);
     else if (a === '--mem-dir') out.memDir = next();
     else if (a === '--json') out.json = true;
@@ -465,8 +457,8 @@ function runCompact(memDir, opts) {
       if (original === null) { results.push({ root: r.rel, bank: f, error: 'unreadable — skipped, not overwritten' }); continue; }
       const origIds = original.map((e) => String(e.id));
 
-      // 1) condense near-duplicates
-      const condensed = condense(original, opts.threshold);
+      // 1) condense token-identical entries
+      const condensed = condense(original);
       let working = condensed.kept;
       const removed = condensed.archived.slice();
 
