@@ -738,17 +738,37 @@ import Layout from '../../layouts/Layout.astro';
           };
           var ratioText = function (r) { return r == null ? '—' : Number(r).toFixed(2) + ':1'; };
           var ratioOfBasis = function (b) { return (b && b.infinite) ? '∞' : ratioText(b && b.ratio); };
-          var paOut =
-            '<h3>Every price clears the floor <span class="pl-badge ' + (((pa.belowFloor || []).length === 0) ? 'live' : 'off') + '">' +
-              ((pa.belowFloor || []).length === 0 ? 'ALL ' + pa.summary.paidPrices + ' PROFIT' : (pa.belowFloor || []).length + ' BELOW FLOOR') + '</span></h3>' +
+          // The headline states only what every basis agrees on; each basis gets its own row
+          // instead of a banner that is true on one reading and false on the next (§10, §13, §50.1).
+          var paLoss = !!pa.summary.anyLoss;
+          var paCashLoss = !!pa.summary.cashLoss;
+          var paCalBelow = pa.summary.calendarResetBelowFloor;
+          var paFeeThin = pa.summary.belowFloorAtProcessorFee == null
+            ? null
+            : pa.summary.belowFloorAtProcessorFee - (Number(pa.summary.lossAtProcessorFee) || 0);
+          var paFeeLabel = pa.processorFee
+            ? (Number(pa.processorFee.pct) * 100).toFixed(1) + '% + ' + money(pa.processorFee.fixedCents)
+            : '2.9% + $0.30';
+          var paFeeNote = pa.processorFee && pa.processorFee.equalAtCents
+            ? ' (the flat fee equals this rate at ' + money(pa.processorFee.equalAtCents) + '; below it the flat fee is stricter, above it this one is)'
+            : '';
+          var paOut = '<h3>Price &amp; margin <span class="pl-badge ' + ((paCashLoss || paLoss) ? 'off' : 'live') + '">' +
+              (paCashLoss ? 'A PRICE LOSES MONEY AT OUR CASH COST'
+                : paLoss ? 'NO CASH LOSS — A PRICE FALLS BELOW COST AT LIST PRICE'
+                : 'NO PRICE LOSES MONEY, ON ANY BASIS') + '</span></h3>' +
             row('Prices audited', pa.summary.prices + ' · ' + pa.summary.paidPrices + ' paid · ' + pa.summary.freePrices + ' free') +
-            row('What this measures', 'the allowance each price states in the catalog (seats \u00d7 1,000, per-day caps, intro months) \u2014 it does not read what the checkout webhook writes onto an account') +
-            row('Floor', pa.floorRatio + ':1 net of the ' + money(pa.cardFeeCents) + ' card fee') +
+            row('What this measures', 'the allowance each price states in the catalog (seats \u00d7 1,000, per-day caps, intro months) beside the allowance the checkout webhook actually writes onto an account \u2014 both are reported') +
+            row('Floor', pa.floorRatio + ':1 net of the ' + money(pa.cardFeeCents) + ' card fee the prices were sized on') +
             row('Catalog basis', '$' + Number(pa.bases.catalog.perCallUsd).toFixed(5) + '/call · ' + esc(pa.bases.catalog.label)) +
             row('Measured basis', '$' + Number(pa.bases.measured.perCallUsd).toFixed(5) + '/call · ' + esc(pa.bases.measured.label)) +
-            row('Cash basis (our lanes)', '$0.00/call · ' + esc(pa.bases.cash.label) + ' — deepseek-v4.1-flash:cloud quota + Codex Pro') +
+            row('Cash basis (our lanes)', '$0.00/call marginal \u00b7 ' + esc(pa.bases.cash.label) + ' \u2014 quota lanes we already pay for; marginal cost, not a total-cost claim') +
             row('Measured calls / cash cost', compact(pa.measured.calls) + ' calls · ' + money(Math.round(pa.measured.recordedCostUsd * 100)) + ' recorded') +
-            row('Profit at the catalog basis', pa.summary.profitAtCatalogBasis + ' of ' + pa.summary.paidPrices) +
+            row('At the catalog basis (the flat ' + money(pa.cardFeeCents) + ' fee)',
+              pa.summary.profitAtCatalogBasis + ' of ' + pa.summary.paidPrices + ' clear ' + pa.floorRatio + ':1') +
+            row('At the real processor fee (' + paFeeLabel + ')',
+              (paFeeThin == null
+                ? 'pending \u2014 the running server predates this reading'
+                : pa.summary.profitAtProcessorFee + ' of ' + pa.summary.paidPrices + ' clear ' + pa.floorRatio + ':1 \u00b7 ' + paFeeThin + ' between 1:1 and ' + pa.floorRatio + ':1 \u00b7 ' + pa.summary.lossAtProcessorFee + ' lose money' + paFeeNote)) +
             row("At this box's measured call size",
               (pa.summary.thinAtMeasuredBasis == null
                 ? 'pending — the running server predates this reading'
@@ -757,7 +777,43 @@ import Layout from '../../layouts/Layout.astro';
               (pa.summary.worstMonthBelowFloor == null
                 ? 'pending — the running server predates this reading'
                 : pa.summary.worstMonthBelowFloor + ' below the floor · an intro month or a 31-day allowance, the longest month, never the average')) +
-            row('Any price losing money', pa.summary.anyLoss ? 'YES — see below' : 'no', 'on any of the three bases, worst month included') +
+            row('Cash loss (what we actually pay)', paCashLoss ? 'YES \u2014 see below' : 'none \u2014 every price is profitable at $0/token on the quota lanes') +
+            row('Below cost at list price', paLoss ? 'yes \u2014 named below' : 'no', 'catalog, measured, intro/worst month, two-allowance month and the real processor fee all included') +
+            row('Two allowances in one paid month (calendar reset)',
+              (paCalBelow == null
+                ? 'pending \u2014 the running server predates this reading'
+                : paCalBelow + ' of ' + pa.summary.paidPrices + ' under the ' + pa.floorRatio + ':1 floor at the catalog basis \u00b7 ' + (Number(pa.summary.calendarResetLossAtCatalog) || 0) + ' under cost at list price \u00b7 ' + (Number(pa.summary.calendarResetLossAtMeasured) || 0) + ' under cost at the measured call size')) +
+            row('Checkout enforces what the card sells',
+              (pa.summary.allowanceMismatches == null
+                ? 'pending \u2014 the running server predates this reading'
+                : pa.summary.allowanceMismatches === 0
+                  ? 'yes \u2014 stated and enforced allowances agree on every price'
+                  : 'no \u2014 ' + pa.summary.allowanceMismatches + ' team prices state a different allowance than the webhook writes onto the account; see below')) +
+            ((pa.allowanceMismatch || []).length
+              ? '<details style="margin-top:10px;"><summary style="cursor:pointer;color:#94a3b8;">' + pa.allowanceMismatch.length + ' team prices state a different allowance than the checkout enforces</summary>' +
+                '<ul class="pl-list">' + pa.allowanceMismatch.map(function (r) {
+                  return '<li><strong>' + esc(r.price) + '</strong>: the card states ' + compact(r.monthlyCalls) + ' calls, the webhook leaves the account on ' + compact(r.enforced && r.enforced.calls) +
+                    ' (' + ratioText(r.enforced && r.enforced.catalogRatio) + ' at the catalog basis, ' + ratioText(r.enforced && r.enforced.measuredRatio) + ' at the measured one)' +
+                    (r.enforced && r.enforced.measuredVerdict === 'LOSS' ? ' \u2014 <strong>BELOW COST</strong> at the measured basis' : '') +
+                    '. The catalog stores the seats on the price; the webhook reads them off the plan, so no seat override is written. What a customer gets is the owner\u2019s call \u2014 this audit never changes it.</li>';
+                }).join('') + '</ul></details>'
+              : '') +
+            ((pa.calendarResetLoss || []).length
+              ? '<details style="margin-top:10px;"><summary style="cursor:pointer;color:#94a3b8;">' + pa.calendarResetLoss.length + ' price can carry two allowances in one paid month and falls under cost at our measured call size</summary>' +
+                '<ul class="pl-list">' + pa.calendarResetLoss.map(function (r) {
+                  return '<li><strong>' + esc(r.price) + '</strong>: ' + ratioText(r.calendarReset && r.calendarReset.measuredRatio) +
+                    ' at the measured basis over ' + compact(r.calendarReset && r.calendarReset.calls) + ' calls (' + money(r.calendarReset && r.calendarReset.netCents) + ' net) \u2014 <strong>BELOW COST</strong>. ' +
+                    'A monthly counter resets on the 1st while checkout starts it at zero, so one paid month can cross a boundary and collect both allowances. The allowance or the intro is the owner\u2019s call.</li>';
+                }).join('') + '</ul></details>'
+              : '') +
+            ((pa.processorBelowFloor || []).length
+              ? '<details style="margin-top:10px;"><summary style="cursor:pointer;color:#94a3b8;">' + pa.processorBelowFloor.length + ' prices under the floor at the real processor fee \u2014 still profitable; the catalog was sized on the flat ' + money(pa.cardFeeCents) + ', the processor charges ' + paFeeLabel + '</summary>' +
+                '<ul class="pl-list">' + pa.processorBelowFloor.map(function (r) {
+                  return '<li><strong>' + esc(r.price) + '</strong>: ' + ratioText(r.processor && r.processor.ratio) +
+                    ' at the catalog basis (fee ' + money(r.processor && r.processor.feeCents) + ', net ' + money(r.processor && r.processor.monthlyNetCents) + '/mo) \u2014 ' +
+                    (r.processor && r.processor.verdict === 'LOSS' ? '<strong>LOSES MONEY</strong>' : 'still profitable, below the ' + pa.floorRatio + ':1 policy floor; prices and caps are the owner\u2019s call') + '.</li>';
+                }).join('') + '</ul></details>'
+              : '') +
             ((pa.belowMeasured || []).length
               ? '<h3 style="margin-top:12px;">Losing money at this box&rsquo;s measured call size <span class="pl-badge off">' + pa.belowMeasured.length + '</span></h3>' +
                 '<ul class="pl-list">' + pa.belowMeasured.map(function (r) {
@@ -786,10 +842,20 @@ import Layout from '../../layouts/Layout.astro';
                         : ' — still profitable, below the ' + pa.floorRatio + ':1 policy floor, and the owner\'s call; this audit never changes a cap')) + '.</li>';
                 }).join('') + '</ul>'
               : '') +
+            ((pa.processorBelowFloor || []).length
+              ? '<h3 style="margin-top:12px;">Below the floor at the processor&rsquo;s real fee <span class="pl-badge off">' + pa.processorBelowFloor.length + '</span></h3>' +
+                '<p class="pl-empty" style="margin:0 0 6px;">The catalog was sized on a flat ' + money(pa.cardFeeCents || 45) + ' fee; Stripe takes 2.9% + 30¢, which equals that flat fee only at ' + money((pa.processorFee && pa.processorFee.equalAtCents) || 517) + '. Above that price the real fee is larger. Every row here still covers its cost several times over — none loses money — but sits under the ' + pa.floorRatio + ':1 policy floor. The price and the allowance are the owner’s call; this audit never changes either.</p>' +
+                '<ul class="pl-list">' + pa.processorBelowFloor.map(function (r) {
+                  return '<li><strong>' + esc(r.price) + '</strong>: ' + ratioText(r.processor && r.processor.ratio) +
+                    ' after the real fee (' + money(r.shelfCents) + ' shelf − ' + money(r.processor && r.processor.feeCents) + ' fee = ' + money(r.processor && r.processor.netCents) + ' net)' +
+                    (r.processor && r.processor.worst && r.processor.worst.ratio != null ? ' · worst month ' + ratioText(r.processor.worst.ratio) : '') +
+                    ' — profitable, below the floor.</li>';
+                }).join('') + '</ul>'
+              : '') +
             '<h3 style="margin-top:12px;">Every price</h3>' +
             '<div style="overflow-x:auto"><table class="pl-table" style="width:100%;border-collapse:collapse;font-size:11.5px;">' +
               '<thead><tr style="text-align:left;color:#64748b;font:600 10px/1 ui-monospace,monospace;letter-spacing:.08em;text-transform:uppercase;">' +
-                '<th style="padding:6px 8px;">Price</th><th style="padding:6px 8px;">Cycle</th><th style="padding:6px 8px;">Shelf</th><th style="padding:6px 8px;">Net / mo</th><th style="padding:6px 8px;">Calls / mo</th><th style="padding:6px 8px;">Cost / mo</th><th style="padding:6px 8px;">Ratio</th><th style="padding:6px 8px;">Verdict</th>' +
+                '<th style="padding:6px 8px;">Price</th><th style="padding:6px 8px;">Cycle</th><th style="padding:6px 8px;">Shelf</th><th style="padding:6px 8px;">Net / mo</th><th style="padding:6px 8px;">Calls / mo</th><th style="padding:6px 8px;">Cost / mo</th><th style="padding:6px 8px;">Ratio</th><th style="padding:6px 8px;">Ratio @ real fee</th><th style="padding:6px 8px;">Verdict</th>' +
               '</tr></thead><tbody>' +
               pa.rows.map(function (r) {
                 var cat = r.bases.catalog || {};
@@ -801,6 +867,7 @@ import Layout from '../../layouts/Layout.astro';
                   '<td style="padding:6px 8px;font-variant-numeric:tabular-nums;">' + (r.monthlyCalls == null ? 'uncapped' : compact(r.monthlyCalls)) + '</td>' +
                   '<td style="padding:6px 8px;font-variant-numeric:tabular-nums;">' + (cat.monthlyCostUsd == null ? '—' : money(Math.round(cat.monthlyCostUsd * 100))) + '</td>' +
                   '<td style="padding:6px 8px;font-variant-numeric:tabular-nums;">' + ratioOfBasis(cat) + '</td>' +
+                  '<td style="padding:6px 8px;font-variant-numeric:tabular-nums;">' + ratioText(r.processor && r.processor.ratio) + '</td>' +
                   '<td style="padding:6px 8px;">' + verdictBadge(r.verdict) + '</td>' +
                   '</tr>';
               }).join('') +

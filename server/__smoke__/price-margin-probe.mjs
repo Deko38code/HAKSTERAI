@@ -73,8 +73,19 @@ ok(fx.rows.find((r) => r.price === 'lite_monthly').bases.cash.infinite === true,
 ok(fx.rows.find((r) => r.price === 'starter_plus_monthly').worstMonth.measuredVerdict != null, 'fixture: intro month is stress-tested on the measured basis too');
 ok(near(pm.listCostPerCall(6643, 523), 0.00208, 0.00001), 'fixture: catalog basis is $0.00208/call', String(pm.listCostPerCall(6643, 523)));
 ok(pm.verdictFor(5) === 'PROFIT' && pm.verdictFor(4.99) === 'THIN' && pm.verdictFor(0.99) === 'LOSS', 'fixture: verdict bands');
-// The worst-case month is the calendar's longest, not the average month.
-ok(byId.try_me_monthly.worstMonth.calls === 1550, 'fixture: worst-case month gives 50/day x 31 days, not the 30.4 average', String(byId.try_me_monthly.worstMonth.calls));
+// The real processor rate (2.9% + 30c) is reported beside the flat 45c convention, never in
+// place of it: the flat fee equals reality at exactly $5.17 and is gentler above it.
+ok(fx.processorFee.equalAtCents === 517, 'fixture: 2.9% + 30c equals the flat 45c fee at $5.17', String(fx.processorFee.equalAtCents));
+ok(byId.calls_145_monthly.processor.feeCents === 34, 'fixture: real fee on $1.45 is 34c, below the flat 45c', String(byId.calls_145_monthly.processor.feeCents));
+ok(byId.calls_145_monthly.processor.verdict === 'PROFIT', 'fixture: a cheap price is safer under the real fee than the flat one');
+// The fixture's Try Me (50/day = 1,520 calls) nets 4.96:1 at the real fee — THIN, not a loss.
+// The point of the check is that the two readings differ and neither hides the other.
+ok(fx.summary.lossAtProcessorFee === 0 && fx.summary.belowFloorAtProcessorFee === 1,
+  'fixture: the fixture catalog loses nothing at the real fee, and one price is THIN there',
+  `loss ${fx.summary.lossAtProcessorFee}, belowFloor ${fx.summary.belowFloorAtProcessorFee}`);
+// The worst-case month is the calendar's longest, not the average month. A 31-day billing period
+// spans 32 UTC dates, and the daily counter resets at each midnight, so 32 windows is the ceiling.
+ok(byId.try_me_monthly.worstMonth.calls === 1600, 'fixture: worst-case month gives 50/day x 32 UTC dates, not the 30.4 average', String(byId.try_me_monthly.worstMonth.calls));
 ok(byId.try_me_monthly.worstMonth.verdict === 'THIN' && byId.try_me_monthly.verdict === 'PROFIT',
   'fixture: Try Me Now is PROFIT at the average month and below the floor at the 31-day month');
 // A plan with no allowance is reported as uncapped, never as a thin margin.
@@ -120,8 +131,14 @@ try {
   const { catalog, callLimits } = liftCatalog();
   real = pm.auditCatalog(catalog, callLimits, measured);
   ok(real.rows.length > 40, 'real: catalog lifted', `${real.rows.length} prices`);
-  ok(real.summary.anyLoss === false, 'real: no paid price is a LOSS on any basis',
-    real.belowMeasured.map((r) => r.price).join(', ') || '');
+  // "No price loses money" is now stated per basis, because the bases disagree and the old
+  // single flag hid that (§10, §13, §50.1). What we actually pay is the cash basis, and nothing
+  // may ever lose there.
+  ok(real.summary.cashLoss === 0, 'real: no price loses money at our cash cost ($0/token lanes)',
+    real.rows.filter((r) => r.cashVerdict === 'LOSS').map((r) => r.price).join(', ') || '');
+  ok(real.summary.lossAtMeasuredBasis === 0 && real.belowMeasured.length === 0,
+    'real: no price is a LOSS on the stated allowance at this box\'s measured call size',
+    real.belowMeasured.map((r) => `${r.price} ${r.bases.measured.ratio}`).join(', ') || '');
   ok(real.belowFloor.length === 0, 'real: every paid price clears 5:1 at the catalog basis',
     real.belowFloor.map((r) => `${r.price} ${r.bases.catalog.ratio}:1`).join(', '));
   ok(real.summary.uncapped.length === 0, 'real: every priced plan has a call allowance (no Infinity cap)',
@@ -137,6 +154,50 @@ try {
   ok(real.worstMonthBelowFloor.every((r) => r.worstMonth.verdict !== 'LOSS'),
     'real: no worst-case month loses money');
   ok(real.rows.filter((r) => r.shelfCents > 0).every((r) => r.cashVerdict === 'PROFIT'), 'real: every price is profitable on the cash basis');
+  // The real processor fee is the stricter reading above $5.17. No price may LOSE money there,
+  // and the count that slips under the 5:1 policy floor is pinned so a cap or a price change that
+  // moves it is a deliberate edit of this number, never a silent pass (§10, §13, §50.1).
+  ok(real.summary.lossAtProcessorFee === 0, 'real: no price loses money at the processor\'s real fee',
+    real.processorLoss.map((r) => r.price).join(', ') || '');
+  ok(real.processorBelowFloor.every((r) => r.processor.ratio >= 4.8 && r.processor.ratio < 5),
+    'real: every price below the floor at the real fee still clears 4.8:1 of its cost',
+    real.processorBelowFloor.filter((r) => !(r.processor.ratio >= 4.8 && r.processor.ratio < 5)).map((r) => `${r.price} ${r.processor.ratio}`).join(', ') || '');
+  ok(real.summary.belowFloorAtProcessorFee === 28,
+    'real: exactly 28 paid prices sit under 5:1 at the real fee (profitable, below the policy floor)',
+    String(real.summary.belowFloorAtProcessorFee));
+  ok(real.rows.filter((r) => r.shelfCents > 0).every((r) => r.processor.worst.verdict !== 'LOSS'),
+    'real: no worst-case month loses money at the real fee');
+  // A monthly counter resets on the 1st of the UTC month while checkout starts it at zero, so one
+  // paid month can carry two allowances. Pinned deliberately: 51 prices sit below the 5:1 floor on
+  // that reading (they still cover cost at list price), and ONE — the enterprise intro month at
+  // this box's measured call size — goes under cost. That is a real finding for the owner, not a
+  // footnote, and a change to it must be a deliberate edit of these numbers.
+  ok(real.summary.calendarResetBelowFloor === 51,
+    'real: 51 paid prices fall below 5:1 when one paid month carries two allowances',
+    String(real.summary.calendarResetBelowFloor));
+  ok(real.summary.calendarResetLossAtCatalog === 0,
+    'real: no doubled month goes under cost at the catalog list basis',
+    real.calendarResetLoss.map((r) => r.price).join(', ') || '');
+  ok(real.summary.calendarResetLossAtMeasured === 1
+    && real.calendarResetLoss.length >= 1
+    && real.calendarResetLoss.some((r) => r.price === 'enterprise_monthly' && r.calendarReset.measuredRatio < 1),
+    'real: the enterprise intro month goes under cost at the measured call size (pinned, owner decision)',
+    real.calendarResetLoss.map((r) => `${r.price} ${r.calendarReset.measuredRatio}`).join(', ') || 'none');
+  // The allowance the card states and the allowance the webhook enforces disagree on exactly the
+  // four team cards: the catalog stores fixedSeats on the PRICE, the webhook reads it off the PLAN,
+  // so no seat override is written and each account keeps enterprise's 9,000-call cap. Pinned so
+  // fixing the webhook is a deliberate edit here too — the audit never changes what a customer gets.
+  const mismatched = real.allowanceMismatch.map((r) => r.price).sort();
+  ok(JSON.stringify(mismatched) === JSON.stringify(['team_10_monthly', 'team_25_monthly', 'team_3_monthly', 'team_5_monthly']),
+    'real: exactly the four team cards state a different allowance than the webhook enforces',
+    mismatched.join(', ') || 'none');
+  ok(real.allowanceMismatch.every((r) => r.enforced.calls === 9000),
+    'real: every mismatched team card is enforced at enterprise\'s 9,000-call cap',
+    real.allowanceMismatch.map((r) => `${r.price} ${r.enforced.calls}`).join(', ') || '');
+  ok(real.allowanceMismatch.some((r) => r.price === 'team_3_monthly' && r.monthlyCalls === 3000
+    && r.enforced.measuredVerdict === 'LOSS'),
+    'real: team_3 states 3,000 calls but is enforced at 9,000, which is a LOSS at the measured basis',
+    (real.allowanceMismatch.find((r) => r.price === 'team_3_monthly') || {}).enforced?.measuredVerdict || 'missing');
 } catch (err) {
   ok(false, 'real: catalog lifted and audited', err.message);
 }
@@ -160,6 +221,11 @@ if (json) {
     if (real.belowFloor.length) {
       console.log('below 5:1 at catalog basis:');
       for (const r of real.belowFloor) console.log(`  ${r.price.padEnd(26)} ${r.bases.catalog.ratio}:1`);
+    }
+    console.log(`two allowances in one paid month: ${real.summary.calendarResetBelowFloor}/${real.summary.paidPrices} under 5:1 at the catalog basis · ${real.summary.calendarResetLossAtCatalog} under cost at list price · ${real.summary.calendarResetLossAtMeasured} under cost at the measured call size`);
+    if (real.allowanceMismatch.length) {
+      console.log('allowance the card states != what the webhook enforces:');
+      for (const r of real.allowanceMismatch) console.log(`  ${r.price.padEnd(26)} stated ${r.monthlyCalls} -> enforced ${r.enforced.calls} (${r.enforced.catalogVerdict} at catalog, ${r.enforced.measuredVerdict} at measured)`);
     }
     if (real.belowMeasured.length) {
       console.log('LOSS at measured basis:');
