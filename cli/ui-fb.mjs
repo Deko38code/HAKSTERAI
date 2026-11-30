@@ -1968,7 +1968,7 @@ import { createCliRenderer } from "@opentui/core";
 import { createRoot } from "@opentui/react";
 
 // src/App.jsx
-import React32, { useCallback as useCallback6, useEffect as useEffect20, useRef as useRef16, useState as useState20 } from "react";
+import React32, { useCallback as useCallback6, useEffect as useEffect21, useRef as useRef17, useState as useState21 } from "react";
 import fs11 from "node:fs";
 import path9 from "node:path";
 import { execFile } from "node:child_process";
@@ -8394,6 +8394,140 @@ function richBar(pct, width = 5, fg = "green", trackFg = "gray") {
   return parts;
 }
 
+// src/utils/cpuAlarm.js
+var CPU_ALARM = Object.freeze({
+  // Enter hot at these readings; leave hot only below the *cool* ones.
+  hotPct: 85,
+  coolPct: 65,
+  hotLoadRatio: 1,
+  // load1 / cores
+  coolLoadRatio: 0.8,
+  // Busy is a warning colour in the header, never a transcript alarm.
+  busyPct: 60,
+  busyLoadRatio: 0.7,
+  // Light means "clear to work": low CPU and a low load share, both true.
+  lightPct: 30,
+  lightLoadRatio: 0.5,
+  // Consecutive samples a new state must hold before it is announced.
+  confirmSamples: 2,
+  // Two hot alarms never land closer together than this (belt and braces —
+  // the transition check already prevents repeats without a crossing).
+  alarmCooldownMs: 6e4
+});
+var num = (v) => {
+  const n = Number(v);
+  return v == null || !Number.isFinite(n) ? null : n;
+};
+function isHot(host, prevLevel = null) {
+  const cpu = num(host && host.cpuPct);
+  const load1 = num(host && host.load1);
+  const cores = num(host && host.cores);
+  const ratio = load1 != null && cores != null && cores > 0 ? load1 / cores : null;
+  const wasHot = prevLevel === "hot";
+  const hotCpu = cpu != null && cpu >= (wasHot ? CPU_ALARM.coolPct : CPU_ALARM.hotPct);
+  const hotLoad = ratio != null && ratio >= (wasHot ? CPU_ALARM.coolLoadRatio : CPU_ALARM.hotLoadRatio);
+  return hotCpu || hotLoad;
+}
+function cpuLevel(host, prevLevel = null) {
+  const cpu = num(host && host.cpuPct);
+  const load1 = num(host && host.load1);
+  const cores = num(host && host.cores);
+  const ratio = load1 != null && cores != null && cores > 0 ? load1 / cores : null;
+  if (cpu == null && ratio == null) return "unknown";
+  if (isHot(host, prevLevel)) return "hot";
+  if (cpu != null && cpu >= CPU_ALARM.busyPct || ratio != null && ratio >= CPU_ALARM.busyLoadRatio) return "busy";
+  if ((cpu == null || cpu <= CPU_ALARM.lightPct) && (ratio == null || ratio <= CPU_ALARM.lightLoadRatio)) return "light";
+  return "ok";
+}
+function cpuBadge(level) {
+  switch (level) {
+    case "hot":
+      return { glyph: "\u26A0", label: "CPU HOT", fg: "red", bold: true, text: "\u26A0 CPU HOT" };
+    case "busy":
+      return { glyph: "\u25D4", label: "busy", fg: "yellow", bold: false, text: "\u25D4 busy" };
+    case "light":
+      return { glyph: "\u2713", label: "light", fg: "green", bold: false, text: "\u2713 light" };
+    default:
+      return null;
+  }
+}
+function cpuAlarmText(kind, host) {
+  const cpu = num(host && host.cpuPct);
+  const load1 = num(host && host.load1);
+  const cores = num(host && host.cores);
+  const bits = [];
+  if (cpu != null) bits.push(`CPU ${Math.round(cpu)}%`);
+  if (load1 != null) {
+    bits.push(cores != null ? `load ${load1.toFixed(2)} on ${cores} core${cores === 1 ? "" : "s"}` : `load ${load1.toFixed(2)}`);
+  }
+  const reading = bits.length ? bits.join(" \xB7 ") : "CPU load";
+  if (kind === "hot") {
+    return `\u26A0 ${reading} \u2014 hold heavy work until it cools`;
+  }
+  if (kind === "cooled") {
+    return `\u2713 ${reading} \u2014 cooled, light, clear to work`;
+  }
+  return "";
+}
+
+// src/hooks/useCpuAlarm.js
+import { useEffect as useEffect20, useRef as useRef16, useState as useState20 } from "react";
+function useCpuAlarm(host, note, intervalMs = 1e3) {
+  const [level, setLevel] = useState20("unknown");
+  const hostRef = useRef16(null);
+  const levelRef = useRef16("unknown");
+  const pendingRef = useRef16(null);
+  const lastAlarmRef = useRef16(0);
+  const noteRef = useRef16(note);
+  noteRef.current = note;
+  useEffect20(() => {
+    hostRef.current = host || null;
+  }, [host]);
+  useEffect20(() => {
+    const evaluate = () => {
+      const h = hostRef.current;
+      if (!h) return;
+      const prev = levelRef.current;
+      const next = cpuLevel(h, prev);
+      if (next === prev) {
+        pendingRef.current = null;
+        return;
+      }
+      const p = pendingRef.current;
+      if (!p || p.level !== next) {
+        pendingRef.current = { level: next, count: 1 };
+        return;
+      }
+      p.count += 1;
+      if (p.count < CPU_ALARM.confirmSamples) return;
+      pendingRef.current = null;
+      levelRef.current = next;
+      setLevel(next);
+      const say = noteRef.current;
+      if (typeof say !== "function") return;
+      const now = Date.now();
+      if (next === "hot") {
+        if (now - lastAlarmRef.current >= CPU_ALARM.alarmCooldownMs) {
+          lastAlarmRef.current = now;
+          const text = cpuAlarmText("hot", h);
+          if (text) say(text, "warn");
+        }
+      } else if (prev === "hot") {
+        const text = cpuAlarmText("cooled", h);
+        if (text) say(text, "notice");
+      }
+    };
+    evaluate();
+    const t = setInterval(evaluate, Math.max(250, Number(intervalMs) || 1e3));
+    try {
+      if (typeof t.unref === "function") t.unref();
+    } catch {
+    }
+    return () => clearInterval(t);
+  }, [intervalMs]);
+  return level;
+}
+
 // src/App.jsx
 var import_prefs3 = __toESM(require_prefs());
 var import_input_history = __toESM(require_input_history());
@@ -8562,53 +8696,53 @@ function App({ version = "0.1.0" }) {
   React32.useLayoutEffect(() => {
     noteRenderEnd(renderT0);
   });
-  const [view, setView] = useState20("chat");
-  const [focus, setFocus] = useState20("composer");
-  const [adsOn, setAdsOn] = useState20(() => readPrefs().ads !== false);
-  const [dockExpanded, setDockExpanded] = useState20(false);
-  const [draft, setDraft] = useState20("");
-  const [inputHistory, setInputHistory] = useState20(() => (0, import_input_history.loadInputHistory)());
-  const [histIdx, setHistIdx] = useState20(-1);
-  const draftStash = useRef16("");
-  const [model, setModel] = useState20(() => process.env.HAKSTER_MODEL && !/^glm/i.test(process.env.HAKSTER_MODEL) ? process.env.HAKSTER_MODEL : readPrefs().model || import_ladder2.PRIMARY_MODEL);
-  const [provider, setProvider] = useState20(() => process.env.HAKSTER_PROVIDER || readPrefs().provider || "");
-  const [modelIdx, setModelIdx] = useState20(0);
-  const prefsRef = useRef16(null);
+  const [view, setView] = useState21("chat");
+  const [focus, setFocus] = useState21("composer");
+  const [adsOn, setAdsOn] = useState21(() => readPrefs().ads !== false);
+  const [dockExpanded, setDockExpanded] = useState21(false);
+  const [draft, setDraft] = useState21("");
+  const [inputHistory, setInputHistory] = useState21(() => (0, import_input_history.loadInputHistory)());
+  const [histIdx, setHistIdx] = useState21(-1);
+  const draftStash = useRef17("");
+  const [model, setModel] = useState21(() => process.env.HAKSTER_MODEL && !/^glm/i.test(process.env.HAKSTER_MODEL) ? process.env.HAKSTER_MODEL : readPrefs().model || import_ladder2.PRIMARY_MODEL);
+  const [provider, setProvider] = useState21(() => process.env.HAKSTER_PROVIDER || readPrefs().provider || "");
+  const [modelIdx, setModelIdx] = useState21(0);
+  const prefsRef = useRef17(null);
   if (!prefsRef.current) prefsRef.current = readPrefs();
-  const [handoffOn, setHandoffOn] = useState20(() => prefsRef.current.autoHandoff !== false);
-  const [autoMode, setAutoMode] = useState20(() => {
+  const [handoffOn, setHandoffOn] = useState21(() => prefsRef.current.autoHandoff !== false);
+  const [autoMode, setAutoMode] = useState21(() => {
     const saved = String(prefsRef.current.autoMode || "");
     return AUTO_MODES.has(saved) ? saved : "auto-edit";
   });
-  const [expandThinking, setExpandThinking] = useState20(() => prefsRef.current.thinkingExpanded === true);
-  const [usageRefresh, setUsageRefresh] = useState20(() => {
+  const [expandThinking, setExpandThinking] = useState21(() => prefsRef.current.thinkingExpanded === true);
+  const [usageRefresh, setUsageRefresh] = useState21(() => {
     const n = Number(prefsRef.current.usageRefresh);
     return Number.isFinite(n) && n >= 0 ? n : 15;
   });
-  const [introDone, setIntroDone] = useState20(() => process.env.HAKSTER_NO_INTRO === "1" || readPrefs().intro === false);
-  const [status, setStatus] = useState20(null);
-  const [statusErr, setStatusErr] = useState20(null);
-  const [mcp, setMcp] = useState20(null);
-  const [history, setHistory] = useState20([]);
-  const [menuOpen, setMenuOpen] = useState20(false);
-  const [dangerSetup, setDangerSetup] = useState20(false);
-  const [scriptIdx, setScriptIdx] = useState20(0);
-  const [squadIdx, setSquadIdx] = useState20(0);
-  const [menuIndex, setMenuIndex] = useState20(0);
-  const [menuQuery, setMenuQuery] = useState20("");
-  const [settingsIdx, setSettingsIdx] = useState20(0);
-  const [mcpIdx, setMcpIdx] = useState20(0);
-  const [prefsTick, setPrefsTick] = useState20(0);
-  const [notice, setNotice] = useState20(null);
-  const [scan, setScan] = useState20({ ok: false, ports: [], procs: {}, at: 0 });
-  const [guard, setGuard] = useState20(null);
-  const [pointsHistory, setPointsHistory] = useState20([]);
-  const [attachment, setAttachment] = useState20(null);
-  const [steerQueue, setSteerQueue] = useState20([]);
-  const scrollRef = useRef16(null);
-  const dashRef = useRef16(null);
-  const usageRef = useRef16(null);
-  const debugRef = useRef16(null);
+  const [introDone, setIntroDone] = useState21(() => process.env.HAKSTER_NO_INTRO === "1" || readPrefs().intro === false);
+  const [status, setStatus] = useState21(null);
+  const [statusErr, setStatusErr] = useState21(null);
+  const [mcp, setMcp] = useState21(null);
+  const [history, setHistory] = useState21([]);
+  const [menuOpen, setMenuOpen] = useState21(false);
+  const [dangerSetup, setDangerSetup] = useState21(false);
+  const [scriptIdx, setScriptIdx] = useState21(0);
+  const [squadIdx, setSquadIdx] = useState21(0);
+  const [menuIndex, setMenuIndex] = useState21(0);
+  const [menuQuery, setMenuQuery] = useState21("");
+  const [settingsIdx, setSettingsIdx] = useState21(0);
+  const [mcpIdx, setMcpIdx] = useState21(0);
+  const [prefsTick, setPrefsTick] = useState21(0);
+  const [notice, setNotice] = useState21(null);
+  const [scan, setScan] = useState21({ ok: false, ports: [], procs: {}, at: 0 });
+  const [guard, setGuard] = useState21(null);
+  const [pointsHistory, setPointsHistory] = useState21([]);
+  const [attachment, setAttachment] = useState21(null);
+  const [steerQueue, setSteerQueue] = useState21([]);
+  const scrollRef = useRef17(null);
+  const dashRef = useRef17(null);
+  const usageRef = useRef17(null);
+  const debugRef = useRef17(null);
   const agent = useAgentStream_default({
     // A steer the run could not deliver comes back here and joins the same
     // queue an undelivered POST uses, so it sends with the next run.
@@ -8630,10 +8764,10 @@ function App({ version = "0.1.0" }) {
   });
   const usagePage = useServerUsage(usageRefresh, view === "usage");
   const debugStats = useDebugStats({ enabled: view === "debug", api: API });
-  useEffect20(() => {
+  useEffect21(() => {
     writePrefs({ autoHandoff: handoffOn });
   }, [handoffOn]);
-  useEffect20(() => {
+  useEffect21(() => {
     writePrefs({ autoMode });
   }, [autoMode]);
   const load = useCallback6(async () => {
@@ -8648,13 +8782,13 @@ function App({ version = "0.1.0" }) {
       setStatusErr(e.message);
     }
   }, []);
-  useEffect20(() => {
+  useEffect21(() => {
     load();
     const t = setInterval(load, 3e3);
     return () => clearInterval(t);
   }, [load]);
-  const mcpRefreshRef = useRef16(null);
-  useEffect20(() => {
+  const mcpRefreshRef = useRef17(null);
+  useEffect21(() => {
     let alive = true;
     const tick = async () => {
       try {
@@ -8677,7 +8811,7 @@ function App({ version = "0.1.0" }) {
       clearInterval(t);
     };
   }, []);
-  useEffect20(() => {
+  useEffect21(() => {
     let alive = true;
     const tick = async () => {
       const next = await scanPorts();
@@ -8690,7 +8824,7 @@ function App({ version = "0.1.0" }) {
       clearInterval(t);
     };
   }, []);
-  useEffect20(() => {
+  useEffect21(() => {
     const tick = () => {
       try {
         setGuard(fileGuard());
@@ -8702,7 +8836,7 @@ function App({ version = "0.1.0" }) {
     return () => clearInterval(t);
   }, []);
   const meterPoints = Number(agent.meters && agent.meters.points) || 0;
-  useEffect20(() => {
+  useEffect21(() => {
     setPointsHistory((h) => [...h.slice(-59), meterPoints]);
   }, [meterPoints]);
   const models = import_catalog.default.REFERENCE_CATALOG || [];
@@ -8738,6 +8872,7 @@ function App({ version = "0.1.0" }) {
   }, [lastAssistant, lastTool]);
   const liveImage = React32.useMemo(() => lastAssistant ? (0, import_live_image2.findImageSource)([lastTool && lastTool.result != null ? String(lastTool.result) : "", String(lastAssistant.text || "")]) : null, [lastAssistant, lastTool]);
   const host = useHostStats(1e3);
+  const cpuStateLevel = useCpuAlarm(host, agent.note);
   const memory = useMemoryBank(1e4);
   const bankDrift = useBankDrift(6e4);
   const update = useCliUpdate(void 0, version);
@@ -8771,8 +8906,8 @@ function App({ version = "0.1.0" }) {
   const peers = peersFromMcp(mcp);
   const services = serviceStates(scan);
   const otherPorts = otherListening(scan);
-  const [pm2Here, setPm2Here] = useState20(null);
-  useEffect20(() => {
+  const [pm2Here, setPm2Here] = useState21(null);
+  useEffect21(() => {
     const finder = process.platform === "win32" ? "where" : "which";
     execFile(finder, ["pm2"], { timeout: 4e3, windowsHide: true }, (err, stdout) => {
       setPm2Here(!err && String(stdout || "").trim().length > 0);
@@ -8782,7 +8917,7 @@ function App({ version = "0.1.0" }) {
     setNotice(text);
     setTimeout(() => setNotice((cur) => cur === text ? null : cur), 6e3);
   }, []);
-  const startingRef = useRef16(/* @__PURE__ */ new Set());
+  const startingRef = useRef17(/* @__PURE__ */ new Set());
   const startPortByNumber = useCallback6((n) => {
     const entry = quickStartEntry(n, services, scan);
     if (!entry) {
@@ -8820,16 +8955,16 @@ function App({ version = "0.1.0" }) {
       agent.note(text, updated ? "notice" : "warn");
     }
   });
-  const installedAnnounced = useRef16(false);
-  useEffect20(() => {
+  const installedAnnounced = useRef17(false);
+  useEffect21(() => {
     if (installedAnnounced.current) return;
     if (!update || !update.applied || !update.applied.version) return;
     installedAnnounced.current = true;
     const from = update.applied.from && update.applied.from !== update.applied.version ? ` (was v${update.applied.from})` : " (newer build, same version)";
     showNotice(`\u2713 CLI updated to v${update.applied.version}${from} \u2014 installed on this start`);
   }, [update, showNotice]);
-  const updateAnnounced = useRef16("");
-  useEffect20(() => {
+  const updateAnnounced = useRef17("");
+  useEffect21(() => {
     if (update && update.applied) return;
     if (!update || !update.version) return;
     if (update.status === "installed") {
@@ -9162,7 +9297,7 @@ function App({ version = "0.1.0" }) {
         showNotice(`unknown command ${cmd} \u2014 /menu lists them`);
     }
   }, [agent, models, model, mcp, status, statusErr, renderer2, showNotice, services, otherPorts, scan, handoffOn, autoMode, update, version]);
-  const crushModelList = useRef16(null);
+  const crushModelList = useRef17(null);
   if (!crushModelList.current) crushModelList.current = readCrushModels();
   const catalogRows = (() => {
     const q = menuQuery.trim().toLowerCase();
@@ -9284,8 +9419,8 @@ function App({ version = "0.1.0" }) {
     },
     [agent, attachment, runCommand, showNotice, steerQueue.length]
   );
-  const steerFlushLock = useRef16(false);
-  useEffect20(() => {
+  const steerFlushLock = useRef17(false);
+  useEffect21(() => {
     if (agent.busy) {
       steerFlushLock.current = false;
       return;
@@ -9313,9 +9448,9 @@ function App({ version = "0.1.0" }) {
     for (let i = 0; i < line.length; i += mcpPanelWidth) rows2.push(line.slice(i, i + mcpPanelWidth));
     return rows2;
   });
-  const [mcpPanelCleared, setMcpPanelCleared] = useState20(false);
+  const [mcpPanelCleared, setMcpPanelCleared] = useState21(false);
   const mcpToolCallKey = latestMcpTool ? `${latestMcpTool.id || latestMcpTool.name || "mcp"}:${latestMcpTool.result == null ? "live" : "done"}` : "";
-  useEffect20(() => {
+  useEffect21(() => {
     const live = !!latestMcpTool && latestMcpTool.result == null && agent.busy;
     if (live) {
       setMcpPanelCleared(false);
@@ -9868,24 +10003,32 @@ function App({ version = "0.1.0" }) {
     { t: `  \u2726 ${meterPts}p`, fg: meterFg.pts },
     { t: meterPtsArrow, fg: meterPtsArrowFg }
   ];
+  const cpuFlag = cpuBadge(
+    cpuStateLevel && cpuStateLevel !== "unknown" ? cpuStateLevel : cpuLevel(host, null)
+  );
+  const cpuFlagParts = cpuFlag ? [{ t: `  ${cpuFlag.text}`, fg: cpuFlag.fg, bold: cpuFlag.bold }] : [];
+  const cpuFlagTerse = cpuFlag && cpuFlag.fg === "red" ? [{ t: `  ${cpuFlag.text}`, fg: cpuFlag.fg, bold: true }] : [];
   const baseMeterVariants = [
     mkMeter([
       ...smartPart,
       ...ptsPart,
       ...hostReading("cpu", cpuBarParts, meterCpu, meterFg.cpu),
-      ...hostReading("ram", ramBarParts, meterRam, meterFg.ram)
+      ...hostReading("ram", ramBarParts, meterRam, meterFg.ram),
+      ...cpuFlagParts
     ]),
     mkMeter([
       ...smartPart,
       ...ptsPart,
       ...hostReading("cpu", null, meterCpu, meterFg.cpu),
-      ...hostReading("ram", null, meterRam, meterFg.ram)
+      ...hostReading("ram", null, meterRam, meterFg.ram),
+      ...cpuFlagParts
     ]),
     mkMeter([
       { t: `\u2726 ${meterPts}p`, fg: meterFg.pts },
       { t: meterPtsArrow, fg: meterPtsArrowFg },
       ...hostReading("cpu", null, meterCpu, meterFg.cpu, " "),
-      ...hostReading("ram", null, meterRam, meterFg.ram, " ")
+      ...hostReading("ram", null, meterRam, meterFg.ram, " "),
+      ...cpuFlagTerse
     ])
   ];
   const headerMeterVariants = [];

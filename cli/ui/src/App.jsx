@@ -48,6 +48,8 @@ import useScriptRunner from './hooks/useScriptRunner.js';
 import { peersFromMcp } from './utils/squad.js';
 import { countWebCallsInMessages } from './utils/web-usage.js';
 import { richBar } from './utils/bar.js';
+import { cpuBadge, cpuLevel } from './utils/cpuAlarm.js';
+import useCpuAlarm from './hooks/useCpuAlarm.js';
 import cliPrefs from '../../src/prefs.js';
 import { appendInputHistory, loadInputHistory } from '../../src/input-history.js';
 import { barColor, fileGuard, otherListening, scanPorts, serviceStates, smartLabel, meterArrow as arrowFor, arrowColor as arrowFg } from '../../smartness.mjs';
@@ -533,6 +535,13 @@ export default function App({ version = '0.1.0' }) {
   // "make sure the cpu ram meters run smoothly in cli with nice refresh rate but
   // not make lagg"), so the meters glide without re-rendering on idle ticks.
   const host = useHostStats(1000);
+  // ⚠ CPU alarm (owner, 2026-11-30: "add cpu warning alarm to know when to fix
+  // high loads cpu etc or when to work light"). The header carries the flag at
+  // all times (CPU HOT / busy / light) and the transcript gets ONE measured
+  // sentence when the box crosses in or out of hot — never a per-tick message.
+  // It has its own 1 s sampler because useHostStats only republishes when a
+  // shown value moves, and a box pinned at 95 % would never confirm there.
+  const cpuStateLevel = useCpuAlarm(host, agent.note);
   // ◈ Memory: the same banks autolearn writes and the next run recalls,
   // counted from disk every 10 s (see useMemoryBank — counts only, no text).
   const memory = useMemoryBank(10000);
@@ -2018,24 +2027,43 @@ export default function App({ version = '0.1.0' }) {
   // shows both percentages. The `ctx <N>%` reading that used to sit between the
   // points and cpu moved to the sidebar's \u25d4 Usage panel (owner, 2026-11-26), so
   // the top line is shorter and the update badge keeps its place beside cpu/ram.
+  // \u26a0 The CPU flag sits immediately after the cpu/ram readings, so the state is
+  // read next to the numbers it describes (owner, 2026-11-30: "add cpu warning
+  // alarm to know when to fix high loads cpu etc or when to work light"). The
+  // confirmed level from useCpuAlarm leads; the direct reading fills the first
+  // render before the hook has confirmed anything. ok/unknown draw nothing \u2014
+  // a header that always shouts is a header nobody reads.
+  const cpuFlag = cpuBadge(
+    cpuStateLevel && cpuStateLevel !== 'unknown' ? cpuStateLevel : cpuLevel(host, null),
+  );
+  const cpuFlagParts = cpuFlag ? [{ t: `  ${cpuFlag.text}`, fg: cpuFlag.fg, bold: cpuFlag.bold }] : [];
+  // The terse form (percentages only) spends its last cells on the flag only
+  // while hot \u2014 that is the one state worth it. busy/light live on the richer
+  // forms, which a narrow terminal drops first.
+  const cpuFlagTerse = cpuFlag && cpuFlag.fg === 'red'
+    ? [{ t: `  ${cpuFlag.text}`, fg: cpuFlag.fg, bold: true }]
+    : [];
   const baseMeterVariants = [
     mkMeter([
       ...smartPart,
       ...ptsPart,
       ...hostReading('cpu', cpuBarParts, meterCpu, meterFg.cpu),
       ...hostReading('ram', ramBarParts, meterRam, meterFg.ram),
+      ...cpuFlagParts,
     ]),
     mkMeter([
       ...smartPart,
       ...ptsPart,
       ...hostReading('cpu', null, meterCpu, meterFg.cpu),
       ...hostReading('ram', null, meterRam, meterFg.ram),
+      ...cpuFlagParts,
     ]),
     mkMeter([
       { t: `\u2726 ${meterPts}p`, fg: meterFg.pts },
       { t: meterPtsArrow, fg: meterPtsArrowFg },
       ...hostReading('cpu', null, meterCpu, meterFg.cpu, ' '),
       ...hostReading('ram', null, meterRam, meterFg.ram, ' '),
+      ...cpuFlagTerse,
     ]),
   ];
   // Richest meter × longest badge first; a badge-only form closes the list so a
