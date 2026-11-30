@@ -1,0 +1,298 @@
+---
+// Homepage pricing section.
+//
+// Owner 2026-11-30: "haksterai.com/plans has embeded and we need it on the main
+// page to please make look nice be careful". /plans already takes payment in
+// place through Stripe's embedded Checkout; this puts the same pay-in-place card
+// on the landing page so a visitor can buy without leaving it.
+//
+// Additive only (§49, §56): /plans is untouched, every price is read from the
+// live catalogue so the printed amount is exactly what Stripe charges (§56.2),
+// and the embedded form is a bonus — the standard hosted Subscribe button stays
+// visible under it, so a blocked iframe can never leave a card buttonless.
+//
+// The return leg needs no new code: this page's existing script forwards
+// ?checkout=… to /plans/, which owns the whole claim/cancel handshake.
+---
+
+<section id="pricing" class="relative scroll-mt-24 border-t border-[#1e1e2e] bg-[#080911] px-5 py-20">
+  <div class="mx-auto max-w-6xl">
+    <div class="mx-auto mb-10 max-w-2xl text-center">
+      <p class="mb-3 font-mono text-sm uppercase tracking-[0.22em] text-[#a855f7]">Plans · pay in place</p>
+      <h2 class="text-3xl font-bold text-[#f8fafc] md:text-4xl">Pick a plan, pay right here</h2>
+      <p class="mx-auto mt-3 text-[#94a3b8]">
+        Card details are entered on this page through Stripe's secure checkout. No account needed
+        before you buy — we create one from the email you use, and your API key is ready straight
+        after payment.
+      </p>
+    </div>
+
+    <div id="home-plan-grid" class="grid gap-6 sm:grid-cols-2 lg:grid-cols-3">
+      <div class="rounded-2xl border border-[#1e1e2e] bg-[#111118] p-6 text-sm text-[#94a3b8] sm:col-span-2 lg:col-span-3">Loading live prices…</div>
+    </div>
+
+    <div class="mt-8 flex flex-col items-center gap-3 text-center">
+      <a href="/plans/" class="inline-flex min-h-11 items-center justify-center gap-2 rounded-lg border border-[#7c3aed]/60 px-5 py-2.5 text-sm font-semibold text-[#e2e8f0] transition-colors hover:bg-[#7c3aed]/15">
+        See all plans, call packs &amp; team seats →
+      </a>
+      <p class="max-w-2xl text-xs leading-5 text-[#64748b]">
+        Prices are read live from our catalog, so what you see is exactly what checkout charges.
+        Monthly plans renew automatically and cancel any time from the billing portal.
+      </p>
+    </div>
+  </div>
+</section>
+
+<!-- data-cfasync="false" keeps Cloudflare Rocket Loader from deferring this
+     script: when rocket-loader.min.js fails to load (ad-blockers, DNS filters)
+     the cards would never render. Same guard the /plans grid uses. -->
+<script is:inline data-cfasync="false">
+  (function () {
+    'use strict';
+    var API = location.port === '4321' ? 'http://localhost:3579' : '';
+    // The headline tiers shown on the landing page, in order. Everything else
+    // (call packs, team seats, yearly terms) lives on /plans.
+    var CURATED = ['lite', 'pro', 'enterprise'];
+    var FEATURED = 'pro';
+    // Embedded Stripe Checkout reliably paints only on a wide screen, and
+    // Stripe.js allows exactly ONE instance per page. Below this width the
+    // featured card uses the same hosted Subscribe button as every other card,
+    // so a phone never gets a blank box (§18, §56).
+    var EMBED_WIDE = (function () {
+      try { return window.matchMedia('(min-width: 1024px)').matches; } catch (e) { return true; }
+    })();
+
+    var grid = document.getElementById('home-plan-grid');
+    if (!grid) return;
+
+    function money(cents) { return '$' + (cents / 100).toFixed(2).replace(/\.00$/, ''); }
+    function el(tag, cls) { var n = document.createElement(tag); if (cls) n.className = cls; return n; }
+    function authToken() {
+      try { return localStorage.getItem('hakster_google_token') || localStorage.getItem('hakster_api_key'); }
+      catch (e) { return null; }
+    }
+    // The monthly price the card prints — the same price object the button
+    // charges (§56.2). A yearly-only plan still renders its own term.
+    function chosenPrice(plan) {
+      var ps = (plan.prices || []).filter(function (p) { return p.amount > 0 && !p.perSeat; });
+      if (!ps.length) return null;
+      var monthly = ps.filter(function (p) { return p.billingCycle !== 'yearly'; });
+      return monthly[0] || ps[0];
+    }
+    function cycleWord(price) { return price.billingCycle === 'yearly' ? 'yearly' : 'monthly'; }
+
+    function card(plan) {
+      var price = chosenPrice(plan);
+      var featured = plan.id === FEATURED;
+      var c = el('div', 'flex flex-col rounded-2xl border bg-[#111118] p-5 ' + (featured
+        ? 'border-[#7c3aed] shadow-[0_0_55px_rgba(124,58,237,0.30)]'
+        : 'border-[#1e1e2e]'));
+
+      var h = el('h3', 'text-lg font-semibold text-[#f8fafc]');
+      h.textContent = plan.name || plan.id;
+      c.appendChild(h);
+
+      if (featured) {
+        var badge = el('div', 'mt-1 inline-block w-fit rounded-full bg-[#7c3aed]/25 px-2 py-0.5 text-[11px] font-semibold text-[#c084fc]');
+        badge.textContent = '💳 Pay right here · secure checkout';
+        c.appendChild(badge);
+      } else if (/^team_/.test(plan.id || '')) {
+        var teamBadge = el('div', 'mt-1 inline-block w-fit rounded-full bg-[#00ff41]/15 px-2 py-0.5 text-[11px] font-semibold text-[#00ff41]');
+        teamBadge.textContent = 'TEAM';
+        c.appendChild(teamBadge);
+      }
+
+      if (price) {
+        var pr = el('div', 'mt-3 text-2xl font-bold text-[#f8fafc]');
+        pr.textContent = money(price.amount) + (price.billingCycle === 'yearly' ? '/yr' : '/mo');
+        c.appendChild(pr);
+        var terms = el('div', 'mt-1 text-[11px] text-[#94a3b8]');
+        terms.textContent = price.oneTime
+          ? 'one-time charge · never renews'
+          : 'billed ' + cycleWord(price) + ' · renews automatically · cancel any time';
+        c.appendChild(terms);
+      }
+
+      if (plan.description) {
+        var d = el('p', 'mt-3 text-xs text-[#94a3b8]');
+        d.textContent = String(plan.description);
+        c.appendChild(d);
+      }
+
+      var feats = (plan.features || []).slice(0, 4);
+      if (feats.length) {
+        var ul = el('ul', 'mt-3 space-y-1 text-[12px] text-[#cbd5e1]');
+        feats.forEach(function (f) {
+          var li = el('li', 'flex gap-2');
+          var tick = el('span', 'text-[#00ff41]'); tick.textContent = '✓';
+          var txt = el('span'); txt.textContent = String(f);
+          li.appendChild(tick); li.appendChild(txt); ul.appendChild(li);
+        });
+        c.appendChild(ul);
+      }
+
+      // A flex spacer pins the button to the card's foot so the three cards line
+      // up even when the featured card is taller (its embedded form sits below).
+      c.appendChild(el('div', 'flex-1'));
+
+      // The standard hosted-Stripe button — the proven path, kept visible under
+      // the embedded form too, so a blocked iframe never leaves a buttonless card.
+      var btn = el('button', 'mt-4 min-h-11 w-full rounded-lg bg-[#7c3aed] px-3.5 py-2 text-sm font-semibold text-white transition-colors hover:bg-[#6d28d9] disabled:opacity-50');
+      btn.type = 'button';
+      btn.textContent = price && price.oneTime ? 'Buy now' : 'Subscribe monthly';
+      btn.addEventListener('click', function () { startCheckout(plan, price, btn); });
+      c.appendChild(btn);
+
+      if (featured && price && EMBED_WIDE) {
+        var shelf = el('div', 'mt-3 w-full');
+        c.appendChild(shelf);
+        mountEmbedded(plan, price, shelf, btn);
+      }
+
+      return c;
+    }
+
+    async function startCheckout(plan, price, btn) {
+      if (!price) return;
+      var token = authToken();
+      btn.disabled = true;
+      var prev = btn.textContent;
+      btn.textContent = 'Redirecting to Stripe…';
+      try {
+        var res = await fetch(API + '/api/stripe/checkout', {
+          method: 'POST',
+          headers: Object.assign({ 'Content-Type': 'application/json' }, token ? { 'x-api-key': token } : {}),
+          body: JSON.stringify({
+            priceId: price.priceId || price.id,
+            planId: plan.id,
+            billingCycle: price.billingCycle,
+            seats: 1,
+            returnTo: '/',
+          }),
+        });
+        var data = await res.json().catch(function () { return {}; });
+        if (data.url) { window.location.href = data.url; return; }
+        throw new Error(data.error || 'Checkout could not start.');
+      } catch (e) {
+        btn.disabled = false;
+        btn.textContent = prev;
+      }
+    }
+
+    function loadStripeJs() {
+      if (!window.__haksterStripeJs) {
+        window.__haksterStripeJs = new Promise(function (resolve, reject) {
+          if (window.Stripe) return resolve(window.Stripe);
+          var s = document.createElement('script');
+          s.src = 'https://js.stripe.com/v3/';
+          s.async = true;
+          s.onload = function () { window.Stripe ? resolve(window.Stripe) : reject(new Error('Stripe.js unavailable')); };
+          s.onerror = function () { reject(new Error('Stripe.js blocked')); };
+          document.head.appendChild(s);
+        });
+      }
+      return window.__haksterStripeJs;
+    }
+
+    var _checkout = null;
+
+    async function mountEmbedded(plan, price, shelf, fallbackBtn) {
+      var amount = money(price.amount) + (price.billingCycle === 'yearly' ? '/yr' : '/mo');
+      shelf.className = 'mt-3 w-full hkpay';
+      shelf.innerHTML =
+        '<div class="hkpay-head">' +
+          '<span class="hkpay-brand">👻 HaksterAI</span>' +
+          '<span class="hkpay-lock">🔒 Secure checkout</span>' +
+        '</div>' +
+        '<div class="hkpay-sum">' +
+          '<div class="hkpay-sum-row">' +
+            '<span class="hkpay-sum-name"></span>' +
+            '<span class="hkpay-sum-price"></span>' +
+          '</div>' +
+          '<div class="hkpay-sum-terms"></div>' +
+        '</div>' +
+        '<div class="hkpay-form"><span class="hkpay-loading">Preparing secure payment…</span></div>' +
+        '<div class="hkpay-foot">Card details are entered on, and processed by, Stripe — HaksterAI never sees your card number. Receipt by email.</div>';
+
+      var nameEl = shelf.querySelector('.hkpay-sum-name');
+      var priceEl = shelf.querySelector('.hkpay-sum-price');
+      var termsEl = shelf.querySelector('.hkpay-sum-terms');
+      var formEl = shelf.querySelector('.hkpay-form');
+      if (nameEl) nameEl.textContent = plan.name || plan.id;
+      if (priceEl) priceEl.textContent = amount;
+      if (termsEl) termsEl.textContent = 'renews ' + cycleWord(price) + ' · cancel anytime';
+
+      try {
+        var token = authToken();
+        var res = await fetch(API + '/api/stripe/checkout', {
+          method: 'POST',
+          headers: Object.assign({ 'Content-Type': 'application/json' }, token ? { 'x-api-key': token } : {}),
+          body: JSON.stringify({
+            priceId: price.priceId || price.id,
+            planId: plan.id,
+            billingCycle: price.billingCycle,
+            embedded: true,
+            seats: 1,
+            returnTo: '/',
+          }),
+        });
+        var data = await res.json().catch(function () { return {}; });
+        if (!res.ok || !data.clientSecret || !data.publishableKey) {
+          throw new Error(data.error || 'embedded checkout unavailable');
+        }
+        var Stripe = await loadStripeJs();
+        // Exactly one embedded instance per page — destroy any prior one first.
+        if (_checkout) { try { _checkout.destroy(); } catch (e) {} _checkout = null; }
+        // An embedded session does not redirect on its own, so finish the exact
+        // handshake every hosted card uses. The real session id comes from the
+        // event (else the one this page already holds) — never a template
+        // placeholder. /plans owns the claim/cancel leg, so hand off there.
+        var checkout = await Stripe(data.publishableKey).initEmbeddedCheckout({
+          clientSecret: data.clientSecret,
+          onComplete: function (event) {
+            var sid = String((event && event.sessionId) || data.sessionId || '');
+            var q = 'checkout=success&plan=' + encodeURIComponent(plan.id || '') +
+              (sid ? '&session_id=' + encodeURIComponent(sid) : '');
+            window.location.href = '/plans/?' + q;
+          },
+        });
+        _checkout = checkout;
+        formEl.textContent = '';
+        formEl.classList.add('hkpay-form-ready');
+        checkout.mount(formEl);
+        // While the form is mounted, the fallback reads as the secondary path.
+        if (fallbackBtn) {
+          fallbackBtn.classList.remove('bg-[#7c3aed]', 'hover:bg-[#6d28d9]', 'text-white');
+          fallbackBtn.classList.add('border', 'border-[#7c3aed]/60', 'bg-transparent', 'text-[#c084fc]', 'hover:bg-[#7c3aed]/10');
+        }
+      } catch (e) {
+        // Fallback-first: with no embed the card behaves exactly like the others.
+        if (shelf.parentNode) shelf.remove();
+        if (fallbackBtn) fallbackBtn.textContent = 'Subscribe monthly';
+      }
+    }
+
+    function renderFallback() {
+      grid.innerHTML = '';
+      var box = el('div', 'rounded-2xl border border-[#1e1e2e] bg-[#111118] p-6 text-sm text-[#94a3b8] sm:col-span-2 lg:col-span-3');
+      box.textContent = 'Live prices are temporarily unavailable. ';
+      var a = el('a', 'text-[#a855f7] hover:underline');
+      a.href = '/plans/'; a.textContent = 'See the full plan list →';
+      box.appendChild(a);
+      grid.appendChild(box);
+    }
+
+    fetch(API + '/api/stripe/plans', { headers: { accept: 'application/json' }, cache: 'no-store' })
+      .then(function (r) { return r.ok ? r.json() : null; })
+      .then(function (j) {
+        var plans = (j && j.plans) || [];
+        var byId = {};
+        plans.forEach(function (p) { byId[p.id] = p; });
+        var picked = CURATED.map(function (id) { return byId[id]; }).filter(Boolean);
+        if (!picked.length) { renderFallback(); return; }
+        grid.innerHTML = '';
+        picked.forEach(function (p) { grid.appendChild(card(p)); });
+      })
+      .catch(function () { renderFallback(); });
+  })();
+</script>
