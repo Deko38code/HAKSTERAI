@@ -100,10 +100,11 @@ function monthlyAllowance(plan, price, callLimits, daysInMonth) {
  * that is enforced beside the allowance the card states.
  *
  * It mirrors index.js's checkout handler, which derives the seat override from the PLAN
- * (`plan?.fixedSeats`) while the team prices store `fixedSeats` on the PRICE. For a team card that
- * lookup yields no override, so the account keeps its `accountPlan` cap instead of the seats it
- * bought. The audit reports that difference per row rather than copying either number silently
- * (§10, §13, §50.1) — and the probe pins it, so fixing the webhook is a deliberate edit here too.
+ * (`plan?.fixedSeats`). Each team PLAN now carries its seat count as well as its price, so the
+ * override the webhook writes is exactly the seats the card sells (team_3 -> 3,000) and this
+ * enforced figure matches the stated one. A plan with no seat count still falls back to its
+ * `accountPlan` cap, which the audit reports per row rather than copying silently
+ * (§10, §13, §50.1) — and the probe pins both readings.
  *
  * A per-day plan returns null: its cap is a daily limit, not a monthly allowance, so the two
  * numbers are not comparable and must not be reported as a mismatch.

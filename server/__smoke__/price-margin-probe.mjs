@@ -183,21 +183,28 @@ try {
     && real.calendarResetLoss.some((r) => r.price === 'enterprise_monthly' && r.calendarReset.measuredRatio < 1),
     'real: the enterprise intro month goes under cost at the measured call size (pinned, owner decision)',
     real.calendarResetLoss.map((r) => `${r.price} ${r.calendarReset.measuredRatio}`).join(', ') || 'none');
-  // The allowance the card states and the allowance the webhook enforces disagree on exactly the
-  // four team cards: the catalog stores fixedSeats on the PRICE, the webhook reads it off the PLAN,
-  // so no seat override is written and each account keeps enterprise's 9,000-call cap. Pinned so
-  // fixing the webhook is a deliberate edit here too — the audit never changes what a customer gets.
+  // The allowance the card states and the allowance the webhook enforces must agree on every team
+  // card. The catalog stores fixedSeats on the PRICE and the webhook reads it off the PLAN, so the
+  // PLAN now carries it too (index.js, 2026-11-30): team_3 writes a 3,000-call override instead of
+  // falling back to enterprise's 9,000, which was a LOSS at the measured basis on team_3 and short-
+  // changed team_10/team_25. Pinned so a price-only seat count cannot come back.
   const mismatched = real.allowanceMismatch.map((r) => r.price).sort();
-  ok(JSON.stringify(mismatched) === JSON.stringify(['team_10_monthly', 'team_25_monthly', 'team_3_monthly', 'team_5_monthly']),
-    'real: exactly the four team cards state a different allowance than the webhook enforces',
+  ok(mismatched.length === 0,
+    'real: no team card states a different allowance than the webhook enforces',
     mismatched.join(', ') || 'none');
-  ok(real.allowanceMismatch.every((r) => r.enforced.calls === 9000),
-    'real: every mismatched team card is enforced at enterprise\'s 9,000-call cap',
-    real.allowanceMismatch.map((r) => `${r.price} ${r.enforced.calls}`).join(', ') || '');
-  ok(real.allowanceMismatch.some((r) => r.price === 'team_3_monthly' && r.monthlyCalls === 3000
-    && r.enforced.measuredVerdict === 'LOSS'),
-    'real: team_3 states 3,000 calls but is enforced at 9,000, which is a LOSS at the measured basis',
-    (real.allowanceMismatch.find((r) => r.price === 'team_3_monthly') || {}).enforced?.measuredVerdict || 'missing');
+  const teamRows = real.rows.filter((r) => /^team_\d+_monthly$/.test(r.price));
+  ok(teamRows.length === 4
+    && teamRows.every((r) => r.enforced.calls === r.monthlyCalls),
+    'real: every team card is enforced at exactly the seats it sells (3k/5k/10k/25k)',
+    teamRows.map((r) => `${r.price} ${r.monthlyCalls}=${r.enforced.calls}`).join(', '));
+  const t3 = teamRows.find((r) => r.price === 'team_3_monthly');
+  ok(t3 && t3.enforced.calls === 3000 && t3.enforced.measuredVerdict !== 'LOSS',
+    'real: team_3 is no longer enforced at 9,000 calls, so it is not a LOSS at the measured basis',
+    t3 ? `enforced ${t3.enforced.calls} ${t3.enforced.measuredVerdict}` : 'missing');
+  const lossAtMeasured = real.rows.filter((r) => r.enforced && r.enforced.measuredVerdict === 'LOSS');
+  ok(lossAtMeasured.every((r) => r.shelfCents === 0),
+    'real: only zero-price tiers are a LOSS at the measured call size — no paid price is',
+    lossAtMeasured.map((r) => `${r.price} (${r.shelfCents}c)`).join(', ') || 'none');
 } catch (err) {
   ok(false, 'real: catalog lifted and audited', err.message);
 }

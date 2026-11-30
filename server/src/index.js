@@ -1043,6 +1043,10 @@ const PRICING_CATALOG = [
     id: 'team_3',
     name: 'Team 3',
     accountPlan: 'enterprise',
+    // The PLAN carries the seat count too, not only the price: the checkout webhook and the
+    // subscription.updated handler derive the seat override from plan.fixedSeats, so a price-only
+    // seat count left call_limit_override at 0 and the buyer fell back to enterprise's 9,000 calls.
+    fixedSeats: 3, seatsIncluded: 1000,
     description: '3 team seats, 3,000 AI calls a month — $10.85 per seat.',
     features: ['3 team seats', '3,000 AI calls / month', '1,000 calls per seat', 'Cancel anytime'],
     prices: [{
@@ -1055,6 +1059,10 @@ const PRICING_CATALOG = [
     id: 'team_5',
     name: 'Team 5',
     accountPlan: 'enterprise',
+    // The PLAN carries the seat count too, not only the price: the checkout webhook and the
+    // subscription.updated handler derive the seat override from plan.fixedSeats, so a price-only
+    // seat count left call_limit_override at 0 and the buyer fell back to enterprise's 9,000 calls.
+    fixedSeats: 5, seatsIncluded: 1000,
     description: '5 team seats, 5,000 AI calls a month — $10.85 per seat.',
     features: ['5 team seats', '5,000 AI calls / month', '1,000 calls per seat', 'Cancel anytime'],
     prices: [{
@@ -1067,6 +1075,10 @@ const PRICING_CATALOG = [
     id: 'team_10',
     name: 'Team 10',
     accountPlan: 'enterprise',
+    // The PLAN carries the seat count too, not only the price: the checkout webhook and the
+    // subscription.updated handler derive the seat override from plan.fixedSeats, so a price-only
+    // seat count left call_limit_override at 0 and the buyer fell back to enterprise's 9,000 calls.
+    fixedSeats: 10, seatsIncluded: 1000,
     description: '10 team seats, 10,000 AI calls a month — $10.85 per seat.',
     features: ['10 team seats', '10,000 AI calls / month', '1,000 calls per seat', 'Cancel anytime'],
     prices: [{
@@ -1079,6 +1091,10 @@ const PRICING_CATALOG = [
     id: 'team_25',
     name: 'Team 25',
     accountPlan: 'enterprise',
+    // The PLAN carries the seat count too, not only the price: the checkout webhook and the
+    // subscription.updated handler derive the seat override from plan.fixedSeats, so a price-only
+    // seat count left call_limit_override at 0 and the buyer fell back to enterprise's 9,000 calls.
+    fixedSeats: 25, seatsIncluded: 1000,
     description: '25 team seats, 25,000 AI calls a month — $10.85 per seat.',
     features: ['25 team seats', '25,000 AI calls / month', '1,000 calls per seat', 'Cancel anytime'],
     prices: [{
