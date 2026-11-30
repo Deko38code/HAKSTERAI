@@ -52,22 +52,119 @@ function deriveLimits(opts = {}) {
   };
 }
 
+// ── Pressure-aware calm mode (2026-11-30) ──────────────────────────────────
+// The derived ceiling is what the box can hold on a quiet day. "Hard use" is
+// the other half: a CLI session already compiling, a backup running, a build
+// in flight. Starting another 635 MB turn into that turns a slow box into a
+// swapped one. So the gate reads the host's actual load, available memory and
+// swap use at admission time and holds the ceiling *below* its base while the
+// box is under pressure. It only ever lowers the number — the derived cap stays
+// the hard ceiling — so a calm box behaves exactly as before, and no model,
+// route, provider, plan or allowance is involved (CLAUDE.md §19.3, §22.4, §26).
+const PRESSURE_SAMPLE_MS = 5000;
+
+function readMemInfo() {
+  try {
+    const txt = require('fs').readFileSync('/proc/meminfo', 'utf8');
+    const get = (k) => {
+      const m = txt.match(new RegExp('^' + k + ':\\s+(\\d+)', 'm'));
+      return m ? Number(m[1]) : null;
+    };
+    const availKb = get('MemAvailable');
+    const swapTotalKb = get('SwapTotal') || 0;
+    const swapFreeKb = get('SwapFree') || 0;
+    return {
+      availMb: availKb == null ? null : Math.round(availKb / 1024),
+      swapUsedMb: Math.max(0, Math.round((swapTotalKb - swapFreeKb) / 1024)),
+    };
+  } catch {
+    return { availMb: null, swapUsedMb: 0 };
+  }
+}
+
+/**
+ * Read the box once and classify it. `calm` keeps the base ceiling; `guarded`
+ * drops one slot; `constrained` runs a single turn. Thresholds are measured
+ * against what this host carries: ~7.8 GB total with the other PM2 services and
+ * the desktop already holding ~2.6 GB, so 1.8 GB available is the point where
+ * another turn starts trading swap for throughput.
+ */
+function samplePressure(env = {}) {
+  const cores = Number(env.cpus) > 0 ? Number(env.cpus) : (os.cpus().length || 2);
+  const loadPerCore = os.loadavg()[0] / cores;
+  const mem = readMemInfo();
+  const availMb = mem.availMb == null ? Math.round(os.freemem() / 1048576) : mem.availMb;
+  const swapUsedMb = mem.swapUsedMb;
+
+  let mode = 'calm';
+  if (loadPerCore >= 1.75 || availMb < 1000 || swapUsedMb > 1024) mode = 'constrained';
+  else if (loadPerCore >= 1.0 || availMb < 1800 || swapUsedMb > 256) mode = 'guarded';
+
+  return {
+    mode,
+    loadPerCore: Math.round(loadPerCore * 100) / 100,
+    availMb,
+    swapUsedMb,
+    sampledAt: new Date().toISOString(),
+  };
+}
+
+/** The ceiling actually in force: never above the base, never below one turn. */
+function effectiveLimit(base, pressure) {
+  const ceiling = Math.max(1, Number(base) || 1);
+  const mode = pressure && pressure.mode;
+  if (mode === 'constrained') return 1;
+  if (mode === 'guarded') return Math.max(1, ceiling - 1);
+  return ceiling;
+}
+
 function createRunGate(opts = {}) {
   const derived = deriveLimits({ cpus: opts.cpus, totalMemMb: opts.totalMemMb });
   const maxConcurrent = Math.max(1, Number(opts.maxConcurrent) || derived.maxConcurrent);
   const maxPerUser = Math.max(1, Number(opts.maxPerUser) || derived.maxPerUser);
   const maxWaitMs = Number(opts.maxWaitMs) > 0 ? Number(opts.maxWaitMs) : 300000;
+  const sampleMs = Number(opts.sampleMs) > 0 ? Number(opts.sampleMs) : PRESSURE_SAMPLE_MS;
+  const env = { cpus: opts.cpus, totalMemMb: opts.totalMemMb };
+  // A probe may inject its own sampler so the pressure paths are deterministic;
+  // production leaves it null and reads the real host.
+  const sampler = typeof opts.sampler === 'function' ? opts.sampler : null;
 
   let active = 0;
   const perUser = new Map(); // userId -> slots held
   const queue = [];          // [{ userId, resolve, reject, at, timer }]
+  let tick = null;           // pressure-recovery timer (ref'd only while queued)
+
+  let lastSample = { at: 0, value: null };
+  function pressure() {
+    if (sampler) {
+      try { return sampler(); } catch { return { mode: 'calm' }; }
+    }
+    const now = Date.now();
+    if (!lastSample.value || now - lastSample.at >= sampleMs) {
+      lastSample = { at: now, value: samplePressure(env) };
+    }
+    return lastSample.value;
+  }
+
+  function effectiveMax() {
+    return effectiveLimit(maxConcurrent, pressure());
+  }
 
   function state() {
-    return { active, queued: queue.length, maxConcurrent, maxPerUser, maxWaitMs };
+    const p = pressure();
+    return {
+      active,
+      queued: queue.length,
+      maxConcurrent,
+      effectiveMaxConcurrent: effectiveLimit(maxConcurrent, p),
+      maxPerUser,
+      maxWaitMs,
+      pressure: p,
+    };
   }
 
   function canGrant(userId) {
-    if (active >= maxConcurrent) return false;
+    if (active >= effectiveMax()) return false;
     if (userId && (perUser.get(userId) || 0) >= maxPerUser) return false;
     return true;
   }
@@ -96,7 +193,7 @@ function createRunGate(opts = {}) {
   /** Hand out free slots to the earliest waiters that fit. */
   function pump() {
     let granted = true;
-    while (granted && active < maxConcurrent) {
+    while (granted && active < effectiveMax()) {
       granted = false;
       for (let i = 0; i < queue.length; i += 1) {
         const w = queue[i];
@@ -108,6 +205,8 @@ function createRunGate(opts = {}) {
         }
       }
     }
+    // Nothing is waiting, so the recovery timer must not hold the process open.
+    if (queue.length === 0 && tick && tick.unref) tick.unref();
   }
 
   /**
@@ -130,12 +229,16 @@ function createRunGate(opts = {}) {
       waiter.timer = setTimeout(() => {
         const i = queue.indexOf(waiter);
         if (i >= 0) queue.splice(i, 1);
+        if (queue.length === 0 && tick && tick.unref) tick.unref();
         const err = new Error('All agent slots are busy right now. Please try again in a moment.');
         err.code = 'queue-timeout';
         reject(err);
       }, maxWaitMs);
       if (waiter.timer.unref) waiter.timer.unref();
       queue.push(waiter);
+      // Somebody is waiting on pressure to ease, so the recovery timer must
+      // stay alive until they are served.
+      if (tick && tick.ref) tick.ref();
 
       if (onQueued) {
         try {
@@ -144,10 +247,20 @@ function createRunGate(opts = {}) {
             ahead: queue.length - 1,
             active,
             maxConcurrent,
+            effectiveMax: effectiveMax(),
           });
         } catch { /* the caller's UI hook must never break admission */ }
       }
     });
+  }
+
+  // When the box calms down, a waiter should not have to wait for someone else
+  // to finish first — the ceiling it was queued against just got wider. This
+  // tick only re-checks while the queue is non-empty, and it is unref'd so it
+  // never holds the process open.
+  if (opts.tick !== false) {
+    tick = setInterval(() => { if (queue.length) pump(); }, Math.min(sampleMs, 5000));
+    if (tick.unref) tick.unref();
   }
 
   return { acquire, state };
@@ -162,4 +275,4 @@ const agentRunGate = createRunGate({
   totalMemMb: Math.round(os.totalmem() / 1048576),
 });
 
-module.exports = { createRunGate, deriveLimits, agentRunGate };
+module.exports = { createRunGate, deriveLimits, samplePressure, effectiveLimit, agentRunGate };

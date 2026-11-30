@@ -110,7 +110,7 @@ console.log('ok 8/8');
 // lane spawns the same ~635 MB process, so it must not have a private budget.
 const providerBody = `
 const assert = require('node:assert');
-const { agentRunGate } = require(${JSON.stringify(MOD)});
+const { agentRunGate, createRunGate, effectiveLimit, samplePressure } = require(${JSON.stringify(MOD)});
 const providers = require(${JSON.stringify(path.join(HERE, '..', 'src', 'providers.js'))});
 
 (async () => {
@@ -118,12 +118,15 @@ const providers = require(${JSON.stringify(path.join(HERE, '..', 'src', 'provide
   const again = require(${JSON.stringify(MOD)}).agentRunGate;
   assert.strictEqual(agentRunGate, again, '9: run-gate exports one shared instance');
 
-  // 10. with every slot held, the claude-cli lane does not start a child
+  // 10. with every slot held, the claude-cli lane does not start a child.
+  // Fill to the ceiling actually in force, not the base: under host pressure
+  // the effective cap is lower, and filling past it would just queue forever.
   const holds = [];
-  for (let i = 0; i < agentRunGate.state().maxConcurrent; i += 1) {
+  const fill = agentRunGate.state().effectiveMaxConcurrent;
+  for (let i = 0; i < fill; i += 1) {
     holds.push(await agentRunGate.acquire({ userId: 'probe-' + i }));
   }
-  assert.strictEqual(agentRunGate.state().active, agentRunGate.state().maxConcurrent,
+  assert.strictEqual(agentRunGate.state().active, fill,
     '10: the probe fills the gate');
 
   const started = [];
@@ -144,7 +147,41 @@ const providers = require(${JSON.stringify(path.join(HERE, '..', 'src', 'provide
 
   // 11. and the lane is still queued, not dropped
   assert.ok(agentRunGate.state().queued >= 1, '11: the held turn is queued, not lost');
-  console.log('ok 11/11');
+  // 12. pressure only ever lowers the ceiling, never raises it, never to zero.
+  assert.strictEqual(effectiveLimit(3, { mode: 'calm' }), 3, '12: calm keeps the base');
+  assert.strictEqual(effectiveLimit(3, { mode: 'guarded' }), 2, '12: guarded drops one slot');
+  assert.strictEqual(effectiveLimit(3, { mode: 'constrained' }), 1, '12: constrained runs one turn');
+  assert.strictEqual(effectiveLimit(1, { mode: 'guarded' }), 1, '12: never below one turn');
+  assert.strictEqual(effectiveLimit(1, { mode: 'constrained' }), 1, '12: constrained floor is one');
+  for (let base = 1; base <= 6; base += 1) {
+    for (const m of ['calm', 'guarded', 'constrained']) {
+      const v = effectiveLimit(base, { mode: m });
+      assert.ok(v >= 1 && v <= base, '12: ' + m + ' on base ' + base + ' stayed within 1..base, got ' + v);
+    }
+  }
+
+  // 13. a pressured box queues instead of starting, then recovers when it calms.
+  let mode = 'constrained';
+  const gp = createRunGate({ maxConcurrent: 3, maxPerUser: 3, maxWaitMs: 4000, sampleMs: 40,
+    sampler: () => ({ mode }) });
+  assert.strictEqual(gp.state().effectiveMaxConcurrent, 1, '13: pressure lowers the live ceiling');
+  const rel1 = await gp.acquire({ userId: 'p1' });
+  let second = 'waiting';
+  const p2 = gp.acquire({ userId: 'p2' }).then((rel) => { second = 'ran'; return rel; });
+  await new Promise((r) => setTimeout(r, 150));
+  assert.strictEqual(second, 'waiting', '13: the second turn is held while constrained');
+  assert.strictEqual(gp.state().active, 1, '13: only one turn runs under pressure');
+  mode = 'calm';
+  const rel2 = await p2;
+  assert.strictEqual(second, 'ran', '13: the queued turn starts once the box calms');
+  rel1(); rel2();
+
+  // 14. the real host reads as a valid classification, not a guess.
+  const real = samplePressure({ cpus: require('node:os').cpus().length });
+  assert.ok(['calm', 'guarded', 'constrained'].includes(real.mode), '14: mode is one of the three states');
+  assert.ok(Number.isFinite(real.loadPerCore) && real.loadPerCore >= 0, '14: load is a real number');
+  assert.ok(Number.isFinite(real.availMb), '14: available memory is a real number');
+  console.log('ok 14/14');
   process.exit(0);
 })().catch((e) => { console.error(e.message); process.exit(1); });
 `;
@@ -154,19 +191,19 @@ execFileSync(process.execPath, ['-e', providerBody], { encoding: 'utf8', stdio: 
 // 12. source pin: both lanes admit through the shared instance, not their own.
 const provSrc = fs.readFileSync(path.join(HERE, '..', 'src', 'providers.js'), 'utf8');
 if (!/const \{ agentRunGate \} = require\('\.\/agent\/run-gate'\)/.test(provSrc)) {
-  throw new Error('12: providers.js does not import the shared gate');
+  throw new Error('15: providers.js does not import the shared gate');
 }
 if (!/async function claudeCliComplete\(opts\)[\s\S]{0,400}agentRunGate\.acquire/.test(provSrc)) {
-  throw new Error('12: claudeCliComplete is not admitted through the gate');
+  throw new Error('15: claudeCliComplete is not admitted through the gate');
 }
 
 if (!/async function\* claudeCliStream\(opts\)[\s\S]{0,400}agentRunGate\.acquire/.test(provSrc)) {
-  throw new Error('12: claudeCliStream is not admitted through the gate');
+  throw new Error('15: claudeCliStream is not admitted through the gate');
 }
 if (!/const \{ agentRunGate \} = require\('\.\/agent\/run-gate'\)/.test(src)) {
-  throw new Error('12: index.js does not use the shared gate instance');
+  throw new Error('15: index.js does not use the shared gate instance');
 }
 if (/createRunGate\(/.test(src)) {
-  throw new Error('12: index.js must not create a second gate');
+  throw new Error('15: index.js must not create a second gate');
 }
-console.log('ok 12/12');
+console.log('ok 15/15');

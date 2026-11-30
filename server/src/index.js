@@ -124,13 +124,18 @@ async function admitStreamingRun(req, res) {
   try {
     releaseFn = await agentRunGate.acquire({
       userId: (req.user && req.user.id) || null,
-      onQueued: ({ ahead, active, maxConcurrent }) => {
+      onQueued: ({ ahead, active, maxConcurrent, effectiveMax }) => {
         if (res.writableEnded || res.destroyed) return;
         try {
-          res.write(`data: ${JSON.stringify({ type: 'queued', ahead, running: active, max: maxConcurrent })}\n\n`);
+          // `max` stays the hardware ceiling the client already knows; the cap
+          // actually in force is reported alongside it so a shorter queue under
+          // host pressure reads as calm mode, not as a smaller server.
+          const cap = effectiveMax || maxConcurrent;
+          res.write(`data: ${JSON.stringify({ type: 'queued', ahead, running: active, max: maxConcurrent, effectiveMax: cap })}\n\n`);
           // The installed client ignores unknown event types, so the wait is
           // also put on the phase line it already renders — shown, not silent.
-          res.write(`data: ${JSON.stringify({ type: 'phase', phase: `QUEUED · ${active}/${maxConcurrent} running, ${ahead} ahead` })}\n\n`);
+          const calm = cap < maxConcurrent ? ` · calm mode ${cap}/${maxConcurrent}` : '';
+          res.write(`data: ${JSON.stringify({ type: 'phase', phase: `QUEUED · ${active}/${cap} running, ${ahead} ahead${calm}` })}\n\n`);
         } catch { /* the socket went away between the check and the write */ }
       },
     });
