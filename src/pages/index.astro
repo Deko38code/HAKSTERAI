@@ -14,3 +14,19 @@ import MarketplaceCards from '../components/MarketplaceCards.astro';
   <Referrals />
   <MarketplaceCards />
 </Layout>
+
+<!-- A Stripe return can legitimately land on the homepage: the server's cancel
+     fallback used to point here and older links still carry it. The
+     homepage has no checkout handling of its own, so a buyer who paid (or
+     cancelled) was shown a plain landing page with no word about what happened
+     — the redirect "did nothing". /plans/ owns the whole claim/cancel
+     handshake, so forward the query there and let it finish the job. -->
+<script is:inline>
+  (function () {
+    try {
+      var params = new URLSearchParams(location.search);
+      if (!params.get('checkout')) return;
+      location.replace('/plans/' + location.search);
+    } catch (e) {}
+  })();
+</script>

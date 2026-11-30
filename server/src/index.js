@@ -11914,7 +11914,12 @@ app.post('/api/stripe/checkout', async (req, res) => {
         ? { return_url: successPath }
         : {
             success_url: successPath,
-            cancel_url: `${origin}${returnTo || '/'}${(returnTo || '/').includes('?') ? '&' : '?'}checkout=cancelled`,
+            // Return the buyer to the page they started from, exactly like a
+            // success does. This used to fall back to the site root ("/"),
+            // which carries no checkout handling at all — so cancelling a
+            // payment dropped the buyer on the homepage with no word about
+            // what happened. successTarget is the page they came from.
+            cancel_url: `${origin}${successTarget}${successTarget.includes('?') ? '&' : '?'}checkout=cancelled`,
           }),
     };
     if (user?.stripe_customer_id) sessionParams.customer = user.stripe_customer_id;

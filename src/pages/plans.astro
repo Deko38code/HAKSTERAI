@@ -458,7 +458,52 @@ import Layout from '../layouts/Layout.astro';
 
     async function claimCheckout() {
       const params = new URLSearchParams(location.search);
-      if (params.get('checkout') !== 'success') return;
+      const checkoutState = params.get('checkout');
+
+      // A cancelled payment used to land back here in complete silence: the
+      // page looked exactly as it did before, so a buyer could not tell
+      // whether they had been charged. Say it plainly.
+      if (checkoutState === 'cancelled') {
+        say('Checkout cancelled — nothing was charged. Pick a plan again any time.', 'ok');
+        clearCheckoutParams();
+        return;
+      }
+      if (checkoutState !== 'success') return;
+
+      const wantedPlan = String(params.get('plan') || '').toLowerCase();
+
+      // A buyer who is already signed in has no claim to collect. The claim
+      // hand-off exists only for a guest whose account the webhook just
+      // created; for an existing account the plan is applied to their own
+      // account and no claim row is ever written. Waiting for one left a
+      // paying, signed-in buyer staring at "payment received, reload" — the
+      // redirect looked broken even though the plan had activated. Confirm the
+      // plan on their own account instead, then continue into the app.
+      if (authToken()) {
+        say('Payment received — activating your plan...', 'ok');
+        for (let attempt = 0; attempt < 8; attempt++) {
+          if (attempt) await new Promise(function (r) { setTimeout(r, attempt * 1200); });
+          try {
+            const res = await fetch(API + '/api/usage', { headers: { 'x-api-key': authToken() }, cache: 'no-store' });
+            if (!res.ok) continue;
+            const usage = await res.json();
+            const now = String(usage.plan || '').toLowerCase();
+            if (wantedPlan && now !== wantedPlan) continue;
+            clearCheckoutParams();
+            try { sessionStorage.setItem('hakster_show_cli_card', '1'); } catch (e) {}
+            say('You are signed in on the ' + (now || wantedPlan || 'new') + ' plan.', 'ok');
+            setTimeout(function () { location.href = '/build'; }, 1200);
+            return;
+          } catch (e) { /* retry */ }
+        }
+        // Paid, but the plan has not shown up on the account yet. Never tell a
+        // paying buyer it failed — tell them the truth and let them continue.
+        clearCheckoutParams();
+        say('Payment received. Your plan activates within a minute — reload /build to see it.', 'ok');
+        setTimeout(function () { location.href = '/build'; }, 1800);
+        return;
+      }
+
       const sessionId = params.get('session_id') || '';
       if (!sessionId) { clearCheckoutParams(); return; }
       say('Payment received — finishing your account...', 'ok');
