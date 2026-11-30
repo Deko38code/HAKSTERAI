@@ -414,7 +414,20 @@ function startSecurityScanner(serverDir, corsOrigins, notifCb) {
   // Run an initial audit immediately
   runScheduledAudit(serverDir, corsOrigins);
   // Then on interval
-  _scanTimer = setInterval(() => runScheduledAudit(serverDir, corsOrigins), SCAN_INTERVAL_MS);
+  _scanTimer = setInterval(() => {
+    // CPU guard (owner, 2026-11-30): while the box is hot, hold this scan for
+    // one cycle instead of stacking a full audit on the load. Nothing is
+    // killed or skipped for good — the next interval runs it, and the hold is
+    // counted so `/api/cpu-guard/health` can show it actually happened.
+    try {
+      const g = require('./cpuGuard');
+      if (g && g.cpuGuard && g.cpuGuard.shouldDeferBackground()) {
+        g.cpuGuard.noteDeferred('security');
+        return;
+      }
+    } catch { /* no guard available — behave exactly as before */ }
+    runScheduledAudit(serverDir, corsOrigins);
+  }, SCAN_INTERVAL_MS);
   console.log(`[security] Scanner started — interval ${SCAN_INTERVAL_MS / 1000}s, persist threshold ${PERSIST_THRESHOLD} scans`);
 }
 

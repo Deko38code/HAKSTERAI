@@ -142,6 +142,35 @@ check('the alert sentence carries the measured numbers only', () => {
   assert.match(bare, /CPU load/);
 });
 
+// ── 5b. the cut is measured, not asserted ─────────────────────────────────
+check('noteDeferred counts each held cycle and shows it in state()', () => {
+  const g = createCpuGuard({
+    sampler: () => ({ at: new Date().toISOString(), cpuPct: 99, load1: 9, cores: 4, loadPerCore: 2.25, availMb: 500 }),
+  });
+  g.sample();
+  g.sample();                       // two samples confirm hot
+  assert.equal(g.isHot(), true);
+  assert.equal(g.noteDeferred('security'), 1);
+  assert.equal(g.noteDeferred('security'), 2);
+  assert.equal(g.noteDeferred('gitExposure'), 1);
+  const s = g.state();
+  assert.equal(s.deferred.security, 2);
+  assert.equal(s.deferred.gitExposure, 1);
+  assert.equal(s.deferredTotal, 3);
+});
+
+check('every heavy background scheduler asks the guard before a cycle', () => {
+  const scheds = {
+    security: fs.readFileSync(path.join(here, '..', 'src', 'security.js'), 'utf8'),
+    gitExposure: fs.readFileSync(path.join(here, '..', 'src', 'gitExposure.js'), 'utf8'),
+    kimchi: fs.readFileSync(path.join(here, '..', 'src', 'kimchiBot.js'), 'utf8'),
+  };
+  for (const [name, src] of Object.entries(scheds)) {
+    assert.match(src, /shouldDeferBackground/, `${name} asks the guard`);
+    assert.match(src, /noteDeferred/, `${name} records the hold`);
+  }
+});
+
 // ── 6–7. boundaries and silence (static) ──────────────────────────────────
 check('the guard never kills, stops, reniced or spawns a process', () => {
   assert.doesNotMatch(SRC, /child_process/);

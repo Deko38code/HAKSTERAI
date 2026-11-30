@@ -22,9 +22,11 @@
  *                 CLI and NOT a user's session: nothing here ever writes a
  *                 transcript line. Every crossing is also appended to
  *                 logs/cpu-guard.log, which is where the record lives.
- *   5. CUT      — while hot, `shouldDeferBackground()` is true and our own
- *                 non-urgent background work holds its next cycle instead of
- *                 adding load (the memory-bank check asks it first).
+ *   5. CUT      — while hot (or while the box is starved of memory),
+ *                 `shouldDeferBackground()` is true and our own non-urgent
+ *                 background work holds its next cycle instead of adding load
+ *                 (the memory-bank check, the security audit, the docs scrape,
+ *                 the web scan and the token-burn audit ask it first).
  *
  * Boundaries this module keeps:
  *   - It never kills, stops, restarts, reniced or reprioritises ANY process
@@ -52,6 +54,13 @@ const THRESHOLDS = Object.freeze({
   confirmSamples: 2,
   alertCooldownMs: 10 * 60 * 1000,
   coolNoticeCooldownMs: 30 * 60 * 1000,
+  // Memory pressure — "the guard to catch CPU etc." (owner, 2026-11-30). These
+  // are floors, not trends: this box idles with ~14 % of swap in use, so swap
+  // on its own must never hold background work. Only a genuinely starved box
+  // (very little available RAM, or swap nearly full) counts as pressure.
+  memCriticalPct: 12,     // MemAvailable as a share of total memory
+  swapCriticalPct: 60,    // swap used as a share of swap total
+  memAlertCooldownMs: 30 * 60 * 1000,
 });
 
 const LOG_MAX_BYTES = 256 * 1024;
@@ -109,14 +118,17 @@ function readMemInfo() {
       return m ? Number(m[1]) : null;
     };
     const availKb = get('MemAvailable');
+    const totalKb = get('MemTotal');
     const swapTotal = get('SwapTotal') || 0;
     const swapFree = get('SwapFree') || 0;
     return {
       availMb: availKb == null ? null : Math.round(availKb / 1024),
+      totalMb: totalKb == null ? null : Math.round(totalKb / 1024),
       swapUsedMb: Math.max(0, Math.round((swapTotal - swapFree) / 1024)),
+      swapTotalMb: swapTotal ? Math.round(swapTotal / 1024) : 0,
     };
   } catch {
-    return { availMb: null, swapUsedMb: null };
+    return { availMb: null, totalMb: null, swapUsedMb: null, swapTotalMb: null };
   }
 }
 
@@ -136,6 +148,21 @@ function classify(reading, prevLevel = null) {
   return hotCpu || hotLoad ? 'hot' : 'ok';
 }
 
+/**
+ * Classify memory pressure from one reading. Kept separate from `classify` on
+ * purpose: the CPU level must stay what the CLI badge shows (one story), so
+ * memory is its own state that can hold background work without moving the
+ * badge. `unknown` when memory could not be read — it holds nothing.
+ */
+function memoryPressure(reading) {
+  const availPct = num(reading && reading.availPct);
+  const swapPct = num(reading && reading.swapPct);
+  if (availPct == null && swapPct == null) return 'unknown';
+  const starved = availPct != null && availPct <= THRESHOLDS.memCriticalPct;
+  const swapping = swapPct != null && swapPct >= THRESHOLDS.swapCriticalPct;
+  return starved || swapping ? 'critical' : 'ok';
+}
+
 /** One measured sentence — for the log and the owner's DM, never a CLI. */
 function sentence(kind, reading) {
   const bits = [];
@@ -150,9 +177,13 @@ function sentence(kind, reading) {
   }
   const mem = num(reading && reading.availMb);
   if (mem != null) bits.push(`${mem} MB available`);
+  const swapPct = num(reading && reading.swapPct);
+  if (swapPct != null && swapPct >= 20) bits.push(`swap ${Math.round(swapPct)}%`);
   const readingText = bits.length ? bits.join(' · ') : 'CPU load';
   if (kind === 'hot') return `CPU guard: ${readingText} — heavy background work held`;
   if (kind === 'cooled') return `CPU guard: ${readingText} — cooled, background work resumed`;
+  if (kind === 'mem-critical') return `CPU guard: memory pressure — ${readingText} — heavy background work held`;
+  if (kind === 'mem-clear') return `CPU guard: memory pressure cleared — ${readingText} — background work resumed`;
   return `CPU guard: ${readingText}`;
 }
 
@@ -163,16 +194,26 @@ function createCpuGuard(opts = {}) {
   const sampler = typeof opts.sampler === 'function' ? opts.sampler : null;
   const alert = typeof opts.alert === 'function' ? opts.alert : null;
   const now = typeof opts.now === 'function' ? opts.now : Date.now;
+  // Caller context is optional and injected: the probe passes nothing and gets
+  // an empty list, so a test never opens the live database.
+  const readActiveUsers = typeof opts.activeUsers === 'function' ? opts.activeUsers : () => [];
 
   let prevTimes = null;
   let level = 'unknown';
   let pending = null;             // { level, count }
+  let memLevel = 'unknown';
+  let memPending = null;          // { level, count }
   let lastReading = null;
   let lastAlertAt = 0;
   let lastCoolNoticeAt = 0;
+  let lastMemAlertAt = 0;
   let lastChangeAt = null;
   let timer = null;
   let samples = 0;
+  // Per-caller count of cycles held because the box was hot. This is the
+  // reading that proves the guard is actually cutting CPU (§10, §13): a hold
+  // that nobody can see is a claim, not a measurement.
+  const deferred = Object.create(null);
 
   function readOnce() {
     if (sampler) return sampler();
@@ -190,6 +231,12 @@ function createCpuGuard(opts = {}) {
     const usingLoad = process.platform !== 'win32';
     const load1 = usingLoad ? os.loadavg()[0] : null;
     const mem = readMemInfo();
+    const availPct = (mem.totalMb && mem.availMb != null)
+      ? Math.round((mem.availMb / mem.totalMb) * 1000) / 10
+      : null;
+    const swapPct = (mem.swapTotalMb && mem.swapUsedMb != null)
+      ? Math.round((mem.swapUsedMb / mem.swapTotalMb) * 1000) / 10
+      : null;
     return {
       at: new Date().toISOString(),
       cpuPct,
@@ -197,7 +244,11 @@ function createCpuGuard(opts = {}) {
       cores,
       loadPerCore: load1 != null ? load1 / cores : null,
       availMb: mem.availMb,
+      totalMb: mem.totalMb,
+      availPct,
       swapUsedMb: mem.swapUsedMb,
+      swapTotalMb: mem.swapTotalMb,
+      swapPct,
     };
   }
 
@@ -210,21 +261,18 @@ function createCpuGuard(opts = {}) {
     } catch { /* alerting is best-effort and never breaks the sample loop */ }
   }
 
-  function sample() {
-    samples += 1;
-    const reading = readOnce();
-    lastReading = reading;
+  function applyCpu(reading) {
     const next = classify(reading, level);
     if (next === level) {
       pending = null;
-      return stateOf();
+      return;
     }
     if (!pending || pending.level !== next) {
       pending = { level: next, count: 1 };
-      return stateOf();
+      return;
     }
     pending.count += 1;
-    if (pending.count < THRESHOLDS.confirmSamples) return stateOf();
+    if (pending.count < THRESHOLDS.confirmSamples) return;
 
     const prev = level;
     pending = null;
@@ -245,18 +293,95 @@ function createCpuGuard(opts = {}) {
         fireAlert('cooled', reading);
       }
     }
+  }
+
+  // Memory pressure keeps its own state on the same confirm rail, so a
+  // low-memory hold never moves the CPU level the CLI badge shows. "Catch CPU
+  // etc." (owner, 2026-11-30): a box that swaps hard is slow with an idle CPU,
+  // and this is where that is caught — in the background, silently.
+  function applyMem(reading) {
+    const next = memoryPressure(reading);
+    if (next === memLevel) {
+      memPending = null;
+      return;
+    }
+    if (!memPending || memPending.level !== next) {
+      memPending = { level: next, count: 1 };
+      return;
+    }
+    memPending.count += 1;
+    if (memPending.count < THRESHOLDS.confirmSamples) return;
+
+    const prev = memLevel;
+    memPending = null;
+    memLevel = next;
+    const t = now();
+
+    if (next === 'critical') {
+      appendLog(`mem-critical ${sentence('mem-critical', reading)}`);
+      if (t - lastMemAlertAt >= THRESHOLDS.memAlertCooldownMs) {
+        lastMemAlertAt = t;
+        fireAlert('mem-critical', reading);
+      }
+    } else if (prev === 'critical') {
+      appendLog(`mem-clear ${sentence('mem-clear', reading)}`);
+      fireAlert('mem-clear', reading);
+    }
+  }
+
+  function sample() {
+    samples += 1;
+    const reading = readOnce();
+    lastReading = reading;
+    try { applyCpu(reading); } catch { /* one bad sample never stops the guard */ }
+    try { applyMem(reading); } catch { /* one bad sample never stops the guard */ }
     return stateOf();
   }
 
+  function shouldDeferBackground() {
+    return level === 'hot' || memLevel === 'critical';
+  }
+
+  /** One-line hold for a named heavy background loop. Returns true when the
+   *  caller must skip this cycle (and the hold is counted for the health
+   *  reading). Never throws, so no loop can be broken by its own guard. */
+  function holdIfBusy(name) {
+    if (!shouldDeferBackground()) return false;
+    noteDeferred(name);
+    return true;
+  }
+
+  /** A background caller held this cycle because the box is hot. Returns its
+   *  own running total, so the caller can log a real number. Never throws. */
+  function noteDeferred(name) {
+    const key = String(name || 'background');
+    deferred[key] = (deferred[key] || 0) + 1;
+    appendLog(`deferred ${key} (cpu ${level})`);
+    return deferred[key];
+  }
+
   function stateOf() {
+    const held = Object.keys(deferred).reduce((n, k) => n + deferred[k], 0);
+    const r = lastReading || {};
     return {
       level,
       hot: level === 'hot',
       samples,
       since: lastChangeAt,
       reading: lastReading,
+      memory: {
+        level: memLevel,
+        availMb: r.availMb == null ? null : r.availMb,
+        availPct: r.availPct == null ? null : r.availPct,
+        swapUsedMb: r.swapUsedMb == null ? null : r.swapUsedMb,
+        swapPct: r.swapPct == null ? null : r.swapPct,
+      },
+      defer: shouldDeferBackground(),
       thresholds: THRESHOLDS,
       sampleMs,
+      deferred: { ...deferred },
+      deferredTotal: held,
+      activeUsers: readActiveUsers(),
       readOnly: true,
     };
   }
@@ -291,9 +416,45 @@ function createCpuGuard(opts = {}) {
     sample,
     state: stateOf,
     isHot: () => level === 'hot',
-    /** Background work asks this before starting a heavy cycle. */
-    shouldDeferBackground: () => level === 'hot',
+    isMemoryCritical: () => memLevel === 'critical',
+    /** Background work asks this before starting a heavy cycle. True on a hot
+     *  CPU/load or a starved box (memory pressure) — never on swap alone. */
+    shouldDeferBackground,
+    /** One-line hold for a named loop: true means skip this cycle. */
+    holdIfBusy,
+    /** Record that a named background caller held its cycle. */
+    noteDeferred,
   };
+}
+
+// ── Who is on the box (owner-only context, never a trigger) ───────────────
+// Each user's own machine — cores and memory reported by their client — is
+// read here so the owner health route can show who was active when the box
+// went hot. It is context for a reading, never a reason to hold anything, and
+// it is read-only and cached for a minute. Any failure is an empty list.
+let _usersCache = { at: 0, rows: [] };
+
+function activeUsers() {
+  const t = Date.now();
+  if (t - _usersCache.at < 60 * 1000) return _usersCache.rows;
+  let rows = [];
+  try {
+    const { getDb } = require('./db');
+    const db = getDb();
+    rows = db.prepare(`
+      SELECT s.user_id AS userId,
+             MAX(cc.cores) AS cores,
+             MAX(cc.memory_gb) AS memoryGb,
+             MAX(cc.device_type) AS deviceType
+        FROM client_contexts cc
+        JOIN sessions s ON cc.session_id = s.id
+       WHERE cc.updated_at > (strftime('%s','now') - 900)
+         AND s.user_id IS NOT NULL
+       GROUP BY s.user_id
+    `).all();
+  } catch { rows = []; }
+  _usersCache = { at: t, rows };
+  return rows;
 }
 
 // ── One shared instance for the whole server ──────────────────────────────
@@ -310,7 +471,7 @@ function defaultAlert(kind, text) {
   return null;
 }
 
-const cpuGuard = createCpuGuard({ alert: defaultAlert });
+const cpuGuard = createCpuGuard({ alert: defaultAlert, activeUsers });
 
 function startCpuGuard() {
   if (process.env.HK_CPU_GUARD === 'off') {
@@ -323,8 +484,10 @@ function startCpuGuard() {
 module.exports = {
   THRESHOLDS,
   classify,
+  memoryPressure,
   sentence,
   createCpuGuard,
+  activeUsers,
   cpuGuard,
   startCpuGuard,
 };

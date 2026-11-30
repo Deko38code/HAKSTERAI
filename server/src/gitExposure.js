@@ -550,13 +550,23 @@ async function runExposureScan(opts = {}) {
 function startGitExposureWatcher(notifCb) {
   _notifCallback = notifCb;
   if (_timer) clearInterval(_timer);
+  // CPU guard (owner, 2026-11-30): a deep sweep is the box's heaviest
+  // background job, so while the CPU guard reports hot we hold one pass
+  // instead of adding to the load. The next tick runs it; the hold is counted
+  // in the guard's own state so it is measured, not asserted (§10, §13).
+  const runUnlessHot = (label) => {
+    try {
+      const g = require('./cpuGuard');
+      if (g && g.cpuGuard && g.cpuGuard.shouldDeferBackground()) {
+        g.cpuGuard.noteDeferred('gitExposure');
+        return;
+      }
+    } catch { /* no guard available — behave exactly as before */ }
+    runExposureScan().catch((e) => console.error(`[git-exposure] ${label} failed:`, e.message));
+  };
   // Don't compete with boot: first pass after 90s, then on the interval.
-  setTimeout(() => {
-    runExposureScan().catch((e) => console.error('[git-exposure] first pass failed:', e.message));
-  }, 90 * 1000).unref?.();
-  _timer = setInterval(() => {
-    runExposureScan().catch((e) => console.error('[git-exposure] pass failed:', e.message));
-  }, INTERVAL_MS);
+  setTimeout(() => runUnlessHot('first pass'), 90 * 1000).unref?.();
+  _timer = setInterval(() => runUnlessHot('pass'), INTERVAL_MS);
   _timer.unref?.();
   console.log(
     `[git-exposure] watcher started — ${DEFAULT_REPOS.length} repos, interval ${Math.round(INTERVAL_MS / 60000)}min, scanner ${SCANNER}`

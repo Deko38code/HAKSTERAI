@@ -263,6 +263,9 @@ const bankSync = require('./bankSync');
 // never kills or reprioritises a process (§0, §37, §45) and never writes into
 // another project (§16).
 const cpuGuard = require('./cpuGuard');
+// Per-user instance cores: how much of each user's own box is lent to our work
+// and how much of ours that user may occupy (owner, 2026-11-30).
+const computeNodes = require('./computeNodes');
 // KIMCHI Bot — token sentinel that runs on this server: a 90 s cycle of public
 // DexScreener + Solana RPC reads per watched token, a watchlist, snapshots and
 // append-only alerts (owner, 2026-11-30: "make and build a kim-chi bot to on
@@ -5027,6 +5030,54 @@ app.get('/api/cpu-guard/health', requireOwnerForbidden, (req, res) => {
     res.json({ ok: true, ...cpuGuard.cpuGuard.state() });
   } catch (err) {
     res.status(500).json({ ok: false, error: 'cpu guard state failed', detail: err && err.message });
+  }
+});
+
+// ── Per-user instance cores (owner 2026-11-30: "a script for each user to have
+// how instance core and use ours and there cpu ram to help give powerback to
+// ours"). The owner sees every user's measured box and allocation; a signed-in
+// user sees only their OWN numbers, built from an allow-list so no other
+// account's box, email or usage can leak (§25, §34). Read-only: this reports an
+// allocation and an offload signal — it never kills, stops or reprioritises a
+// process, and it moves no model, route, rate or plan (§0, §19.3, §22.4, §26).
+app.get('/api/admin/compute-nodes', requireOwner, (req, res) => {
+  try {
+    res.json({ ok: true, ...computeNodes.summary() });
+  } catch (err) {
+    res.status(500).json({ ok: false, error: 'compute node summary failed', detail: err && err.message });
+  }
+});
+
+app.post('/api/admin/compute-nodes', requireOwner, (req, res) => {
+  const body = req.body || {};
+  const userId = body.userId || body.user || null;
+  if (!userId) return res.status(400).json({ ok: false, error: 'userId is required' });
+  try {
+    const patch = {};
+    for (const k of ['share', 'maxCores', 'maxRamGb', 'reserveCores', 'maxOurCores', 'enabled']) {
+      if (body[k] !== undefined) patch[k] = body[k];
+    }
+    // Accept the CLI's dashed spellings too, so the script and the route agree.
+    if (body['max-cores'] !== undefined) patch.maxCores = body['max-cores'];
+    if (body['max-ram'] !== undefined) patch.maxRamGb = body['max-ram'];
+    if (body['max-our-cores'] !== undefined) patch.maxOurCores = body['max-our-cores'];
+    const saved = computeNodes.setUserPolicy(userId, patch);
+    const plan = computeNodes.plan();
+    if (body.apply) computeNodes.saveMeasured(plan.users);
+    res.json({ ok: true, saved, plan });
+  } catch (err) {
+    res.status(400).json({ ok: false, error: err && err.message });
+  }
+});
+
+// A signed-in user reads their own instance core — never anyone else's.
+app.get('/api/compute-node', requireSignedIn, (req, res) => {
+  try {
+    const mine = computeNodes.selfPlan(req.user && req.user.id);
+    if (!mine) return res.json({ ok: true, registered: false, hint: 'this box has not registered a core count yet' });
+    res.json({ ok: true, registered: true, ...mine });
+  } catch (err) {
+    res.status(500).json({ ok: false, error: 'compute node read failed', detail: err && err.message });
   }
 });
 

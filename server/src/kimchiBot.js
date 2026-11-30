@@ -487,7 +487,17 @@ function start({ intervalMs } = {}) {
   watchlist(); // create the seed file on first boot
   // First pass shortly after boot so the page has data, then steady intervals.
   const tick = async () => {
-    try { await cycle(); } catch { /* logged in heartbeat */ }
+    try {
+      // CPU guard (owner, 2026-11-30): while the box is hot, hold this cycle
+      // rather than add a network + parse pass. The next tick runs it; the hold
+      // is counted so the guard's health route shows the cut happened.
+      const g = require('./cpuGuard');
+      if (g && g.cpuGuard && g.cpuGuard.shouldDeferBackground()) {
+        g.cpuGuard.noteDeferred('kimchi');
+      } else {
+        await cycle();
+      }
+    } catch { /* logged in heartbeat */ }
     _nextRunAt = new Date(Date.now() + _intervalMs).toISOString();
     _timer = setTimeout(tick, _intervalMs);
     if (typeof _timer.unref === 'function') _timer.unref();
