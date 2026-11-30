@@ -3528,7 +3528,7 @@ program
     };
     // A signal exit: stop the child, force it after a moment, and never let a
     // wedged child hold this process open. The ordinary quit path (child closes
-    // first) is untouched and still exits through child.on('close').
+    // first) is untouched and still exits through the child's close handler below.
     const onSignalExit = () => {
       stopTuiChild();
       setTimeout(() => { try { if (!childGone()) child.kill('SIGKILL'); } catch { /* gone */ } }, 900);
