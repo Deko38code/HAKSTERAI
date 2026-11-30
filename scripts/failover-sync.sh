@@ -283,6 +283,22 @@ if [ "${SKIP_CODE:-0}" != "1" ]; then
     "$STANDBY_SSH:$TARGET_DIR/" \
     && say "code synced into $TARGET_DIR (dist, server, cli, scripts, installers, steering)" \
     || { say "warning: code sync did not complete - the slot keeps its previous build"; }
+
+  # The applet module travels too: server/src/applet.js requires
+  # ../../dev/applet/stream.cjs, and applet/telemetry.cjs requires
+  # ../build-history/lib/*.cjs. The basename rsync above cannot place a nested
+  # path, so every standby slot used to start with
+  # "[applet] mount failed: Cannot find module .../dev/applet/stream.cjs"
+  # (measured on Lenovo 2026-11-30) and the applet routes were dead there.
+  # Relative (-R + /./ marker) so they land as $TARGET_DIR/dev/...; the 24M
+  # build-history/data tree is deliberately not carried, only its lib/.
+  rsync -aR --safe-links \
+    --exclude='*.bak*' \
+    -e "ssh -o BatchMode=yes" \
+    /home/ghost/haksterAi/./dev/applet /home/ghost/haksterAi/./dev/build-history/lib \
+    "$STANDBY_SSH:$TARGET_DIR/" \
+    && say "applet modules synced (dev/applet, dev/build-history/lib)" \
+    || say "warning: applet module sync did not complete"
 else
   say "code sync skipped (SKIP_CODE=1)"
 fi
