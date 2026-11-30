@@ -9,6 +9,7 @@ require('dotenv').config({ path: require('path').join(__dirname, '../.env'), ove
 const { initLicenseTables, createLicense, deactivateLicense } = require('./stripe-license');
 const { deriveJunkalotFromRates } = require('./profitWiring');
 const providerKeys = require('./providerKeys');
+const priceMargin = require('./priceMargin');
 const userProviderKeys = require('./userProviderKeys');
 const providerInstances = require('./providerInstances');
 
@@ -14239,6 +14240,42 @@ app.post('/api/admin/panel-bridge', requireOwner, async (req, res) => {
   }
 });
 
+// Price-and-margin audit (§13, §50.1): every price on the shelf measured against the serving
+// cost on three bases — the catalog's conservative list basis, this box's measured call size at
+// list price, and the $0/token cash basis of the quota lanes we actually run on. It reads the
+// ledger and the catalog; it never changes a price, a plan, a route or a model (§19.3, §22.4,
+// §26). Owner-only, like everything else on this dashboard (§52.3, §52.4).
+function buildPriceAudit(db) {
+  let measured = { calls: 0, avgInTok: null, avgOutTok: null, recordedCostUsd: 0 };
+  try {
+    const r = db.prepare(`SELECT COUNT(*) AS c, AVG(input_tokens) AS i, AVG(output_tokens) AS o,
+        COALESCE(SUM(cost),0) AS cost FROM user_token_usage`).get() || {};
+    measured = {
+      calls: Number(r.c) || 0,
+      avgInTok: r.i == null ? null : Number(r.i),
+      avgOutTok: r.o == null ? null : Number(r.o),
+      recordedCostUsd: Number(r.cost) || 0,
+    };
+  } catch { /* an empty ledger falls back to the catalog's measured call size */ }
+  try {
+    return priceMargin.auditCatalog(PRICING_CATALOG, CAPPED_PLAN_CALL_LIMITS, measured);
+  } catch (err) {
+    return { error: err.message };
+  }
+}
+
+app.get('/api/admin/price-audit', requireOwner, (req, res) => {
+  res.setHeader('Cache-Control', 'no-store');
+  res.setHeader('X-Robots-Tag', 'noindex, nofollow');
+  try {
+    const audit = buildPriceAudit(getDb());
+    if (audit && audit.error) return res.status(503).json({ ok: false, error: audit.error });
+    return res.json({ ok: true, audit });
+  } catch (err) {
+    return res.status(503).json({ ok: false, error: 'Price audit is unavailable right now' });
+  }
+});
+
 app.get('/api/admin/profit-live', requireOwner, async (req, res) => {
   try {
     const db = getDb();
@@ -14394,6 +14431,7 @@ app.get('/api/admin/profit-live', requireOwner, async (req, res) => {
       junkalotValue,
       userMeter,
       keyLedger,
+      priceAudit: buildPriceAudit(db),
       bridge: bridgeState,
       note: 'Usage is recorded, never billed. Nothing here charges an account or changes a plan, a model or a route.',
     });

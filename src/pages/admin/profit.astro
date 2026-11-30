@@ -200,6 +200,13 @@ import Layout from '../../layouts/Layout.astro';
     </section>
 
     <section class="pl-section">
+      <h2>Price &amp; margin audit — every price against what serving it costs</h2>
+      <div class="pl-card" id="pl-price-audit">
+        <p class="pl-empty">Measuring every price on the shelf against the cost of the calls it grants…</p>
+      </div>
+    </section>
+
+    <section class="pl-section">
       <h2>HaksterAI accounts</h2>
       <div class="pl-card" id="pl-people">
         <p class="pl-empty">Reading accounts…</p>
@@ -714,6 +721,72 @@ import Layout from '../../layouts/Layout.astro';
             '<p class="pl-empty" style="margin-top:10px;">Advice only. This card never changes a model, a route or a plan price (§19): the setup is not altered for margin.</p>';
         } else {
           lane.innerHTML = '<p class="pl-empty">No usage rows are recorded yet, so there is no token size to price the paid lane against.</p>';
+        }
+
+        // Price & margin audit — every price on the shelf, measured against the cost of the
+        // calls it grants on three bases (catalog list basis, this box's measured call size at
+        // list price, and the $0/token cash basis of the quota lanes). Read-only: it never
+        // changes a price, a plan, a route or a model (19.3, 22.4, 26).
+        var paEl = document.getElementById('pl-price-audit');
+        var pa = d.priceAudit;
+        if (pa && !pa.error && pa.summary) {
+          var verdictBadge = function (v) {
+            if (v === 'PROFIT') return '<span class="pl-badge live">PROFIT</span>';
+            if (v === 'THIN') return '<span class="pl-badge off">BELOW 5:1</span>';
+            if (v === 'LOSS') return '<span class="pl-badge off">LOSS</span>';
+            return '<span class="pl-badge">' + esc(v || '—') + '</span>';
+          };
+          var ratioText = function (r) { return r == null ? '—' : Number(r).toFixed(2) + ':1'; };
+          var ratioOfBasis = function (b) { return (b && b.infinite) ? '∞' : ratioText(b && b.ratio); };
+          var paOut =
+            '<h3>Every price clears the floor <span class="pl-badge ' + (((pa.belowFloor || []).length === 0) ? 'live' : 'off') + '">' +
+              ((pa.belowFloor || []).length === 0 ? 'ALL ' + pa.summary.paidPrices + ' PROFIT' : (pa.belowFloor || []).length + ' BELOW FLOOR') + '</span></h3>' +
+            row('Prices audited', pa.summary.prices + ' · ' + pa.summary.paidPrices + ' paid · ' + pa.summary.freePrices + ' free') +
+            row('Floor', pa.floorRatio + ':1 net of the ' + money(pa.cardFeeCents) + ' card fee') +
+            row('Catalog basis', '$' + Number(pa.bases.catalog.perCallUsd).toFixed(5) + '/call · ' + esc(pa.bases.catalog.label)) +
+            row('Measured basis', '$' + Number(pa.bases.measured.perCallUsd).toFixed(5) + '/call · ' + esc(pa.bases.measured.label)) +
+            row('Cash basis (our lanes)', '$0.00/call · ' + esc(pa.bases.cash.label), 'deepseek-v4.1-flash:cloud quota + Codex Pro') +
+            row('Measured calls / cash cost', compact(pa.measured.calls) + ' calls · ' + money(Math.round(pa.measured.recordedCostUsd * 100)) + ' recorded') +
+            row('Profit at the catalog basis', pa.summary.profitAtCatalogBasis + ' of ' + pa.summary.paidPrices) +
+            row('Any price losing money', pa.summary.anyLoss ? 'YES — see below' : 'no', 'on any of the three bases') +
+            (pa.summary.introBelowFloor
+              ? '<h3 style="margin-top:12px;">Intro months below the floor <span class="pl-badge off">' + pa.summary.introBelowFloor + '</span></h3>' +
+                '<ul class="pl-list">' + pa.introBelowFloor.map(function (r) {
+                  return '<li><strong>' + esc(r.price) + '</strong>: worst month ' + ratioText(r.worstMonth.ratio) +
+                    ' at the catalog basis' + (r.worstMonth.measuredRatio != null ? ', ' + ratioText(r.worstMonth.measuredRatio) + ' at this box\'s measured call size' : '') +
+                    ' (' + esc(r.worstMonth.note || 'intro') + ', ' + money(r.worstMonth.netCents) + ' net vs ' + compact(r.monthlyCalls) + ' calls)' +
+                    (r.worstMonth.measuredVerdict === 'LOSS' ? ' — <strong>LOSES MONEY</strong> at the measured basis' : ' — still profitable, below the ' + pa.floorRatio + ':1 policy floor, an acquisition cost and the owner\'s call') + '.</li>';
+                }).join('') + '</ul>'
+              : '') +
+            '<h3 style="margin-top:12px;">Every price</h3>' +
+            '<div style="overflow-x:auto"><table class="pl-table" style="width:100%;border-collapse:collapse;font-size:11.5px;">' +
+              '<thead><tr style="text-align:left;color:#64748b;font:600 10px/1 ui-monospace,monospace;letter-spacing:.08em;text-transform:uppercase;">' +
+                '<th style="padding:6px 8px;">Price</th><th style="padding:6px 8px;">Cycle</th><th style="padding:6px 8px;">Shelf</th><th style="padding:6px 8px;">Net / mo</th><th style="padding:6px 8px;">Calls / mo</th><th style="padding:6px 8px;">Cost / mo</th><th style="padding:6px 8px;">Ratio</th><th style="padding:6px 8px;">Verdict</th>' +
+              '</tr></thead><tbody>' +
+              pa.rows.map(function (r) {
+                var cat = r.bases.catalog || {};
+                return '<tr style="border-top:1px solid #1e1e2e;">' +
+                  '<td style="padding:6px 8px;">' + esc(r.price) + '</td>' +
+                  '<td style="padding:6px 8px;color:#94a3b8;">' + esc(r.cycle) + '</td>' +
+                  '<td style="padding:6px 8px;font-variant-numeric:tabular-nums;">' + money(r.shelfCents) + '</td>' +
+                  '<td style="padding:6px 8px;font-variant-numeric:tabular-nums;">' + money(r.monthlyNetCents) + '</td>' +
+                  '<td style="padding:6px 8px;font-variant-numeric:tabular-nums;">' + (r.monthlyCalls == null ? 'uncapped' : compact(r.monthlyCalls)) + '</td>' +
+                  '<td style="padding:6px 8px;font-variant-numeric:tabular-nums;">' + (cat.monthlyCostUsd == null ? '—' : money(Math.round(cat.monthlyCostUsd * 100))) + '</td>' +
+                  '<td style="padding:6px 8px;font-variant-numeric:tabular-nums;">' + ratioOfBasis(cat) + '</td>' +
+                  '<td style="padding:6px 8px;">' + verdictBadge(r.verdict) + '</td>' +
+                  '</tr>';
+              }).join('') +
+            '</tbody></table></div>' +
+            ((pa.freeTier || []).length
+              ? '<p class="pl-empty" style="margin-top:10px;">Free tiers are an intentional acquisition cost, not a priced plan: ' +
+                  pa.freeTier.map(function (f) { return esc(f.plan) + ' (' + money(Math.round((Number(f.catalogCostUsd) || 0) * 100)) + '/account/month at the catalog basis)'; }).join(', ') + '.</p>'
+              : '') +
+            '<p class="pl-empty" style="margin-top:10px;">Measured from HaksterAI&rsquo;s own token ledger; the catalog basis uses the DeepSeek list price the shelf was sized on, and the cash basis is what our quota lanes actually cost per token ($0). Nothing here changes a price, a plan or a route (§19.3, §22.4, §26).</p>';
+          paEl.innerHTML = paOut;
+        } else if (pa && pa.error) {
+          paEl.innerHTML = '<p class="pl-empty">Price audit unavailable: ' + esc(pa.error) + '</p>';
+        } else {
+          paEl.innerHTML = '<p class="pl-empty">This server has not loaded the price audit yet (it reports after its next natural restart); the numbers appear here as soon as it does.</p>';
         }
 
         // People
