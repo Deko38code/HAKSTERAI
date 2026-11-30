@@ -85,6 +85,23 @@ function bankSlug(section) {
   return String(section).toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '');
 }
 
+// Owner, 2026-11-30: "neverfully deleting memorys". At the cap the oldest entry
+// used to be dropped outright (entries.shift()). It is now appended to an
+// archive beside `banks/` — outside it, so the ◈ header keeps counting banks
+// only — before the trimmed bank is written. Nothing is ever silently lost.
+function archiveDir() {
+  return path.join(haksterHome(), '.hakster', 'memories', 'banks-archive');
+}
+
+function archiveEvicted(slug, entries) {
+  const dir = archiveDir();
+  fs.mkdirSync(dir, { recursive: true });
+  const file = path.join(dir, `${slug}.jsonl`);
+  const now = new Date().toISOString();
+  const body = entries.map((e) => JSON.stringify({ ...e, evictedAt: now, reason: 'cap' })).join('\n') + '\n';
+  fs.appendFileSync(file, body, { mode: 0o600 });
+}
+
 function resolveSection(value) {
   if (!value) return null;
   const slug = bankSlug(value);
@@ -272,9 +289,23 @@ function main() {
     });
 
     let dropped = 0;
-    while (entries.length > BANK_CAP) { entries.shift(); dropped++; }
-    if (!args.dryRun) writeAtomic(file, entries);
-    return { banked: true, entries: entries.length, was: before.length, dropped };
+    const evicted = [];
+    while (entries.length > BANK_CAP) { evicted.push(entries.shift()); dropped++; }
+    if (!args.dryRun) {
+      if (evicted.length) {
+        // Archive first: a memory pushed out at the cap is kept, never lost.
+        // If archiving fails we still write the bank (the add must not break),
+        // and report how many could not be archived.
+        try { archiveEvicted(bankSlug(section), evicted); }
+        catch (err) {
+          process.stderr.write(`memory-bank-add: could not archive ${evicted.length} evicted entr(y/ies): ${err.message}\n`);
+          dropped = evicted.length;
+          evicted.length = 0;
+        }
+      }
+      writeAtomic(file, entries);
+    }
+    return { banked: true, entries: entries.length, was: before.length, dropped: evicted.length ? 0 : dropped, archived: evicted.length };
   });
 
   if (args.json) {
@@ -285,7 +316,8 @@ function main() {
   process.stdout.write(
     `${verb} · ${section} · ${result.entries} entries` +
     (result.banked ? ` (was ${result.was})` : '') +
-    (result.dropped ? ` · ${result.dropped} oldest dropped at cap ${BANK_CAP}` : '') +
+    (result.archived ? ` · ${result.archived} oldest archived at cap ${BANK_CAP}` : '') +
+    (result.dropped ? ` · ${result.dropped} dropped at cap ${BANK_CAP} (archive failed)` : '') +
     '\n'
   );
   process.stdout.write('the ◈ header reads these files directly — it shows this within 10 s, no restart\n');
