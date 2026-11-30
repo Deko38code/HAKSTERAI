@@ -798,9 +798,16 @@ function init() {
   // Cron tick every 60s
   setInterval(tick, 60000);
 
-  // Token burn audit on startup + every 30 min
+  // Token burn audit on startup + every 30 min. The recurring pass yields a
+  // cycle on a hot or starved box (CPU guard, owner 2026-11-30); the startup
+  // pass always runs so the first reading is never skipped.
   _autoAudit();
-  setInterval(_autoAudit, 30 * 60 * 1000);
+  setInterval(() => {
+    try {
+      if (require('../cpuGuard').cpuGuard.holdIfBusy('token-audit')) return;
+    } catch { /* no guard — run as before */ }
+    _autoAudit();
+  }, 30 * 60 * 1000);
 
   console.log(`[smart-router] Initialized — ${_scheduledJobs.length} jobs loaded, health monitoring + token burn audit active`);
 }

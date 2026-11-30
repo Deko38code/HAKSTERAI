@@ -1231,6 +1231,9 @@ function startDocsScraper() {
   const cacheDir = path.join(ENV_ROOT, '.firecrawl', 'cli-skills', '.firecrawl');
   const fsSync = fs, pth = path;
   async function scrapeAndIngest() {
+    // CPU guard (owner, 2026-11-30): on a hot or starved box this scrape plus
+    // its memory consolidation waits one cycle instead of stacking on the load.
+    try { if (require('./cpuGuard').cpuGuard.holdIfBusy('docs-scrape')) return; } catch { /* no guard — run as before */ }
     if (!firecrawlScrape) { await sendToRole('TELEGRAM_BOT_TOKEN_2', '📄 docs scraper: firecrawl not available'); return; }
     try { fsSync.mkdirSync(cacheDir, { recursive: true }); } catch (_) {}
     const summary = [];
@@ -1352,6 +1355,8 @@ function startWebScanReporter() {
   const HEARTBEAT_MS = 24 * 60 * 60 * 1000;
   let lastPostAt = 0;
   const tick = async () => {
+    // CPU guard (owner, 2026-11-30): a full web scan waits for a quiet box.
+    try { if (require('./cpuGuard').cpuGuard.holdIfBusy('web-scan')) return; } catch { /* no guard — run as before */ }
     let prev = null;
     try { prev = webScanState(); } catch {}
     let res;

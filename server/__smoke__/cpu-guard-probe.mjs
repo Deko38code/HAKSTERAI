@@ -38,7 +38,7 @@ const require = createRequire(import.meta.url);
 const home = fs.mkdtempSync(path.join(os.tmpdir(), 'hk-cpuguard-'));
 process.env.HAKSTER_HOME = home;
 
-const { createCpuGuard, classify, sentence, THRESHOLDS } = require('../src/cpuGuard.js');
+const { createCpuGuard, classify, memoryPressure, sentence, THRESHOLDS } = require('../src/cpuGuard.js');
 const SRC = fs.readFileSync(path.join(here, '..', 'src', 'cpuGuard.js'), 'utf8');
 
 let pass = 0;
@@ -75,6 +75,79 @@ check('thresholds match the CLI badge (85/65 %, 1.0×/0.8× cores)', () => {
   assert.equal(THRESHOLDS.coolPct, 65);
   assert.equal(THRESHOLDS.hotLoadRatio, 1.0);
   assert.equal(THRESHOLDS.coolLoadRatio, 0.8);
+});
+
+// ── 2b. memory pressure — "catch CPU etc." (owner, 2026-11-30) ────────────
+check('memoryPressure: little available RAM is critical', () => {
+  assert.equal(memoryPressure({ availPct: 8 }), 'critical');
+});
+check('memoryPressure: heavy swap is critical even with RAM available', () => {
+  assert.equal(memoryPressure({ availPct: 40, swapPct: 70 }), 'critical');
+});
+check('memoryPressure: a healthy box is ok, and this box\'s steady swap is ok', () => {
+  assert.equal(memoryPressure({ availPct: 40, swapPct: 14 }), 'ok');
+});
+check('memoryPressure: nothing measured is unknown', () => {
+  assert.equal(memoryPressure({}), 'unknown');
+  assert.equal(memoryPressure(null), 'unknown');
+});
+check('memory thresholds are floors, not trends', () => {
+  assert.equal(THRESHOLDS.memCriticalPct, 12);
+  assert.equal(THRESHOLDS.swapCriticalPct, 60);
+});
+check('the CPU level stays badge-parity: memory pressure never moves it', () => {
+  assert.equal(classify({ cpuPct: 10, loadPerCore: 0.1, availPct: 5, swapPct: 80 }), 'ok');
+});
+
+{
+  let clock = Date.now();
+  const alerts = [];
+  const queue = [];
+  const quiet = () => ({ at: new Date().toISOString(), cpuPct: 10, loadPerCore: 0.1, cores: 4, load1: 0.4, availPct: 40, swapPct: 10 });
+  const g = createCpuGuard({
+    sampler: () => queue.shift() || quiet(),
+    alert: (kind) => alerts.push(kind),
+    now: () => clock,
+  });
+  const pushMem = (availPct, swapPct = 10) => queue.push({ ...quiet(), availPct, swapPct });
+  check('a single starved sample does not hold work yet (confirmation)', () => {
+    pushMem(5);
+    g.sample();
+    assert.equal(g.shouldDeferBackground(), false);
+  });
+  check('the second starved sample holds background work; the CPU level stays ok', () => {
+    pushMem(5);
+    g.sample();
+    assert.equal(g.isMemoryCritical(), true);
+    assert.equal(g.shouldDeferBackground(), true);
+    assert.equal(g.isHot(), false);
+    assert.equal(alerts.filter((k) => k === 'mem-critical').length, 1);
+  });
+  check('memory recovery resumes background work and says so once', () => {
+    pushMem(40); g.sample();
+    pushMem(40); g.sample();
+    assert.equal(g.shouldDeferBackground(), false);
+    assert.equal(alerts.filter((k) => k === 'mem-clear').length, 1);
+  });
+  check('state() reports memory and a defer flag', () => {
+    const s = g.state();
+    assert.equal(typeof s.memory, 'object');
+    assert.equal(s.memory.level, 'ok');
+    assert.equal(s.defer, false);
+  });
+  check('holdIfBusy is false when quiet and counts a real hold when starved', () => {
+    assert.equal(g.holdIfBusy('x'), false);
+    pushMem(5); g.sample();
+    pushMem(5); g.sample();
+    assert.equal(g.holdIfBusy('memory-bank'), true);
+    assert.equal(g.state().deferredTotal >= 1, true);
+  });
+}
+check('the memory alert sentence carries measured numbers', () => {
+  const text = sentence('mem-critical', { availMb: 320, totalMb: 7852, availPct: 4, swapPct: 72 });
+  assert.match(text, /memory pressure/);
+  assert.match(text, /320 MB available/);
+  assert.match(text, /swap 72%/);
 });
 
 // ── 3–5. confirmation, alerting, deferral ─────────────────────────────────
@@ -160,14 +233,28 @@ check('noteDeferred counts each held cycle and shows it in state()', () => {
 });
 
 check('every heavy background scheduler asks the guard before a cycle', () => {
-  const scheds = {
-    security: fs.readFileSync(path.join(here, '..', 'src', 'security.js'), 'utf8'),
-    gitExposure: fs.readFileSync(path.join(here, '..', 'src', 'gitExposure.js'), 'utf8'),
-    kimchi: fs.readFileSync(path.join(here, '..', 'src', 'kimchiBot.js'), 'utf8'),
+  const direct = {
+    security: 'src/security.js',
+    gitExposure: 'src/gitExposure.js',
+    kimchi: 'src/kimchiBot.js',
+    bankSync: 'src/bankSync.js',
   };
-  for (const [name, src] of Object.entries(scheds)) {
+  for (const [name, rel] of Object.entries(direct)) {
+    const src = fs.readFileSync(path.join(here, '..', rel), 'utf8');
     assert.match(src, /shouldDeferBackground/, `${name} asks the guard`);
+  }
+  for (const name of ['security', 'gitExposure', 'kimchi']) {
+    const src = fs.readFileSync(path.join(here, '..', direct[name]), 'utf8');
     assert.match(src, /noteDeferred/, `${name} records the hold`);
+  }
+  // These call the one-line `holdIfBusy` convenience instead.
+  const viaHelper = {
+    docsScrape: 'src/telegramBots.js',
+    tokenAudit: 'src/agent/smart-router.js',
+  };
+  for (const [name, rel] of Object.entries(viaHelper)) {
+    const src = fs.readFileSync(path.join(here, '..', rel), 'utf8');
+    assert.match(src, /holdIfBusy/, `${name} asks the guard via holdIfBusy`);
   }
 });
 

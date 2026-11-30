@@ -194,9 +194,6 @@ function createCpuGuard(opts = {}) {
   const sampler = typeof opts.sampler === 'function' ? opts.sampler : null;
   const alert = typeof opts.alert === 'function' ? opts.alert : null;
   const now = typeof opts.now === 'function' ? opts.now : Date.now;
-  // Caller context is optional and injected: the probe passes nothing and gets
-  // an empty list, so a test never opens the live database.
-  const readActiveUsers = typeof opts.activeUsers === 'function' ? opts.activeUsers : () => [];
 
   let prevTimes = null;
   let level = 'unknown';
@@ -381,7 +378,6 @@ function createCpuGuard(opts = {}) {
       sampleMs,
       deferred: { ...deferred },
       deferredTotal: held,
-      activeUsers: readActiveUsers(),
       readOnly: true,
     };
   }
@@ -427,36 +423,6 @@ function createCpuGuard(opts = {}) {
   };
 }
 
-// ── Who is on the box (owner-only context, never a trigger) ───────────────
-// Each user's own machine — cores and memory reported by their client — is
-// read here so the owner health route can show who was active when the box
-// went hot. It is context for a reading, never a reason to hold anything, and
-// it is read-only and cached for a minute. Any failure is an empty list.
-let _usersCache = { at: 0, rows: [] };
-
-function activeUsers() {
-  const t = Date.now();
-  if (t - _usersCache.at < 60 * 1000) return _usersCache.rows;
-  let rows = [];
-  try {
-    const { getDb } = require('./db');
-    const db = getDb();
-    rows = db.prepare(`
-      SELECT s.user_id AS userId,
-             MAX(cc.cores) AS cores,
-             MAX(cc.memory_gb) AS memoryGb,
-             MAX(cc.device_type) AS deviceType
-        FROM client_contexts cc
-        JOIN sessions s ON cc.session_id = s.id
-       WHERE cc.updated_at > (strftime('%s','now') - 900)
-         AND s.user_id IS NOT NULL
-       GROUP BY s.user_id
-    `).all();
-  } catch { rows = []; }
-  _usersCache = { at: t, rows };
-  return rows;
-}
-
 // ── One shared instance for the whole server ──────────────────────────────
 // Its alert path is the owner's private health bot — never a CLI, never a
 // user's session. If that module is unavailable the log is still written.
@@ -471,7 +437,7 @@ function defaultAlert(kind, text) {
   return null;
 }
 
-const cpuGuard = createCpuGuard({ alert: defaultAlert, activeUsers });
+const cpuGuard = createCpuGuard({ alert: defaultAlert });
 
 function startCpuGuard() {
   if (process.env.HK_CPU_GUARD === 'off') {
@@ -487,7 +453,6 @@ module.exports = {
   memoryPressure,
   sentence,
   createCpuGuard,
-  activeUsers,
   cpuGuard,
   startCpuGuard,
 };
