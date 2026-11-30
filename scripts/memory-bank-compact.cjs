@@ -314,6 +314,10 @@ function buildIndex(memDir, roots) {
     // archived and the total counts distinct ids rather than copies.
     const prev = index.entries[key];
     if (prev && !prev.archivedAt) return;
+    // One id is one memory: an entry archived in two different runs keeps a
+    // single row and is counted once (measured 2026-11-30 — a second run
+    // double-counted the archive and reported 576 findable for 574 memories).
+    const counted = prev;
     const entry = {
       root: rootRel || '', bank: bankFile.replace(/\.json$/, ''), id,
       key: contentKey(e), type: e.type || null,
@@ -325,8 +329,8 @@ function buildIndex(memDir, roots) {
       archivedAt: archivedAt || null,
     };
     index.entries[key] = entry;
-    index.counts.total++;
-    if (archivedAt) index.counts.archived++; else index.counts.active++;
+    if (!counted) { index.counts.total++; if (archivedAt) index.counts.archived++; else index.counts.active++; }
+    else if (archivedAt && !counted.archivedAt) { index.counts.archived++; index.counts.active--; }
   };
   for (const r of roots) {
     const banks = {};
@@ -356,6 +360,31 @@ function buildIndex(memDir, roots) {
     }
   }
   return index;
+}
+
+/** True when a bank or an archive is newer than the index (a memory the index
+ *  has not seen yet). A missing index is always stale. */
+function indexIsStale(memDir) {
+  const indexFile = path.join(memDir, 'bank-index.json');
+  let idx = 0;
+  try { idx = fs.statSync(indexFile).mtimeMs; } catch { return true; }
+  const newer = (p) => { try { return fs.statSync(p).mtimeMs > idx; } catch { return false; } };
+  for (const r of bankRoots(memDir)) for (const f of bankFiles(r.dir)) if (newer(path.join(r.dir, f))) return true;
+  const archiveRoot = path.join(memDir, 'banks-archive');
+  try {
+    for (const stamp of fs.readdirSync(archiveRoot)) {
+      const dir = path.join(archiveRoot, stamp);
+      let st; try { st = fs.statSync(dir); } catch { continue; }
+      if (!st.isDirectory()) continue;
+      for (const rootRel of fs.readdirSync(dir)) {
+        const rd = path.join(dir, rootRel);
+        let rst; try { rst = fs.statSync(rd); } catch { continue; }
+        if (!rst.isDirectory()) continue;
+        for (const f of fs.readdirSync(rd).filter((x) => x.endsWith('.json'))) if (newer(path.join(rd, f))) return true;
+      }
+    }
+  } catch { /* no archive yet */ }
+  return false;
 }
 
 function writeIndex(memDir, index) {
@@ -572,11 +601,18 @@ function main() {
     return 0;
   }
 
-  // Refresh the index after a successful apply so #id lookup is current.
-  const index = buildIndex(memDir, bankRoots(memDir));
-  const indexFile = writeIndex(memDir, index);
-  process.stdout.write(`archived under ${path.join(memDir, 'banks-archive', plan.stamp)} (full entries, 0600 — nothing deleted)\n`);
-  process.stdout.write(`index refreshed · ${indexFile} · ${index.counts.total} findable by #id / --find\n`);
+  // Refresh the index after a successful apply so #id lookup is current — but
+  // only when something actually moved. This runs on a timer on both boxes, and
+  // rewriting a 300 kB index every cycle for no reason is pure churn.
+  const changed = plan.results.some((r) => r.changed);
+  if (changed || indexIsStale(memDir)) {
+    const index = buildIndex(memDir, bankRoots(memDir));
+    const indexFile = writeIndex(memDir, index);
+    process.stdout.write(`archived under ${path.join(memDir, 'banks-archive', plan.stamp)} (full entries, 0600 — nothing deleted)\n`);
+    process.stdout.write(`index refreshed · ${indexFile} · ${index.counts.total} findable by #id / --find\n`);
+  } else {
+    process.stdout.write('banks are already compact — no merge, no clip, no trim; index is current\n');
+  }
   const anyLost = plan.results.some((r) => r.accounted === false);
   if (anyLost) { process.stderr.write('memory-bank-compact: a bank reported unaccounted ids — review the archive before trusting it\n'); return 1; }
   return 0;

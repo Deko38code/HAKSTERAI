@@ -258,6 +258,9 @@ scp -q -o BatchMode=yes scripts/merge-banks-from-dir.cjs "$STANDBY_SSH:~/hakster
   || { say "warning: could not update the standby's bank merge helper"; }
 scp -q -o BatchMode=yes scripts/memory-bank-union.cjs "$STANDBY_SSH:~/hakster-bank-union.cjs" \
   || { say "warning: could not update the standby's bank union helper"; }
+# The compactor travels too: it has to run on the standby BEFORE the union (5c-0).
+scp -q -o BatchMode=yes scripts/memory-bank-compact.cjs "$STANDBY_SSH:~/hakster-bank-compact.cjs" \
+  || { say "warning: could not update the standby's bank compactor"; }
 
 ssh -n -o BatchMode=yes "$STANDBY_SSH" "mkdir -p ~/$TARGET_DIR/data" \
   || { say "failed: could not create $TARGET_DIR"; exit 1; }
@@ -376,6 +379,29 @@ fi
 # implausibly small source (a damaged primary cannot wipe the standby), and swaps
 # each file atomically so a request reading banks mid-sync never sees a partial.
 # BANK_MIRROR=0 restores the old append-only merge (nothing ever removed).
+# ── 5c-0. condense the banks on BOTH boxes, before the union ────────────────
+# Owner, 2026-11-30: "always condense compact prune never wipe … always merge
+# mems with #index". memory-bank-compact.cjs merges entries that carry the same
+# token set and archives every original — it never deletes one. It MUST run on
+# both boxes first: the union's identity is the exact text, so a duplicate the
+# primary has already condensed is still a separate entry on a standby that
+# never ran it, and the union adds it straight back. Measured 2026-11-30 — a
+# 573-entry primary was back to 574 within one five-minute cycle. Compaction is
+# deterministic (smallest id wins, tags unioned, earlier timestamp), so both
+# boxes derive byte-identical banks and the union then finds nothing to add.
+# Set HK_BANK_COMPACT=0 to skip it; a failure here never stops the sync.
+if [ "${SKIP_BANKS:-0}" != "1" ] && [ "${HK_BANK_COMPACT:-1}" != "0" ] && [ -d "${BANK_DIR_SRC:-}" ] \
+   && ssh -n -o BatchMode=yes "$STANDBY_SSH" 'test -f ~/hakster-bank-compact.cjs' 2>/dev/null; then
+  BANK_MEM_DIR=$(dirname "$BANK_DIR_SRC")
+  COUT=$(timeout 90 "$NODE_LOCAL" "$REPO_DIR/scripts/memory-bank-compact.cjs" --apply --mem-dir "$BANK_MEM_DIR" 2>&1 || true)
+  cline=$(printf '%s\n' "$COUT" | grep -E '^total ' | tail -1)
+  if [ -n "$cline" ]; then say "banks: condensed here — $cline"; else say "banks: compactor gave no count here — banks left as they are"; fi
+  RCOUT=$(ssh -n -o BatchMode=yes "$STANDBY_SSH" \
+    "$NODE_REMOTE \$HOME/hakster-bank-compact.cjs --apply --mem-dir \$HOME/.hakster/memories 2>&1" 2>&1 || true)
+  rcline=$(printf '%s\n' "$RCOUT" | grep -E '^total ' | tail -1)
+  if [ -n "$rcline" ]; then say "banks: condensed on the standby — $rcline"; else say "banks: compactor gave no count on the standby — its banks left as they are"; fi
+fi
+
 if [ "${SKIP_BANKS:-0}" = "1" ]; then
   say "banks sync skipped (SKIP_BANKS=1)"
 elif [ ! -d "$BANK_DIR_SRC" ]; then

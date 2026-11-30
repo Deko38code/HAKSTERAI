@@ -119,6 +119,11 @@ try {
   check('an archived entry is labelled with its stamp', rows.some((r) => r.archivedAt && r.id === 'm30'));
   check('a canonical that is still live is not reported as archived', rows.find((r) => r.id === 'm02').archivedAt === null);
   check('the index counts distinct memories, not active+archive copies', index.counts.total === new Set(rows.map((r) => r.id)).size, JSON.stringify(index.counts));
+  // A second run archives the same ids under a new stamp; the count must not grow.
+  run(['--mem-dir', tmp, '--apply', '--keep', '6']);
+  const index2 = readJson(path.join(tmp, 'bank-index.json'));
+  const rows2 = Object.values(index2.entries);
+  check('a second archive stamp does not double-count an id', index2.counts.total === index.counts.total && rows2.length === rows.length, JSON.stringify({ before: index.counts, after: index2.counts }));
 
   // 9. find by id / #id / tag / bank name
   const byId = run(['--mem-dir', tmp, '--find', 'm40']);
