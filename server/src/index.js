@@ -270,6 +270,10 @@ const adBots = require('./adBots');
 // CoinGecko + mempool.space snapshot per minute, cached and served to every
 // reader; never restarts anything (§37, §45), MARKET_STATS=off disables it.
 const marketStats = require('./marketStats');
+// Memecoin terminal (owner-only admin): DexScreener market data + Jupiter swap
+// quotes + a local watchlist/positions book. Real data, real P&L arithmetic, no
+// signing. Mounted behind requireOwnerForbidden (§34). Never restarts anything.
+const memecoins = require('./memecoins');
 // Bots, build guards and agents: one feed, pulled from junkalot and phantomide
 // (owner SSH only — bot rows are never published), recorded here for every
 // Telegram delivery, and snapshotted back onto both Parrot admins.
@@ -5103,6 +5107,9 @@ app.get('/api/tracker/bots', (_req, res) => {
 // adBots routes — real posting, owner-gated. Mounted here so the ad bots sit
 // beside the other bot routes they're listed with on /tracker.
 try { adBots.mountAdBots(app, { requireOwner }); } catch (e) { console.warn('  ⚠ adBots routes failed to mount:', e.message); }
+// Memecoin terminal routes — owner-only (requireOwnerForbidden: 403 to every
+// stranger, §34). DexScreener reads, Jupiter quotes, local watch/positions book.
+try { memecoins.mount(app, { requireOwnerForbidden }); } catch (e) { console.warn('  ⚠ memecoins routes failed to mount:', e.message); }
 app.get('/api/tracker/alerts', (req, res) => {
   try {
     // One append-only feed for every bot on this page — KIMCHI and the
@@ -14860,6 +14867,10 @@ const ADMIN_PAGES = {
   // 2026-11-23 (owner): "1 panel at junkalot 1 panel in admin halsterai" — the
   // owner end of the notice bridge, owner-only like every page in this map.
   panel: 'admin/panel/index.html',
+  // 2026-11-30 (owner): "memcoin add on to haksterai.com admin real deal for
+  // trading". Owner-only trading terminal — market data, watchlist, live-marked
+  // positions, swap quotes. Hidden behind the same owner gate as every page here.
+  memecoins: 'admin/memecoins/index.html',
 };
 app.get('/api/admin/page/:page', requireOwner, (req, res) => {
   const page = String(req.params.page || '').toLowerCase();

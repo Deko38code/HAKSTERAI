@@ -1,0 +1,382 @@
+---
+// 2026-11-30 (owner): "memcoin add on to haksterai.com admin real deal for
+// trading and makeing top dollar". Owner-only terminal: live DexScreener market
+// data, a local watchlist, positions marked to the live price with unrealised
+// P&L, and real Jupiter swap QUOTES. Nothing here signs or sends a swap.
+// Served through ADMIN_PAGES (owner gate), never public (§34).
+import Layout from '../../layouts/Layout.astro';
+---
+
+<Layout title="Admin — Memecoin Terminal | haksterAi">
+  <style is:global>
+    .mc-wrap{max-width:1180px;margin:0 auto;padding:24px 18px 90px;color:#e2e8f0;}
+    .mc-eyebrow{font:600 10.5px/1 ui-monospace,monospace;letter-spacing:.16em;text-transform:uppercase;color:#64748b;margin:0 0 8px;}
+    .mc-title{font-size:clamp(22px,4vw,30px);font-weight:800;letter-spacing:-.02em;margin:0;}
+    .mc-note{max-width:80ch;color:#94a3b8;font-size:12.5px;line-height:1.6;margin:8px 0 4px;}
+    .mc-risk{color:#fbbf24;font-weight:600;}
+    .mc-status{font:500 12px/1.5 ui-monospace,monospace;color:#94a3b8;margin:6px 0 16px;}
+    .mc-status b{color:#22c55e;}
+    .mc-card{background:#0e0e16;border:1px solid #1e1e2e;border-radius:14px;padding:14px;margin-bottom:16px;}
+    .mc-card h2{font-size:13px;letter-spacing:.1em;text-transform:uppercase;color:#94a3b8;margin:0 0 12px;font-weight:700;}
+    .mc-bar{display:flex;flex-wrap:wrap;gap:8px;margin:14px 0 18px;}
+    .mc-bar input,.mc-bar select{background:#0b0b12;border:1px solid #2a2a3a;border-radius:9px;color:#e2e8f0;padding:9px 11px;font-size:13px;min-height:42px;}
+    .mc-bar input{flex:1 1 220px;min-width:0;}
+    .mc-bar input:focus,.mc-bar select:focus{outline:none;border-color:#7c3aed;}
+    .mc-btn{background:#7c3aed;color:#fff;border:0;border-radius:9px;padding:10px 16px;font-weight:700;font-size:13px;cursor:pointer;min-height:42px;}
+    .mc-btn.ghost{background:#141422;border:1px solid #2a2a3a;color:#cbd5e1;}
+    .mc-btn:disabled{opacity:.45;cursor:default;}
+    .mc-grid{display:grid;grid-template-columns:1.6fr 1fr;gap:16px;align-items:start;}
+    @media(max-width:900px){.mc-grid{grid-template-columns:1fr;}}
+    /* token rows: responsive card grid, never a horizontal scroll */
+    .mc-row{display:grid;grid-template-columns:1.5fr .8fr 1fr .8fr 1fr 1fr .9fr;gap:10px;align-items:center;
+      padding:10px 12px;border:1px solid #1a1a28;border-radius:11px;background:#0b0b12;margin-bottom:8px;cursor:pointer;}
+    .mc-row:hover{border-color:#3a2a5a;background:#12101f;}
+    .mc-row.sel{border-color:#7c3aed;background:#151022;}
+    .mc-row .sym{font-weight:700;font-size:13.5px;display:flex;flex-direction:column;gap:2px;min-width:0;}
+    .mc-row .sym small{font-weight:500;font-size:10.5px;color:#64748b;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
+    .mc-row .cell{font:500 12.5px/1.3 ui-monospace,monospace;font-variant-numeric:tabular-nums;min-width:0;}
+    .mc-row .cell .k{display:none;font-size:9.5px;letter-spacing:.1em;text-transform:uppercase;color:#64748b;}
+    .mc-row .px{font-weight:700;color:#e2e8f0;}
+    .up{color:#34d399;} .down{color:#f87171;} .flat{color:#94a3b8;}
+    .mc-chain{display:inline-block;font-size:10px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:#a78bfa;background:#1a1430;border:1px solid #33265c;border-radius:6px;padding:2px 6px;}
+    @media(max-width:760px){
+      .mc-row{grid-template-columns:1fr 1fr;gap:6px 12px;}
+      .mc-row .sym{grid-column:1/-1;}
+      .mc-row .cell .k{display:block;}
+    }
+    .mc-empty{color:#64748b;font-size:13px;padding:18px 4px;}
+    /* detail */
+    .mc-detail .dhead{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:10px;}
+    .mc-detail .dhead img{width:34px;height:34px;border-radius:8px;background:#0b0b12;object-fit:cover;}
+    .mc-detail .dhead .nm{font-weight:800;font-size:16px;}
+    .mc-detail .dhead .sm{color:#94a3b8;font-size:11.5px;font-family:ui-monospace,monospace;}
+    .mc-kv{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:10px 0;}
+    .mc-kv .k{font-size:10px;letter-spacing:.1em;text-transform:uppercase;color:#64748b;}
+    .mc-kv .v{font:700 13px/1.3 ui-monospace,monospace;}
+    .mc-bars{margin:12px 0;}
+    .mc-bar-row{display:grid;grid-template-columns:34px 1fr 62px;align-items:center;gap:8px;margin:5px 0;font:600 11.5px/1 ui-monospace,monospace;}
+    .mc-bar-track{height:7px;background:#16161f;border-radius:5px;overflow:hidden;position:relative;}
+    .mc-bar-fill{position:absolute;top:0;bottom:0;border-radius:5px;}
+    .mc-links{display:flex;flex-wrap:wrap;gap:6px;margin-top:10px;}
+    .mc-links a{font-size:11px;color:#a78bfa;border:1px solid #33265c;border-radius:7px;padding:5px 9px;text-decoration:none;}
+    .mc-links a:hover{border-color:#7c3aed;color:#fff;}
+    .mc-act{display:flex;gap:8px;margin-top:12px;flex-wrap:wrap;}
+    .mc-act button{font-size:12px;padding:8px 12px;min-height:40px;}
+    /* positions */
+    .mc-pos{display:grid;grid-template-columns:1.4fr .9fr .9fr 1fr 1fr 40px;gap:10px;align-items:center;
+      padding:10px 12px;border:1px solid #1a1a28;border-radius:11px;background:#0b0b12;margin-bottom:8px;font:500 12.5px/1.3 ui-monospace,monospace;font-variant-numeric:tabular-nums;}
+    .mc-pos .sym{font-weight:700;font-family:ui-sans-serif,system-ui;display:flex;flex-direction:column;gap:2px;}
+    .mc-pos .sym small{font-weight:500;font-size:10.5px;color:#64748b;}
+    .mc-pos .k{display:none;}
+    .mc-pos .rm{background:#2a0f14;border:1px solid #5c2530;color:#fca5a5;border-radius:8px;cursor:pointer;font-size:15px;line-height:1;padding:8px;}
+    @media(max-width:760px){
+      .mc-pos{grid-template-columns:1fr 1fr;gap:6px 12px;}
+      .mc-pos .sym{grid-column:1/-1;}
+      .mc-pos .k{display:block;}
+    }
+    .mc-totals{display:flex;flex-wrap:wrap;gap:18px;margin-bottom:14px;padding:12px 14px;border:1px solid #1e1e2e;border-radius:12px;background:#111118;}
+    .mc-totals .t{font-size:10px;letter-spacing:.1em;text-transform:uppercase;color:#64748b;}
+    .mc-totals .n{font:800 18px/1.2 ui-monospace,monospace;font-variant-numeric:tabular-nums;margin-top:3px;}
+    /* watch chips */
+    .mc-chips{display:flex;flex-wrap:wrap;gap:8px;}
+    .mc-chip{display:inline-flex;align-items:center;gap:8px;border:1px solid #23233a;border-radius:999px;padding:6px 12px;background:#0b0b12;font-size:12px;}
+    .mc-chip b{font-weight:700;}
+    .mc-chip button{background:none;border:0;color:#64748b;cursor:pointer;font-size:14px;line-height:1;padding:2px;}
+    /* quote */
+    .mc-q{display:grid;grid-template-columns:1fr 1fr;gap:10px;}
+    .mc-q input,.mc-q select{width:100%;box-sizing:border-box;background:#0b0b12;border:1px solid #2a2a3a;border-radius:9px;color:#e2e8f0;padding:9px 11px;font-size:12.5px;font-family:ui-monospace,monospace;}
+    .mc-q .full{grid-column:1/-1;}
+    .mc-qout{margin-top:12px;font:600 12.5px/1.6 ui-monospace,monospace;color:#cbd5e1;word-break:break-word;}
+    .mc-qout b{color:#34d399;}
+    .mc-warn{margin-top:10px;font-size:11.5px;color:#fbbf24;}
+    @media(max-width:480px){.mc-wrap{padding:16px 20px 80px;}}
+  </style>
+
+  <div class="mc-wrap">
+    <p class="mc-eyebrow">HaksterAI · owner only · never public</p>
+    <h1 class="mc-title">Memecoin Terminal</h1>
+    <p class="mc-note">
+      Live DexScreener market data, a watchlist and a positions book marked to the live price, and real
+      Jupiter swap quotes. <span class="mc-risk">Memecoins are extremely high-risk — most go to zero. Nothing here
+      signs or sends a trade; execution is from a wallet you control.</span>
+    </p>
+    <p class="mc-status" id="mc-status">Reading market…</p>
+
+    <div class="mc-bar">
+      <input id="mc-q" type="text" placeholder="Search symbol or paste a contract address…" autocomplete="off" />
+      <select id="mc-chain" aria-label="Chain filter">
+        <option value="">All chains</option>
+        <option value="solana">Solana</option>
+        <option value="ethereum">Ethereum</option>
+        <option value="base">Base</option>
+        <option value="bsc">BSC</option>
+        <option value="arbitrum">Arbitrum</option>
+      </select>
+      <button class="mc-btn" id="mc-do-search" type="button">Search</button>
+      <button class="mc-btn ghost" id="mc-do-trending" type="button">New &amp; boosted</button>
+    </div>
+
+    <div class="mc-grid">
+      <div>
+        <div class="mc-card">
+          <h2 id="mc-list-title">New &amp; boosted</h2>
+          <div id="mc-list"><p class="mc-empty">Loading…</p></div>
+        </div>
+      </div>
+      <div>
+        <div class="mc-card mc-detail" id="mc-detail">
+          <h2>Token</h2>
+          <p class="mc-empty">Pick a token to see its detail, watch it, or open a position.</p>
+        </div>
+      </div>
+    </div>
+
+    <div class="mc-card">
+      <h2>Watchlist</h2>
+      <div class="mc-chips" id="mc-watch"><span class="mc-empty">Nothing watched yet.</span></div>
+    </div>
+
+    <div class="mc-card">
+      <h2>Positions · marked to live price</h2>
+      <div id="mc-totals"></div>
+      <div id="mc-pos"><p class="mc-empty">No open positions.</p></div>
+    </div>
+
+    <div class="mc-card">
+      <h2>Solana swap quote · read-only</h2>
+      <div class="mc-q">
+        <input id="mc-qi" type="text" value="So11111111111111111111111111111111111111112" placeholder="input mint (default SOL)" />
+        <input id="mc-qo" type="text" placeholder="output mint (token address)" />
+        <input id="mc-qa" type="text" value="1000000000" placeholder="amount in smallest unit" />
+        <input id="mc-qs" type="number" value="50" min="1" max="5000" placeholder="slippage bps" />
+        <button class="mc-btn full" id="mc-do-quote" type="button">Get quote</button>
+      </div>
+      <div class="mc-qout" id="mc-qout"></div>
+      <p class="mc-warn">Amount is in the input token's smallest unit (SOL = lamports, 1 SOL = 1000000000). A quote is not a trade.</p>
+    </div>
+  </div>
+
+  <script is:inline>
+    const token = (() => { try { return localStorage.getItem('hakster_google_token') || localStorage.getItem('hakster_api_key') || ''; } catch { return ''; } })();
+    const $ = (id) => document.getElementById(id);
+    const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+
+    function money(v) {
+      if (v == null || !isFinite(v)) return '—';
+      const n = Number(v), a = Math.abs(n);
+      if (a >= 1e9) return '$' + (n / 1e9).toFixed(2) + 'B';
+      if (a >= 1e6) return '$' + (n / 1e6).toFixed(2) + 'M';
+      if (a >= 1e3) return '$' + (n / 1e3).toFixed(1) + 'K';
+      return '$' + n.toFixed(a < 1 ? 4 : 2);
+    }
+    function price(v) {
+      if (v == null || !isFinite(v)) return '—';
+      const n = Number(v);
+      if (n === 0) return '$0';
+      if (n >= 1) return '$' + n.toLocaleString(undefined, { maximumFractionDigits: 4 });
+      if (n >= 0.001) return '$' + n.toFixed(6).replace(/0+$/, '').replace(/\.$/, '');
+      return '$' + n.toPrecision(3);
+    }
+    function pct(v) {
+      if (v == null || !isFinite(v)) return '<span class="flat">—</span>';
+      const c = v > 0 ? 'up' : v < 0 ? 'down' : 'flat';
+      return '<span class="' + c + '">' + (v > 0 ? '+' : '') + Number(v).toFixed(2) + '%</span>';
+    }
+    const cls = (v) => (v > 0 ? 'up' : v < 0 ? 'down' : 'flat');
+
+    async function api(path, opts) {
+      if (!token) throw new Error('not signed in');
+      const res = await fetch(path, Object.assign({ headers: { 'x-api-key': token }, cache: 'no-store' }, opts || {}));
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.error || ('http ' + res.status));
+      return data;
+    }
+    const postJson = (path, body) => api(path, { method: 'POST', headers: { 'Content-Type': 'application/json', 'x-api-key': token }, body: JSON.stringify(body) });
+
+    let rows = [];
+    let selected = null;
+
+    function rowHtml(t) {
+      const sel = selected && selected.address === t.address && selected.chain === t.chain ? ' sel' : '';
+      const bs = (t.buys24 != null && t.sells24 != null) ? t.buys24 + '/' + t.sells24 : '—';
+      return '<div class="mc-row' + sel + '" data-chain="' + esc(t.chain) + '" data-addr="' + esc(t.address) + '">'
+        + '<div class="sym">' + esc(t.symbol || '?') + '<small>' + esc(t.name || '') + '</small></div>'
+        + '<div class="cell"><span class="k">Chain</span><span class="mc-chain">' + esc(t.chain || '?') + '</span></div>'
+        + '<div class="cell px"><span class="k">Price</span>' + price(t.priceUsd) + '</div>'
+        + '<div class="cell"><span class="k">24h</span>' + pct(t.chg && t.chg.h24) + '</div>'
+        + '<div class="cell"><span class="k">Liquidity</span>' + money(t.liquidityUsd) + '</div>'
+        + '<div class="cell"><span class="k">Vol 24h</span>' + money(t.vol24) + '</div>'
+        + '<div class="cell"><span class="k">Buys/Sells</span>' + esc(bs) + '</div>'
+        + '</div>';
+    }
+
+    function renderList(list, title) {
+      rows = list || [];
+      $('mc-list-title').textContent = title || 'Results';
+      const el = $('mc-list');
+      if (!rows.length) { el.innerHTML = '<p class="mc-empty">No tokens found.</p>'; return; }
+      el.innerHTML = rows.map(rowHtml).join('');
+      el.querySelectorAll('.mc-row').forEach((n) => {
+        n.addEventListener('click', () => {
+          const t = rows.find((r) => r.address === n.dataset.addr && r.chain === n.dataset.chain);
+          if (t) selectToken(t);
+        });
+      });
+    }
+
+    function barRow(label, v) {
+      const a = v == null ? 0 : Math.max(-100, Math.min(100, Math.abs(v)));
+      const w = Math.min(100, a);
+      const color = v > 0 ? '#34d399' : v < 0 ? '#f87171' : '#94a3b8';
+      const side = v < 0 ? 'right:0' : 'left:0';
+      return '<div class="mc-bar-row"><span>' + label + '</span>'
+        + '<span class="mc-bar-track"><span class="mc-bar-fill" style="' + side + ';width:' + w + '%;background:' + color + '"></span></span>'
+        + '<span class="' + cls(v) + '" style="text-align:right">' + (v == null ? '—' : (v > 0 ? '+' : '') + Number(v).toFixed(1) + '%') + '</span></div>';
+    }
+
+    function selectToken(t) {
+      selected = t;
+      document.querySelectorAll('.mc-row').forEach((n) => n.classList.toggle('sel', n.dataset.addr === t.address && n.dataset.chain === t.chain));
+      const links = [];
+      if (t.url) links.push('<a href="' + esc(t.url) + '" target="_blank" rel="noopener noreferrer">DexScreener ↗</a>');
+      (t.websites || []).forEach((u) => links.push('<a href="' + esc(u) + '" target="_blank" rel="noopener noreferrer">Website ↗</a>'));
+      const chg = t.chg || {};
+      $('mc-detail').innerHTML =
+        '<h2>Token</h2>'
+        + '<div class="dhead">' + (t.imageUrl ? '<img src="' + esc(t.imageUrl) + '" alt="" loading="lazy" />' : '')
+        + '<div><div class="nm">' + esc(t.symbol || '?') + '</div><div class="sm">' + esc(t.name || '') + ' · <span class="mc-chain">' + esc(t.chain || '?') + '</span></div></div></div>'
+        + '<div class="mc-kv">'
+        + '<div><div class="k">Price</div><div class="v">' + price(t.priceUsd) + '</div></div>'
+        + '<div><div class="k">24h</div><div class="v">' + pct(chg.h24) + '</div></div>'
+        + '<div><div class="k">Liquidity</div><div class="v">' + money(t.liquidityUsd) + '</div></div>'
+        + '<div><div class="k">FDV</div><div class="v">' + money(t.fdv) + '</div></div>'
+        + '<div><div class="k">Vol 24h</div><div class="v">' + money(t.vol24) + '</div></div>'
+        + '<div><div class="k">Buys/Sells</div><div class="v">' + (t.buys24 != null ? t.buys24 + '/' + t.sells24 : '—') + '</div></div>'
+        + '</div>'
+        + '<div class="mc-bars">' + barRow('5m', chg.m5) + barRow('1h', chg.h1) + barRow('6h', chg.h6) + barRow('24h', chg.h24) + '</div>'
+        + '<div class="mc-links">' + links.join('') + '</div>'
+        + '<div class="mc-act">'
+        + '<button class="mc-btn ghost" id="mc-addwatch" type="button">☆ Watch</button>'
+        + '<button class="mc-btn" id="mc-openpos" type="button">＋ Position</button>'
+        + '</div>';
+      $('mc-addwatch').addEventListener('click', () => addWatch(t));
+      $('mc-openpos').addEventListener('click', () => openPosition(t));
+    }
+
+    async function loadTrending() {
+      $('mc-status').textContent = 'Reading new & boosted tokens…';
+      try {
+        const d = await api('/api/admin/memecoins/trending?limit=40');
+        renderList(d.tokens, 'New & boosted');
+        $('mc-status').innerHTML = 'Live · <b>' + (d.tokens || []).length + '</b> tokens · read ' + String(d.at || '').slice(11, 19) + ' UTC';
+      } catch (e) { $('mc-status').textContent = 'Could not read market: ' + e.message; }
+    }
+
+    async function doSearch() {
+      const q = $('mc-q').value.trim();
+      const chain = $('mc-chain').value;
+      if (!q) { loadTrending(); return; }
+      $('mc-status').textContent = 'Searching ' + q + '…';
+      try {
+        const d = await api('/api/admin/memecoins/search?q=' + encodeURIComponent(q) + '&limit=40');
+        let list = d.tokens || [];
+        if (chain) list = list.filter((t) => t.chain === chain);
+        renderList(list, 'Results for "' + q + '"');
+        $('mc-status').innerHTML = 'Search · <b>' + list.length + '</b> result(s)';
+      } catch (e) { $('mc-status').textContent = 'Search failed: ' + e.message; }
+    }
+
+    async function addWatch(t) {
+      try {
+        await postJson('/api/admin/memecoins/watch', { chain: t.chain, address: t.address, symbol: t.symbol });
+        loadWatch();
+      } catch (e) { $('mc-status').textContent = 'Watch failed: ' + e.message; }
+    }
+
+    async function loadWatch() {
+      try {
+        const d = await api('/api/admin/memecoins/watch');
+        const w = d.watch || [];
+        const el = $('mc-watch');
+        if (!w.length) { el.innerHTML = '<span class="mc-empty">Nothing watched yet.</span>'; return; }
+        el.innerHTML = w.map((x) => {
+          const live = x.live;
+          const ch = live && live.chg ? live.chg.h24 : null;
+          return '<span class="mc-chip"><b>' + esc(x.symbol || '?') + '</b> '
+            + (live ? price(live.priceUsd) + ' ' + pct(ch) : '<span class="flat">—</span>')
+            + ' <button data-id="' + esc(x.id) + '" title="Remove">✕</button></span>';
+        }).join('');
+        el.querySelectorAll('button[data-id]').forEach((b) => b.addEventListener('click', async () => {
+          try { await api('/api/admin/memecoins/watch/' + encodeURIComponent(b.dataset.id), { method: 'DELETE' }); loadWatch(); } catch (e) { /* noop */ }
+        }));
+      } catch (e) { /* silent: watchlist is optional */ }
+    }
+
+    function openPosition(t) {
+      const qty = prompt('Quantity of ' + (t.symbol || 'this token') + ' you hold:');
+      if (qty == null) return;
+      const entry = prompt('Your entry price in USD per token:');
+      if (entry == null) return;
+      postJson('/api/admin/memecoins/positions', { chain: t.chain, address: t.address, symbol: t.symbol, qty: qty, entryPriceUsd: entry })
+        .then(() => loadPositions())
+        .catch((e) => { $('mc-status').textContent = 'Position failed: ' + e.message; });
+    }
+
+    async function loadPositions() {
+      try {
+        const d = await api('/api/admin/memecoins/positions');
+        const pos = d.positions || [];
+        const tot = d.totals || {};
+        $('mc-totals').innerHTML =
+          '<div class="mc-totals">'
+          + '<div><div class="t">Cost basis</div><div class="n">' + money(tot.costUsd) + '</div></div>'
+          + '<div><div class="t">Live value</div><div class="n">' + (tot.valueUsd == null ? '—' : money(tot.valueUsd)) + '</div></div>'
+          + '<div><div class="t">Unrealised P&amp;L</div><div class="n ' + cls(tot.pnlUsd) + '">' + (tot.pnlUsd == null ? '—' : (tot.pnlUsd > 0 ? '+' : '') + money(tot.pnlUsd)) + (tot.pnlPct != null ? ' <span style="font-size:12px">(' + (tot.pnlPct > 0 ? '+' : '') + tot.pnlPct.toFixed(1) + '%)</span>' : '') + '</div></div>'
+          + '<div><div class="t">Open</div><div class="n">' + (tot.count || 0) + '</div></div>'
+          + '</div>';
+        const el = $('mc-pos');
+        if (!pos.length) { el.innerHTML = '<p class="mc-empty">No open positions.</p>'; return; }
+        el.innerHTML = pos.map((p) => {
+          const pnl = p.pnl || {};
+          return '<div class="mc-pos">'
+            + '<div class="sym">' + esc(p.symbol || '?') + '<small>' + esc(p.chain) + ' · ' + esc(String(p.address).slice(0, 10)) + '…</small></div>'
+            + '<div><span class="k">Qty</span>' + Number(p.qty).toLocaleString() + '</div>'
+            + '<div><span class="k">Entry</span>' + price(p.entryPriceUsd) + '</div>'
+            + '<div><span class="k">Live</span>' + price(pnl.priceUsd) + '</div>'
+            + '<div><span class="k">P&amp;L</span><span class="' + cls(pnl.pnlUsd) + '">' + (pnl.pnlUsd == null ? '—' : (pnl.pnlUsd > 0 ? '+' : '') + money(pnl.pnlUsd) + (pnl.pnlPct != null ? ' (' + (pnl.pnlPct > 0 ? '+' : '') + pnl.pnlPct.toFixed(0) + '%)' : '')) + '</span></div>'
+            + '<button class="rm" data-id="' + esc(p.id) + '" title="Close/remove">✕</button>'
+            + '</div>';
+        }).join('');
+        el.querySelectorAll('.rm').forEach((b) => b.addEventListener('click', async () => {
+          try { await api('/api/admin/memecoins/positions/' + encodeURIComponent(b.dataset.id), { method: 'DELETE' }); loadPositions(); } catch (e) { /* noop */ }
+        }));
+      } catch (e) { $('mc-pos').innerHTML = '<p class="mc-empty">Positions unavailable: ' + esc(e.message) + '</p>'; }
+    }
+
+    async function doQuote() {
+      const q = { inputMint: $('mc-qi').value.trim(), outputMint: $('mc-qo').value.trim(), amount: $('mc-qa').value.trim(), slippageBps: $('mc-qs').value.trim() };
+      if (!q.outputMint) { $('mc-qout').innerHTML = '<span class="down">Paste an output token mint.</span>'; return; }
+      $('mc-qout').textContent = 'Quoting…';
+      try {
+        const d = await api('/api/admin/memecoins/quote?' + new URLSearchParams(q).toString());
+        const k = d.quote;
+        $('mc-qout').innerHTML = 'Out: <b>' + esc(k.outAmount || '—') + '</b> (min ' + esc(k.otherAmountThreshold || '—') + ')'
+          + ' · impact ' + (k.priceImpactPct == null ? '—' : Number(k.priceImpactPct).toFixed(3) + '%')
+          + (k.swapUsdValue != null ? ' · ≈' + money(k.swapUsdValue) : '')
+          + '<br>Route: ' + esc((k.route || []).map((r) => r.label + ' ' + (r.percent || '') + '%').join(' → '))
+          + '<br><span class="flat">' + esc(k.note || '') + '</span>';
+      } catch (e) { $('mc-qout').innerHTML = '<span class="down">' + esc(e.message) + '</span>'; }
+    }
+
+    $('mc-do-search').addEventListener('click', doSearch);
+    $('mc-q').addEventListener('keydown', (e) => { if (e.key === 'Enter') doSearch(); });
+    $('mc-do-trending').addEventListener('click', loadTrending);
+    $('mc-do-quote').addEventListener('click', doQuote);
+
+    loadTrending();
+    loadWatch();
+    loadPositions();
+    // Refresh live marks while the tab is visible; never a tight loop.
+    setInterval(() => { if (document.visibilityState === 'visible') { loadPositions(); loadWatch(); } }, 30000);
+  </script>
+</Layout>
