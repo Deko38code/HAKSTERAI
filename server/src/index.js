@@ -3167,13 +3167,18 @@ const PAID_PLAN_IDS = new Set(['starter', 'starter_plus', 'pro', 'enterprise']);
 // Basis, measured not guessed: the live ledger's 77 recorded calls average
 // 6,643 input + 523 output tokens, which at the cheapest paid lane's list
 // price ($0.28/M in, $0.42/M out) is $0.00208 a call, so 5:1 allows
-// net / $0.0104 calls a month. Each cap is sized against the CHEAPEST way that
-// plan can be bought, so no billing cycle can drive a plan below 5:1:
+// net / $0.0104 calls a month. Each cap is sized against the cheapest way that
+// plan can be bought, so every plan clears 5:1 at a typical month. Two WORST-case
+// months sit below the floor (measured 2026-11-30, both still profitable) and are
+// named at the end of this list — the price audit reports them, and a cap change
+// there is the owner's call, never an automatic one:
 //   lite        net $3.00   -> 280 calls   (5.15:1)
 //   starter     net $9.99   -> 900 calls   (5.34:1)
 //   starter_plus intro $6.44 -> net $5.99  -> 570 calls (5.05:1)  [intro month is the cheapest month]
 //   pro         yearly $300.44 -> net $299.99/12 -> 2,300 calls (5.24:1)
 //   enterprise  net $99.99  -> 9,000 calls (5.34:1)
+//   enterprise  intro $50.22 -> net $49.77 -> 9,000 calls (2.66:1)  [half-off FIRST month only]
+//   try_me      $16.45, 50/day -> a 31-day month is 1,550 calls (4.96:1)  [longest month, not 30.4]
 // Every cap is far above real use: the heaviest account on this box has made
 // 53 calls in a month, so a normal user never meets the ceiling. A capped plan
 // that runs out draws bought token-pack credits first, then answers 402 with

@@ -37,6 +37,11 @@ const LIST_OUT_USD_PER_MTOK = 0.42;
 const CATALOG_CALL = { inTok: 6643, outTok: 523 };
 // A per-day allowance plan is annualised at the same 30.4 days the catalog note used.
 const DAYS_PER_MONTH = 30.4;
+// The longest month a customer can be metered for. A per-day allowance resets on the calendar,
+// so the worst case a plan can be charged for is 31 days — not the 30.4-day average. Using the
+// average understates the worst month by ~2 %, which is enough to hide a price sitting on the
+// floor (Try Me Now: 1,520 calls at 5.06:1 becomes 1,550 at 4.96:1).
+const MAX_DAYS_IN_MONTH = 31;
 
 function listCostPerCall(inTok, outTok) {
   const t = (Number(inTok) || 0) * (LIST_IN_USD_PER_MTOK / 1e6)
@@ -55,12 +60,15 @@ const BASES = {
  * Mirrors planCallLimit / planDailyCallLimit / the per-seat seat override in index.js, so the
  * audit and the enforcement can never disagree.
  */
-function monthlyAllowance(plan, price, callLimits) {
+function monthlyAllowance(plan, price, callLimits, daysInMonth) {
   if (!plan || !price || typeof price !== 'object') return null;
   const seats = Math.round(Number(price.fixedSeats) || 0);
   if (seats > 0) return seats * (Math.round(Number(price.seatsIncluded) || 0) || 1000);
   const perDay = Number(price.callsPerDay);
-  if (Number.isFinite(perDay) && perDay > 0) return Math.round(perDay * DAYS_PER_MONTH);
+  if (Number.isFinite(perDay) && perDay > 0) {
+    const days = Number.isFinite(daysInMonth) && daysInMonth > 0 ? daysInMonth : DAYS_PER_MONTH;
+    return Math.round(perDay * days);
+  }
   if (Number.isFinite(price.tokens) && price.tokens > 0) return Number(price.tokens);
   // Plans without a token count are capped by plan id; tracker plans enforce their accountPlan.
   const ids = [String(plan.id || '').toLowerCase(), String(plan.accountPlan || '').toLowerCase()];
@@ -109,6 +117,9 @@ function auditCatalog(catalog, callLimits, measured) {
       const netCents = Math.max(0, shelfCents - fee);
       const monthlyNetCents = netCents / months;
       const calls = monthlyAllowance(plan, price, callLimits);
+      // The most calls the plan can be metered for in one billing month: a 31-day month for a
+      // per-day allowance, otherwise the monthly cap itself.
+      const worstCalls = monthlyAllowance(plan, price, callLimits, MAX_DAYS_IN_MONTH);
       const perBasis = {};
       for (const [key, b] of Object.entries(bases)) {
         const monthlyCostUsd = calls == null ? null : calls * b.perCallUsd;
@@ -125,13 +136,23 @@ function auditCatalog(catalog, callLimits, measured) {
 
       // The cheapest month a customer can buy: the intro month when a coupon exists, otherwise
       // the price itself. A discount that breaks the floor is a real finding, not a footnote.
-      const introCents = Number(price.introAmount) > 0 ? Number(price.introAmount) : null;
+      // An intro is one invoice, so it only applies to a monthly price; a yearly price that
+      // carried an introAmount would be a one-month price divided by twelve — refused, not
+      // silently understated, and the row says why.
+      const introRaw = Number(price.introAmount) > 0 ? Number(price.introAmount) : null;
+      const introCents = introRaw != null && months === 1 ? Math.min(introRaw, shelfCents) : null;
+      const introIgnored = introRaw != null && introCents == null;
       const worstShelfCents = introCents != null ? Math.min(introCents, shelfCents) : shelfCents;
       const worstMonthlyNetCents = Math.max(0, worstShelfCents - CARD_FEE_CENTS) / months;
-      const worstCatalogCost = calls == null ? null : calls * bases.catalog.perCallUsd;
+      const worstCatalogCost = worstCalls == null ? null : worstCalls * bases.catalog.perCallUsd;
       const worstRatio = worstCatalogCost == null || worstCatalogCost === 0 ? null : (worstMonthlyNetCents / 100) / worstCatalogCost;
-      const worstMeasuredCost = calls == null ? null : calls * bases.measured.perCallUsd;
+      const worstMeasuredCost = worstCalls == null ? null : worstCalls * bases.measured.perCallUsd;
       const worstMeasuredRatio = worstMeasuredCost == null || worstMeasuredCost === 0 ? null : (worstMonthlyNetCents / 100) / worstMeasuredCost;
+      const worstWhy = introIgnored
+        ? 'introAmount on a yearly price is not a monthly price — ignored, not divided by 12'
+        : introCents != null
+          ? `intro month ${(introCents / 100).toFixed(2)}`
+          : (worstCalls != null && calls != null && worstCalls !== calls ? `${MAX_DAYS_IN_MONTH}-day month, ${worstCalls} calls` : null);
 
       rows.push({
         plan: plan.id,
@@ -150,11 +171,14 @@ function auditCatalog(catalog, callLimits, measured) {
         worstMonth: {
           shelfCents: worstShelfCents,
           netCents: Math.max(0, worstShelfCents - CARD_FEE_CENTS),
+          calls: worstCalls,
+          introCents,
+          why: worstWhy,
           ratio: worstRatio == null ? null : Number(worstRatio.toFixed(2)),
           verdict: worstRatio == null ? 'UNKNOWN' : verdictFor(worstRatio),
           measuredRatio: worstMeasuredRatio == null ? null : Number(worstMeasuredRatio.toFixed(2)),
           measuredVerdict: worstMeasuredRatio == null ? 'UNKNOWN' : verdictFor(worstMeasuredRatio),
-          note: introCents != null ? `intro month ${(introCents / 100).toFixed(2)}` : null,
+          note: worstWhy,
         },
         verdict: perBasis.catalog.verdict,
         measuredVerdict: perBasis.measured.verdict,
@@ -166,9 +190,14 @@ function auditCatalog(catalog, callLimits, measured) {
   const paid = rows.filter((r) => r.shelfCents > 0);
   const freeRows = rows.filter((r) => r.shelfCents === 0);
 
-  const belowFloor = paid.filter((r) => r.verdict !== 'PROFIT');
+  // A verdict of UNKNOWN means the plan has no allowance to audit (it is already listed in
+  // `uncapped`). Counting it as "below floor" reports a missing cap as a thin margin — two
+  // different problems, and one of them is not a price problem at all.
+  const belowFloor = paid.filter((r) => r.verdict === 'THIN' || r.verdict === 'LOSS');
+  const thinAtMeasured = paid.filter((r) => r.measuredVerdict === 'THIN');
   const belowMeasured = paid.filter((r) => r.measuredVerdict === 'LOSS');
-  const introBelowFloor = paid.filter((r) => r.worstMonth.verdict !== 'PROFIT');
+  const worstMonthBelowFloor = paid.filter((r) => r.worstMonth.verdict === 'THIN' || r.worstMonth.verdict === 'LOSS');
+  const introBelowFloor = worstMonthBelowFloor.filter((r) => r.worstMonth.introCents != null);
   const introLossAtMeasured = paid.filter((r) => r.worstMonth.measuredVerdict === 'LOSS');
 
   return {
@@ -188,14 +217,20 @@ function auditCatalog(catalog, callLimits, measured) {
       freePrices: freeRows.length,
       profitAtCatalogBasis: paid.filter((r) => r.verdict === 'PROFIT').length,
       thinAtCatalogBasis: belowFloor.length,
+      thinAtMeasuredBasis: thinAtMeasured.length,
       lossAtMeasuredBasis: belowMeasured.length,
+      worstMonthBelowFloor: worstMonthBelowFloor.length,
       introBelowFloor: introBelowFloor.length,
       introLossAtMeasured: introLossAtMeasured.length,
-      anyLoss: paid.some((r) => r.verdict === 'LOSS' || r.measuredVerdict === 'LOSS') || introLossAtMeasured.length > 0,
+      anyLoss: paid.some((r) => r.verdict === 'LOSS' || r.measuredVerdict === 'LOSS')
+        || worstMonthBelowFloor.some((r) => r.worstMonth.verdict === 'LOSS')
+        || introLossAtMeasured.length > 0,
       uncapped: rows.filter((r) => r.monthlyCalls == null).map((r) => r.price),
     },
     belowFloor: belowFloor.map(slimRow),
     belowMeasured: belowMeasured.map(slimRow),
+    thinAtMeasured: thinAtMeasured.map(slimRow),
+    worstMonthBelowFloor: worstMonthBelowFloor.map(slimRow),
     introBelowFloor: introBelowFloor.map(slimRow),
     introLossAtMeasured: introLossAtMeasured.map(slimRow),
     freeTier: freeRows.map((r) => ({

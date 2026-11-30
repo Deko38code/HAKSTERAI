@@ -748,14 +748,24 @@ import Layout from '../../layouts/Layout.astro';
             row('Cash basis (our lanes)', '$0.00/call · ' + esc(pa.bases.cash.label), 'deepseek-v4.1-flash:cloud quota + Codex Pro') +
             row('Measured calls / cash cost', compact(pa.measured.calls) + ' calls · ' + money(Math.round(pa.measured.recordedCostUsd * 100)) + ' recorded') +
             row('Profit at the catalog basis', pa.summary.profitAtCatalogBasis + ' of ' + pa.summary.paidPrices) +
-            row('Any price losing money', pa.summary.anyLoss ? 'YES — see below' : 'no', 'on any of the three bases') +
-            (pa.summary.introBelowFloor
-              ? '<h3 style="margin-top:12px;">Intro months below the floor <span class="pl-badge off">' + pa.summary.introBelowFloor + '</span></h3>' +
-                '<ul class="pl-list">' + pa.introBelowFloor.map(function (r) {
-                  return '<li><strong>' + esc(r.price) + '</strong>: worst month ' + ratioText(r.worstMonth.ratio) +
+            row('At this box&rsquo;s measured call size',
+              (pa.summary.thinAtMeasuredBasis == null ? 'pending — the running server predates this reading' : pa.summary.thinAtMeasuredBasis + ' of ' + pa.summary.paidPrices + ' between 1:1 and 5:1'),
+              (pa.bases && pa.bases.measured) ? 'list price at the call size we actually serve, not the size the caps were set at' : '') +
+            row('Worst-case buyable month',
+              (pa.summary.worstMonthBelowFloor == null ? 'pending — the running server predates this reading' : pa.summary.worstMonthBelowFloor + ' below the floor'),
+              'an intro month or a 31-day allowance — the longest month, never the average') +
+            row('Any price losing money', pa.summary.anyLoss ? 'YES — see below' : 'no', 'on any of the three bases, worst month included') +
+            ((pa.worstMonthBelowFloor || []).length
+              ? '<h3 style="margin-top:12px;">Worst-case months below the floor <span class="pl-badge off">' + pa.worstMonthBelowFloor.length + '</span></h3>' +
+                '<ul class="pl-list">' + pa.worstMonthBelowFloor.map(function (r) {
+                  return '<li><strong>' + esc(r.price) + '</strong>: ' + ratioText(r.worstMonth.ratio) +
                     ' at the catalog basis' + (r.worstMonth.measuredRatio != null ? ', ' + ratioText(r.worstMonth.measuredRatio) + ' at this box\'s measured call size' : '') +
-                    ' (' + esc(r.worstMonth.note || 'intro') + ', ' + money(r.worstMonth.netCents) + ' net vs ' + compact(r.monthlyCalls) + ' calls)' +
-                    (r.worstMonth.measuredVerdict === 'LOSS' ? ' — <strong>LOSES MONEY</strong> at the measured basis' : ' — still profitable, below the ' + pa.floorRatio + ':1 policy floor, an acquisition cost and the owner\'s call') + '.</li>';
+                    ' (' + esc(r.worstMonth.why || 'worst month') + ', ' + money(r.worstMonth.netCents) + ' net vs ' + compact(r.worstMonth.calls) + ' calls)' +
+                    (r.worstMonth.measuredVerdict === 'LOSS'
+                      ? ' — <strong>LOSES MONEY</strong> at the measured basis'
+                      : (r.worstMonth.verdict === 'LOSS'
+                        ? ' — <strong>LOSES MONEY</strong>'
+                        : ' — still profitable, below the ' + pa.floorRatio + ':1 policy floor, and the owner\'s call; this audit never changes a cap')) + '.</li>';
                 }).join('') + '</ul>'
               : '') +
             '<h3 style="margin-top:12px;">Every price</h3>' +

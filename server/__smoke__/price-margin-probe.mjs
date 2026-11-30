@@ -73,6 +73,23 @@ ok(fx.rows.find((r) => r.price === 'lite_monthly').bases.cash.infinite === true,
 ok(fx.rows.find((r) => r.price === 'starter_plus_monthly').worstMonth.measuredVerdict != null, 'fixture: intro month is stress-tested on the measured basis too');
 ok(near(pm.listCostPerCall(6643, 523), 0.00208, 0.00001), 'fixture: catalog basis is $0.00208/call', String(pm.listCostPerCall(6643, 523)));
 ok(pm.verdictFor(5) === 'PROFIT' && pm.verdictFor(4.99) === 'THIN' && pm.verdictFor(0.99) === 'LOSS', 'fixture: verdict bands');
+// The worst-case month is the calendar's longest, not the average month.
+ok(byId.try_me_monthly.worstMonth.calls === 1550, 'fixture: worst-case month gives 50/day x 31 days, not the 30.4 average', String(byId.try_me_monthly.worstMonth.calls));
+ok(byId.try_me_monthly.worstMonth.verdict === 'THIN' && byId.try_me_monthly.verdict === 'PROFIT',
+  'fixture: Try Me Now is PROFIT at the average month and below the floor at the 31-day month');
+// A plan with no allowance is reported as uncapped, never as a thin margin.
+const uncappedFx = pm.auditCatalog([{ id: 'novel', name: 'Novel', prices: [{ id: 'novel_monthly', amount: 500, billingCycle: 'monthly' }] }], {}, measured);
+ok(uncappedFx.belowFloor.length === 0 && uncappedFx.summary.uncapped.length === 1,
+  'fixture: an uncapped price is reported as uncapped, not as below floor',
+  `belowFloor ${uncappedFx.belowFloor.length}, uncapped ${uncappedFx.summary.uncapped.length}`);
+// The measured basis is the strictest reading; a 1:1–5:1 price there must be surfaced.
+ok(byId.lite_monthly.measuredVerdict === 'THIN' && fx.thinAtMeasured.some((r) => r.price === 'lite_monthly'),
+  'fixture: a price between 1:1 and 5:1 at the measured basis is listed, not only a loss');
+// A one-month intro on a yearly price cannot become a monthly price by dividing by twelve.
+const yearlyIntroFx = pm.auditCatalog([{ id: 'yr', name: 'Yearly', prices: [{ id: 'yr_yearly', amount: 120000, billingCycle: 'yearly', introAmount: 6000, tokens: 100 }] }], {}, measured);
+ok(yearlyIntroFx.rows[0].worstMonth.introCents === null && /not divided by 12/.test(yearlyIntroFx.rows[0].worstMonth.why || ''),
+  'fixture: a yearly price carrying an introAmount is refused, not silently divided by 12',
+  String(yearlyIntroFx.rows[0].worstMonth.why));
 
 // ── 2. the real catalog ─────────────────────────────────────────────────────
 function liftCatalog() {
@@ -109,6 +126,16 @@ try {
     real.belowFloor.map((r) => `${r.price} ${r.bases.catalog.ratio}:1`).join(', '));
   ok(real.summary.uncapped.length === 0, 'real: every priced plan has a call allowance (no Infinity cap)',
     real.summary.uncapped.join(', '));
+  // Pinned worst months: the only prices that fall below the 5:1 floor on their CHEAPEST buyable
+  // month today. A new entry means a cap or a discount changed — it must be a deliberate edit of
+  // this list with a reason, never a silent pass (§10, §13, §50.1).
+  const KNOWN_WORST_MONTHS = ['enterprise_monthly', 'try_me_monthly'];
+  const worstNames = real.worstMonthBelowFloor.map((r) => r.price).sort();
+  ok(JSON.stringify(worstNames) === JSON.stringify(KNOWN_WORST_MONTHS),
+    'real: the sub-floor worst months are exactly the two known ones',
+    worstNames.join(', ') || 'none');
+  ok(real.worstMonthBelowFloor.every((r) => r.worstMonth.verdict !== 'LOSS'),
+    'real: no worst-case month loses money');
   ok(real.rows.filter((r) => r.shelfCents > 0).every((r) => r.cashVerdict === 'PROFIT'), 'real: every price is profitable on the cash basis');
 } catch (err) {
   ok(false, 'real: catalog lifted and audited', err.message);
@@ -125,9 +152,10 @@ if (json) {
     console.log(`prices: ${real.summary.prices} (paid ${real.summary.paidPrices}, free ${real.summary.freePrices})`);
     console.log(`bases: catalog $${real.bases.catalog.perCallUsd}/call · measured $${real.bases.measured.perCallUsd}/call (${real.measured.avgInTok} in / ${real.measured.avgOutTok} out, ${real.measured.calls} calls, $${real.measured.recordedCostUsd} cash) · cash $0`);
     console.log(`clears 5:1 at catalog basis: ${real.summary.profitAtCatalogBasis}/${real.summary.paidPrices}`);
-    if (real.introBelowFloor.length) {
-      console.log('intro months below the floor:');
-      for (const r of real.introBelowFloor) console.log(`  ${r.price.padEnd(26)} worst month ${r.worstMonth.ratio}:1 (${r.worstMonth.note})`);
+    console.log(`between 1:1 and 5:1 at this box's measured call size: ${real.summary.thinAtMeasuredBasis}/${real.summary.paidPrices}`);
+    if (real.worstMonthBelowFloor.length) {
+      console.log('worst-case buyable months below the floor:');
+      for (const r of real.worstMonthBelowFloor) console.log(`  ${r.price.padEnd(26)} ${r.worstMonth.ratio}:1 (${r.worstMonth.why})`);
     }
     if (real.belowFloor.length) {
       console.log('below 5:1 at catalog basis:');
