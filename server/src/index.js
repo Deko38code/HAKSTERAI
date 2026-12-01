@@ -4101,7 +4101,7 @@ app.get('/api/skills/catalog', (_req, res) => {
   }
 });
 
-app.get('/api/agent/capabilities', (_req, res) => {
+app.get('/api/agent/capabilities', async (_req, res) => {
   const firecrawlKeyCount = getFirecrawlKeys().length;
   const defaultAgent = getHaksterModelConfig();
   const osInfo = { name: os.type(), version: os.release(), arch: os.arch() };
@@ -4113,11 +4113,12 @@ app.get('/api/agent/capabilities', (_req, res) => {
   ];
   const localTools = {};
   try {
-    const { execFileSync } = require('child_process');
+    const { execFile: execFileCb } = require('child_process');
+    const execFileP = require('util').promisify(execFileCb);
     for (const name of localToolNames) {
       try {
         const safeName = name.replace(/'/g, "'\\''");
-        const rawPath = execFileSync('/bin/sh', ['-lc', `command -v '${safeName}'`], { encoding: 'utf8', timeout: 1000, stdio: ['ignore', 'pipe', 'ignore'] });
+        const { stdout: rawPath } = await execFileP('/bin/sh', ['-lc', `command -v '${safeName}'`], { encoding: 'utf8', timeout: 1000, stdio: ['ignore', 'pipe', 'ignore'] });
         const toolPath = rawPath.split('\n').map(s => s.trim()).find(s => s.startsWith('/') && !s.includes(' ')) || '';
         localTools[name] = { installed: Boolean(toolPath), path: toolPath || null };
       } catch {
@@ -11659,8 +11660,9 @@ app.get('/api/fingerprint', (req, res) => {
 });
 
 // ── Pentester Agent API ──
-const { execSync } = require('child_process');
-app.post('/api/pentester/run', requireOwner, (req, res) => {
+const { execFile: execFileCb } = require('child_process');
+const execFileP = require('util').promisify(execFileCb);
+app.post('/api/pentester/run', requireOwner, async (req, res) => {
   const target = (req.body && req.body.target) || '';
   if (!target) return res.status(400).json({ error: 'target required' });
 
@@ -11669,7 +11671,7 @@ app.post('/api/pentester/run', requireOwner, (req, res) => {
 
   const scriptDir = path.join(__dirname, '..', '..', 'scripts');
   try {
-    const raw = execSync(`cd ${JSON.stringify(scriptDir)} && python3 pentester_agent.py ${JSON.stringify(target)} 2>&1`, {
+    const { stdout: raw } = await execFileP('/bin/sh', ['-c', `cd ${JSON.stringify(scriptDir)} && python3 pentester_agent.py ${JSON.stringify(target)} 2>&1`], {
       encoding: 'utf-8',
       timeout: 60000,
       maxBuffer: 1024 * 1024 * 10,
@@ -11685,7 +11687,7 @@ app.post('/api/pentester/run', requireOwner, (req, res) => {
 });
 
 // ── Pentester tools (real implementations) ──
-app.post('/api/pentester/scan', requireOwner, (req, res) => {
+app.post('/api/pentester/scan', requireOwner, async (req, res) => {
   const { target, tool } = req.body || {};
   if (!target) return res.status(400).json({ error: 'target required' });
 
@@ -11702,17 +11704,17 @@ app.post('/api/pentester/scan', requireOwner, (req, res) => {
   if (!cmd) return res.status(400).json({ error: `Unknown tool: ${tool}. Available: ${Object.keys(allowedTools).join(', ')}` });
 
   try {
-    const output = execSync(cmd, { encoding: 'utf-8', timeout: 120000, maxBuffer: 1024 * 1024 * 10 });
+    const { stdout: output } = await execFileP('/bin/sh', ['-c', cmd], { encoding: 'utf-8', timeout: 120000, maxBuffer: 1024 * 1024 * 10 });
     res.json({ ok: true, tool, target, output });
   } catch (err) {
     res.json({ ok: true, tool, target, output: err.stdout || err.message });
   }
 });
 
-app.get('/api/pentester/fingerprint', requireOwner, (req, res) => {
+app.get('/api/pentester/fingerprint', requireOwner, async (req, res) => {
   try {
     const scriptDir = path.join(__dirname, '..', '..', 'scripts');
-    const raw = execSync(`cd ${JSON.stringify(scriptDir)} && python3 pentester_fingerprint.py 2>&1`, {
+    const { stdout: raw } = await execFileP('/bin/sh', ['-c', `cd ${JSON.stringify(scriptDir)} && python3 pentester_fingerprint.py 2>&1`], {
       encoding: 'utf-8',
       timeout: 10000,
     });

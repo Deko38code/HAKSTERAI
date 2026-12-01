@@ -1673,11 +1673,28 @@ function codexCliEnv() {
 }
 
 let _codexCliBinCache = null;
+// Availability is a filesystem check, never a child process: `command -v` in a
+// shell blocked the whole event loop for up to 5 s on the first call (2026-12-02
+// server-freeze diagnosis). Same answer, same cache, no blocking.
+function whichSync(name, pathEnv) {
+  const dirs = String(pathEnv || process.env.PATH || '').split(path.delimiter).filter(Boolean);
+  for (const dir of dirs) {
+    const full = path.join(dir, name);
+    try {
+      fs.accessSync(full, fs.constants.X_OK);
+      if (fs.statSync(full).isFile()) return full;
+    } catch { /* not this dir */ }
+  }
+  return '';
+}
 function codexCliAvailable() {
   if (_codexCliBinCache !== null) return _codexCliBinCache;
   try {
-    const out = require('child_process').execFileSync('sh', ['-c', 'command -v codex'], { env: codexCliEnv(), timeout: 5000 }).toString().trim();
-    _codexCliBinCache = Boolean(out);
+    const bin = path.join(CLAUDE_CLI_HOME, '.local', 'bin', 'codex');
+    let found = '';
+    try { fs.accessSync(bin, fs.constants.X_OK); found = bin; } catch {}
+    if (!found) found = whichSync('codex', codexCliEnv().PATH);
+    _codexCliBinCache = Boolean(found);
   } catch { _codexCliBinCache = false; }
   return _codexCliBinCache;
 }
@@ -4358,6 +4375,36 @@ function rewriteSudoWithAskpass(command) {
   return { command: rewritten, askpass };
 }
 
+// Async replacement for execFileSync when the child reads stdin (git apply takes
+// the patch on stdin). `execFile` has no `input` option, so this wraps spawn —
+// the point is that the event loop is never blocked (2026-12-02 server freeze).
+function gitApplyAsync(argsArr, cwd, patchText) {
+  const { spawn } = require('child_process');
+  return new Promise((resolve, reject) => {
+    let settled = false;
+    let timer = null;
+    let stdout = '';
+    let stderr = '';
+    const child = spawn('git', argsArr, { cwd });
+    const finish = (err) => {
+      if (settled) return;
+      settled = true;
+      if (timer) clearTimeout(timer);
+      if (err) reject(Object.assign(err, { stdout, stderr }));
+      else resolve({ stdout, stderr });
+    };
+    timer = setTimeout(() => {
+      try { child.kill('SIGKILL'); } catch {}
+      finish(new Error('git apply timed out after 10s'));
+    }, 10000);
+    child.stdout.on('data', (d) => { stdout += d; });
+    child.stderr.on('data', (d) => { stderr += d; });
+    child.on('error', (e) => finish(e));
+    child.on('close', (code) => finish(code === 0 ? null : new Error(`git apply exited with code ${code}`)));
+    try { child.stdin.end(patchText); } catch (e) { finish(e); }
+  });
+}
+
 async function executeAgentTool(name, args, cwd, provider, model, onStream, allowedCommands, approvalMode) {
   const fs = require('fs');
   const path = require('path');
@@ -4465,7 +4512,8 @@ async function executeAgentTool(name, args, cwd, provider, model, onStream, allo
       }
       case 'search_files': {
         const dirPath = resolveSafe(args.path || '.');
-        const { execFileSync } = require('child_process');
+        const { execFile: execFileCb } = require('child_process');
+        const execFileP = require('util').promisify(execFileCb);
         const maxResults = args.maxResults || 50;
         const pattern = args.pattern || args.query || '';
         if (!pattern) return 'Error: pattern or query is required';
@@ -4473,7 +4521,7 @@ async function executeAgentTool(name, args, cwd, provider, model, onStream, allo
         const mode = args.mode || (looksLikeGlob ? 'files' : 'content');
         if (mode === 'content' || mode === 'grep') {
           try {
-            const out = execFileSync('rg', ['--line-number', '--color', 'never', '--hidden', '-g', '!node_modules/**', '-g', '!.git/**', '-g', '!dist/**', '-g', '!build/**', '-g', '!coverage/**', '--max-count', '50', '--max-filesize', '1M', '--', pattern, dirPath], { encoding: 'utf8', timeout: 10000, maxBuffer: 1024 * 1024 });
+            const { stdout: out } = await execFileP('rg', ['--line-number', '--color', 'never', '--hidden', '-g', '!node_modules/**', '-g', '!.git/**', '-g', '!dist/**', '-g', '!build/**', '-g', '!coverage/**', '--max-count', '50', '--max-filesize', '1M', '--', pattern, dirPath], { encoding: 'utf8', timeout: 10000, maxBuffer: 1024 * 1024 });
             const lines = out.split('\n').slice(0, maxResults);
             return lines.join('\n') || '(no matches found)';
           } catch (e) {
@@ -4482,7 +4530,7 @@ async function executeAgentTool(name, args, cwd, provider, model, onStream, allo
         } else {
           // files mode — find by name pattern
           try {
-            const out = execFileSync('rg', ['--files', '--hidden', '-g', pattern, '-g', '!node_modules/**', '-g', '!.git/**', '-g', '!dist/**', '-g', '!build/**', '-g', '!coverage/**', dirPath], { encoding: 'utf8', timeout: 10000, maxBuffer: 1024 * 1024 });
+            const { stdout: out } = await execFileP('rg', ['--files', '--hidden', '-g', pattern, '-g', '!node_modules/**', '-g', '!.git/**', '-g', '!dist/**', '-g', '!build/**', '-g', '!coverage/**', dirPath], { encoding: 'utf8', timeout: 10000, maxBuffer: 1024 * 1024 });
             const lines = out.split('\n').filter(Boolean).slice(0, maxResults);
             return lines.join('\n') || '(no files found)';
           } catch (e) {
@@ -4494,20 +4542,8 @@ async function executeAgentTool(name, args, cwd, provider, model, onStream, allo
         if (!args.patch || typeof args.patch !== 'string') return 'Error: patch is required';
         const patchCwd = args.cwd ? path.resolve(cwd, args.cwd) : cwd;
         try {
-          execFileSync('git', ['-c', `safe.directory=${patchCwd}`, 'apply', '--check', '--whitespace=nowarn', '-'], {
-            cwd: patchCwd,
-            input: args.patch,
-            encoding: 'utf8',
-            timeout: 10000,
-            maxBuffer: 1024 * 1024,
-          });
-          execFileSync('git', ['-c', `safe.directory=${patchCwd}`, 'apply', '--whitespace=nowarn', '-'], {
-            cwd: patchCwd,
-            input: args.patch,
-            encoding: 'utf8',
-            timeout: 10000,
-            maxBuffer: 1024 * 1024,
-          });
+          await gitApplyAsync(['-c', `safe.directory=${patchCwd}`, 'apply', '--check', '--whitespace=nowarn', '-'], patchCwd, args.patch);
+          await gitApplyAsync(['-c', `safe.directory=${patchCwd}`, 'apply', '--whitespace=nowarn', '-'], patchCwd, args.patch);
           return `Applied patch in ${patchCwd}`;
         } catch (e) {
           const msg = [e.message, e.stdout, e.stderr].filter(Boolean).join('\n').trim();
@@ -5025,11 +5061,13 @@ async function executeAgentTool(name, args, cwd, provider, model, onStream, allo
                 req.on('timeout', () => { req.destroy(new Error('DuckDuckGo fallback timed out')); });
               });
             } catch (_) {
-              const { execFileSync } = require('child_process');
-              result = execFileSync('curl', ['-sL', '--max-time', '15', '-A', 'Mozilla/5.0', url], {
+              const { execFile: execFileCb } = require('child_process');
+              const execFileP = require('util').promisify(execFileCb);
+              const { stdout: curlOut } = await execFileP('curl', ['-sL', '--max-time', '15', '-A', 'Mozilla/5.0', url], {
                 encoding: 'utf8',
                 maxBuffer: 2 * 1024 * 1024,
               });
+              result = curlOut;
             }
             const resultRegex = /<a[^>]+class="result__a"[^>]*>([\s\S]*?)<\/a>/g;
             const snippetRegex = /<a[^>]+class="result__snippet"[^>]*>([\s\S]*?)<\/a>/g;
