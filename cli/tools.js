@@ -151,12 +151,17 @@ function normalizeTimeoutMs(value, fallbackMs = 60000) {
 }
 
 // ── runCmd — execute via persistent shell ──────────────────────────────────
-function runCmd(cmd, cwd) {
-  return pshell.run(cmd, { timeout: 30000 });
+function runCmd(cmd, cwd, timeoutMs = 60000) {
+  return pshell.run(cmd, { timeout: Math.max(1000, Number(timeoutMs) || 60000) });
 }
 
 // ── runCmdStream — streaming output, live like Claude Code ─────────────────
-function runCmdStream(cmd, cwd) {
+// timeoutMs is the caller's own budget. The backstop below must outlive it: a
+// fixed 120 s backstop killed every command that asked for more (a 300 s build
+// died at 120 s and reported "timeout"), so the backstop is now the budget plus
+// a 15 s grace for the inner `timeout` to land first.
+function runCmdStream(cmd, cwd, timeoutMs = 60000) {
+  const budgetMs = Math.min(Math.max(Number(timeoutMs) || 60000, 1000), 600000);
   return new Promise(resolve => {
     const aliasDefs = Object.entries(pshell.aliases()).map(([k,v]) => `alias ${k}=${JSON.stringify(v)}`).join(';');
     const envExports = Object.entries(pshell.env()).map(([k,v]) => `${k}=${JSON.stringify(v)}`).join(' ');
@@ -168,7 +173,7 @@ function runCmdStream(cmd, cwd) {
 
     const child = spawn('bash', ['-c', fullCmd], {
       cwd: pshell.cwd(),
-      stdio: ['inherit', 'pipe', 'pipe'],
+      stdio: ['ignore', 'pipe', 'pipe'],
       env: mergedEnv,
       detached: true, // own process group -> timeout kills the whole tree, not just bash
     });
@@ -191,8 +196,8 @@ function runCmdStream(cmd, cwd) {
     backstop = setTimeout(() => {
       killGroup('SIGTERM');
       setTimeout(() => killGroup('SIGKILL'), 1000);
-      settle({ stdout: stdout.trim(), stderr: 'timeout', code: 124 });
-    }, 120000);
+      settle({ stdout: stdout.trim(), stderr: `Command timed out after ${Math.round(budgetMs / 1000)}s (killed)`, code: 124 });
+    }, budgetMs + 15000);
   });
 }
 
@@ -703,7 +708,7 @@ async function cliExecuteTool(name, args, trustCfg) {
         const target = JSON.stringify(searchPath);
         const ext = args.ext ? `--include="*.${args.ext}"` : '';
         const maxR = args.maxResults || 500;
-        const r = await runCmd(`grep -r -n ${ext} -E ${JSON.stringify(pattern)} ${target} 2>/dev/null | head -${maxR}`);
+        const r = await runCmd(`grep -r -n ${ext} -E ${JSON.stringify(pattern)} ${target} 2>/dev/null | head -${maxR}`, null, 60000);
         return { ok: true, output: r.stdout || 'No matches', error: null };
       }
 
@@ -713,7 +718,7 @@ async function cliExecuteTool(name, args, trustCfg) {
         const dir = JSON.stringify(args.dir || HOME);
         const pat = JSON.stringify(args.pattern || '*');
         const maxR = args.maxResults || 500;
-        const r = await runCmd(`find ${dir} -name ${pat} -maxdepth 10 2>/dev/null | head -${maxR}`);
+        const r = await runCmd(`find ${dir} -name ${pat} -maxdepth 10 2>/dev/null | head -${maxR}`, null, 60000);
         return { ok: true, output: r.stdout || 'No files found', error: null };
       }
 
@@ -725,8 +730,14 @@ async function cliExecuteTool(name, args, trustCfg) {
         console.log(`\n${C.gray}  $ ${command}${C.reset}`);
         const timeoutMs = normalizeTimeoutMs(args.timeout_ms || args.timeout, 60000);
         const timeoutS = Math.max(1, Math.min(Math.ceil(timeoutMs / 1000), 600));
-        const { stdout, stderr, code } = await runCmdStream(`timeout ${timeoutS} nice -n10 bash -c ${JSON.stringify(command)}`, args.cwd || HOME);
-        const out = (stdout + (stderr ? '\nSTDERR: ' + stderr : '')).trim() + (code ? `\nexit: ${code}` : '');
+        const { stdout, stderr, code } = await runCmdStream(`timeout -k 5 ${timeoutS} nice -n10 bash -c ${JSON.stringify(command)}`, args.cwd || HOME, timeoutMs);
+        let out = (stdout + (stderr ? '\nSTDERR: ' + stderr : '')).trim() + (code ? `\nexit: ${code}` : '');
+        // A bare `exit: 124` tells the agent nothing. Say what happened and how to
+        // ask for longer, so a slow-but-legitimate command is retried with a budget
+        // instead of being re-run blindly or abandoned.
+        if (code === 124 && !/timed out/i.test(out)) {
+          out += `\nCommand timed out after ${timeoutS}s. Raise timeout_ms (max 600 s) for a longer run, or use shell_bg for long-lived services.`;
+        }
         return { ok: (!code || code === 0), output: out, error: code ? `exit: ${code}` : null };
       }
 

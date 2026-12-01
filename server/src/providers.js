@@ -3199,7 +3199,7 @@ const AGENT_TOOLS = [
         type: 'object',
         properties: {
           command: { type: 'string', description: 'Shell command to run' },
-          timeout_ms: { type: 'number', description: 'Optional timeout in ms, default 60000' },
+          timeout_ms: { type: 'number', description: 'Optional timeout in milliseconds (default 60000, max 300000). Values under 1000 are read as seconds.' },
         },
         required: ['command'],
       },
@@ -4310,6 +4310,39 @@ function ensureSudoAskpass() {
     return _askPassPath;
   } catch (_) { return null; }
 }
+// ── Shell timeout normalisation ────────────────────────────────────────────
+// The same intent arrives in several shapes: `timeout_ms` (milliseconds, what the
+// schema documents), a bare `timeout` that may be seconds OR milliseconds, and
+// `timeout_s` / `timeout_seconds`. Reading ONLY `timeout_ms` silently dropped
+// every other form, so a caller asking for 300 s still got the 15 s default and
+// any command that legitimately ran longer (a build, an install, pm2, git, a slow
+// curl) was killed mid-flight and reported as "timed out". Anything under 1000 is
+// read as seconds; the result is clamped to [1 s, 300 s].
+const SHELL_TIMEOUT_DEFAULT_MS = 60000;
+const SHELL_TIMEOUT_MAX_MS = 300000;
+function normalizeShellTimeoutMs(args, fallbackMs = SHELL_TIMEOUT_DEFAULT_MS) {
+  if (!args) return fallbackMs;
+  let ms = null;
+  const secondsOnly = args.timeout_s ?? args.timeout_seconds;
+  if (secondsOnly != null) {
+    const s = Number(secondsOnly);
+    if (Number.isFinite(s) && s > 0) ms = Math.round(s * 1000);
+  }
+  if (ms == null) {
+    const explicitMs = args.timeout_ms ?? args.timeoutMs;
+    if (explicitMs != null) {
+      const n = Number(explicitMs);
+      if (Number.isFinite(n) && n > 0) ms = Math.round(n);
+    }
+  }
+  if (ms == null) {
+    const n = Number(args.timeout);
+    if (Number.isFinite(n) && n > 0) ms = n < 1000 ? Math.round(n * 1000) : Math.round(n);
+  }
+  if (!Number.isFinite(ms) || ms <= 0) return fallbackMs;
+  return Math.min(Math.max(ms, 1000), SHELL_TIMEOUT_MAX_MS);
+}
+
 // Rewrite a bare "sudo ..." invocation to "sudo -A ..." so SUDO_ASKPASS supplies the password
 // (the password never appears in the command line / tool args / logs).
 function rewriteSudoWithAskpass(command) {
@@ -4517,8 +4550,7 @@ async function executeAgentTool(name, args, cwd, provider, model, onStream, allo
         }
       }
       case 'exec_shell': {
-        const requestedTimeout = Number(args.timeout_ms || 15000);
-        let timeout = Math.min(Math.max(requestedTimeout, 1000), 120000);
+        let timeout = normalizeShellTimeoutMs(args, SHELL_TIMEOUT_DEFAULT_MS);
 
         // ── Harden grep/find/dir-style commands to prevent decoder/scrambler hangs ──
         // BUGFIX: Model sometimes sends {"":"cat ..."} instead of {"command":"cat ..."}
@@ -4541,8 +4573,12 @@ async function executeAgentTool(name, args, cwd, provider, model, onStream, allo
         const hasMaxCount = /--max-count\b|-m\s+\d+/.test(command);
         const hasMaxDepth = /-maxdepth\b/.test(command);
 
-        // Cap timeout for search-like commands — 10s max, they should finish in <2s
-        if ((isGrepLike || isFindLike || isRecursiveLs) && timeout > 10000) timeout = 10000;
+        // Cap a command whose OWN purpose is a recursive search — those hang on huge
+        // trees, and the rewrite below already bounds their output. A search that only
+        // appears inside a pipeline (`pm2 logs | grep -i err`, `git log --grep=fix`) is
+        // NOT capped: the long-running part is the command doing the work, not grep.
+        const startsWithSearch = /^\s*(?:sudo\s+)?(?:rg|grep|egrep|fgrep|ag|ack|ripgrep|find|fd|locate)\b/i.test(command);
+        if (startsWithSearch && timeout > 30000) timeout = 30000;
 
         if (isGrepLike && !hasHead && !hasMaxCount) {
           const isRg = /\brg\b/i.test(cmdLower);
@@ -4674,7 +4710,7 @@ async function executeAgentTool(name, args, cwd, provider, model, onStream, allo
               onStream({ type: 'shell_end', exit_code: exitCode });
               const truncated = totalBytes > maxBytes ? '\n[output truncated at 6 MiB]' : '';
               if (killed) {
-                resolve(`exit_code: timeout\nCommand timed out after ${timeout}ms or output exceeded 6 MiB. Use a shorter command, add an explicit timeout, or run long-lived services in the browser terminal/PM2 instead.\nstdout:\n${stdout}${truncated}\nstderr:\n${stderr}`);
+                resolve(`exit_code: timeout\nCommand timed out after ${timeout}ms or output exceeded 6 MiB. Raise timeout_ms (max ${SHELL_TIMEOUT_MAX_MS}ms) for a longer run, or use shell_bg/PM2 for long-lived services.\nstdout:\n${stdout}${truncated}\nstderr:\n${stderr}`);
               } else if (code === 0 || code === null) {
                 const output = stdout.trim();
                 const errput = stderr.trim();
@@ -4730,7 +4766,7 @@ async function executeAgentTool(name, args, cwd, provider, model, onStream, allo
           const output = (r.stdout || '').replace(/\x00/g, '').replace(/\x1b\[[0-9;]*m/g, '').trim();
           const errput = (r.stderr || '').replace(/\x00/g, '').replace(/\x1b\[[0-9;]*m/g, '').trim();
           if (r.killed) {
-            return `exit_code: timeout\nCommand timed out after ${timeout}ms or output exceeded 6 MiB. Use a shorter command, add an explicit timeout, or run long-lived services in the browser terminal/PM2 instead.\nstdout:\n${output}\nstderr:\n${errput}`;
+            return `exit_code: timeout\nCommand timed out after ${timeout}ms or output exceeded 6 MiB. Raise timeout_ms (max ${SHELL_TIMEOUT_MAX_MS}ms) for a longer run, or use shell_bg/PM2 for long-lived services.\nstdout:\n${output}\nstderr:\n${errput}`;
           }
           if (r.code === 0 || r.code === null) {
             if (output && errput) return `exit_code: 0\nstdout:\n${output}\nstderr:\n${errput}`;
