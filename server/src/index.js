@@ -15938,7 +15938,7 @@ app.post('/api/analytics/track', express.text({ type: ['text/plain', 'applicatio
   if (!body || typeof body !== 'object') return res.sendStatus(400);
   // The origin is served through Cloudflare Tunnel; prefer Cloudflare's
   // connecting address header when present, while storing only a salted hash.
-  siteAnalytics.record(req.get('cf-connecting-ip') || req.ip || req.socket?.remoteAddress, body);
+  siteAnalytics.record(req.get('cf-connecting-ip') || req.ip || req.socket?.remoteAddress, body, req.get('user-agent'));
   res.sendStatus(204);
 });
 

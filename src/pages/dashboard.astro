@@ -91,6 +91,8 @@ import Layout from '../layouts/Layout.astro';
         <div class="rounded-lg bg-[#0a0a0f] border border-[#1e1e2e] px-3 py-2"><div class="text-[10px] text-[#64748b]">Page views · 24h</div><div id="analytics-views" class="text-lg font-bold text-[#00bfff] tabular-nums">—</div></div>
         <div class="rounded-lg bg-[#0a0a0f] border border-[#1e1e2e] px-3 py-2"><div class="text-[10px] text-[#64748b]">Clicks · 24h</div><div id="analytics-clicks" class="text-lg font-bold text-[#c084fc] tabular-nums">—</div></div>
         <div class="rounded-lg bg-[#0a0a0f] border border-[#1e1e2e] px-3 py-2"><div class="text-[10px] text-[#64748b]">Unique IPs · 24h</div><div id="analytics-ips" class="text-lg font-bold text-[#fbbf24] tabular-nums">—</div></div>
+        <div class="rounded-lg bg-[#0a0a0f] border border-[#22c55e]/30 px-3 py-2"><div class="text-[10px] text-[#64748b]">Human views · 24h</div><div id="analytics-human-views" class="text-lg font-bold text-[#22c55e] tabular-nums">—</div><div id="analytics-human-sub" class="text-[9px] text-[#475569] tabular-nums"></div></div>
+        <div class="rounded-lg bg-[#0a0a0f] border border-[#f87171]/25 px-3 py-2"><div class="text-[10px] text-[#64748b]">Bot views · 24h</div><div id="analytics-bot-views" class="text-lg font-bold text-[#f87171] tabular-nums">—</div><div id="analytics-bot-sub" class="text-[9px] text-[#475569] tabular-nums"></div></div>
         <div class="rounded-lg bg-[#0a0a0f] border border-[#1e1e2e] px-3 py-2"><div class="text-[10px] text-[#64748b]">Cloudflare visits · 15m</div><div id="analytics-cf-visits" class="text-lg font-bold text-[#fb923c] tabular-nums">—</div></div>
         <div class="rounded-lg bg-[#0a0a0f] border border-[#1e1e2e] px-3 py-2"><div class="text-[10px] text-[#64748b]">Cloudflare requests · 15m</div><div id="analytics-cf-requests" class="text-lg font-bold text-[#fb923c] tabular-nums">—</div></div>
       </div>
@@ -99,7 +101,8 @@ import Layout from '../layouts/Layout.astro';
         <span>Cloudflare values are edge visits/requests; clicks and hashed-IP counts use first-party page events.</span>
       </div>
       <div id="analytics-top-pages" class="mt-2 grid grid-cols-2 sm:grid-cols-4 gap-2 text-[10px] text-[#94a3b8]"></div>
-      <p class="mt-2 text-[10px] text-[#475569]">First-party counts are always on and persist across restarts (rolling 24h window). IP addresses are not stored; unique-IP counts use a salted hash. Cloudflare tiles fill in only when the server has a working token and zone ID — the first-party tiles never depend on it.</p>
+      <div id="analytics-agents" class="mt-2 text-[10px] text-[#94a3b8]"></div>
+      <p class="mt-2 text-[10px] text-[#475569]">First-party counts are always on and persist across restarts (rolling 24h window). IP addresses are not stored; unique-IP counts use a salted hash. Views are classified <span class="text-[#22c55e]">human</span> or <span class="text-[#f87171]">bot</span> from each request's own User-Agent at ingest — a view recorded before 2026-12-05 sent no stored UA and is reported as unclassified, never assumed to be a person. Cloudflare tiles fill in only when the server has a working token and zone ID — the first-party tiles never depend on it.</p>
     </section>
 
     <!-- ── Dell Server status strip (owner-only, live) ─────────────────────
@@ -1850,6 +1853,35 @@ import Layout from '../layouts/Layout.astro';
         setText('analytics-views', fmtNum(local.pageViews24h));
         setText('analytics-clicks', fmtNum(local.clicks24h));
         setText('analytics-ips', fmtNum(local.uniqueIps24h));
+        // '—' rather than 0 when the field is absent: a server that predates
+        // classification has not measured this, and 0 would read as a fact.
+        setText('analytics-human-views', Number.isFinite(local.humanViews24h) ? fmtNum(local.humanViews24h) : '—');
+        setText('analytics-bot-views', Number.isFinite(local.botViews24h) ? fmtNum(local.botViews24h) : '—');
+        setText('analytics-human-sub', Number.isFinite(local.humanViews24h)
+          ? fmtNum(local.humanVisitors24h) + ' visitors · ' + fmtNum(local.humanShareOfViews) + '% of views'
+          : '');
+        setText('analytics-bot-sub', Number.isFinite(local.botViews24h)
+          ? fmtNum(local.botVisitors24h) + ' ids · ' + fmtNum(local.botAgentFamilies) + ' families'
+          : '');
+        const agentBox = document.getElementById('analytics-agents');
+        if (agentBox) {
+          agentBox.replaceChildren();
+          const bots = local.topBotAgents || [];
+          const unclassified = Number(local.unknownViews24h) || 0;
+          if (bots.length) {
+            const label = document.createElement('span');
+            label.className = 'text-[#64748b]';
+            label.textContent = 'Crawlers: ';
+            agentBox.append(label);
+            agentBox.append(document.createTextNode(bots.map((a) => a.agent + ' (' + fmtNum(a.hits) + ')').join(' · ')));
+          }
+          if (unclassified) {
+            const note = document.createElement('div');
+            note.className = 'mt-1 text-[#475569]';
+            note.textContent = fmtNum(unclassified) + ' view(s) in this window predate UA classification — unclassified, not counted as humans.';
+            agentBox.append(note);
+          }
+        }
         setText('analytics-cf-visits', cf.connected ? fmtNum(cf.visits15m) : '—');
         setText('analytics-cf-requests', cf.connected ? fmtNum(cf.requests15m) : '—');
         setText('site-analytics-state', 'First-party · rolling 5m/24h · persists across restarts');
