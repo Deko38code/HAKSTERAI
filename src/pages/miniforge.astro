@@ -107,7 +107,15 @@ const haksterBuildId = typeof __HAKSTER_BUILD_ID__ !== 'undefined' ? __HAKSTER_B
                 plans.target = '_top';
                 plans.rel = 'noopener';
                 plans.title = 'Plans and pricing — pay in place';
-                plans.textContent = '\uD83D\uDCB3 Plans';
+                plans.setAttribute('aria-label', 'Plans and pricing');
+                const ico = doc.createElement('span');
+                ico.className = 'mf-plans-ico';
+                ico.textContent = '\uD83D\uDCB3';
+                const label = doc.createElement('span');
+                label.className = 'mf-plans-label';
+                label.textContent = ' Plans';
+                plans.appendChild(ico);
+                plans.appendChild(label);
                 const create = links.querySelector('#nav-create-link');
                 if (create && create.parentNode === links) links.insertBefore(plans, create.nextSibling);
                 else links.appendChild(plans);
@@ -129,7 +137,13 @@ const haksterBuildId = typeof __HAKSTER_BUILD_ID__ !== 'undefined' ? __HAKSTER_B
             + '.nav .nav-brand .hk-sub b{font-weight:800;color:#00ff41;-webkit-text-fill-color:#00ff41}'
             + '@media(max-width:700px){.nav .nav-brand,.nav .nav-brand .hk-namewrap>span{font-size:1.15rem}'
             + '.nav .nav-brand .hk-sub{display:none}}'
-            + '@media(max-width:400px){.nav .nav-brand .hk-namewrap{display:none}}';
+            + '@media(max-width:400px){.nav .nav-brand .hk-namewrap{display:none}}'
+            // Plans tab: it must never push the tier badge or the auth button
+            // off the row on a phone (measured baseline 2026-12-04: without
+            // the tab the tier badge ends at 340px of a 360px viewport).
+            + '.nav .nav-links #mf-nav-plans-link{white-space:nowrap}'
+            + '@media(max-width:430px){.nav .nav-links #mf-nav-plans-link{padding:0 6px}'
+            + '.nav .nav-links #mf-nav-plans-link .mf-plans-label{display:none}}';
           (doc.head || doc.documentElement).appendChild(style);
 
           const brand = doc.querySelector('.nav .nav-brand');
