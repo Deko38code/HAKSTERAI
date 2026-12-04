@@ -98,3 +98,63 @@ routes there are pending, `pending: 9`, `holdReason: live request open`, `cliAtt
 restart was forced.
 
 **Downtime:** none. **Deletions:** none.
+
+---
+
+## 4. Trade desk — Telegram buy/sell/trade signals — ADD-ON
+
+**Requested:** "add bot telegram to know whn to buy sell trade at right times always", on top of the
+same round's "always stay sharp on all top trading coins and moves always tracking kim chi and the
+las vegas memcoin winner".
+
+**Files:**
+- `server/src/tradeAlerts.js` (new) — the desk: indicators (EMA cross, RSI, momentum, range position,
+  average move, volume spike) over the series this platform already records; verdicts
+  BUY / BUY-SMALL / HOLD / TRIM / SELL / AVOID / WATCH with measured entry-stop-target and R:R; token
+  risk gates (liq < $5k or one wallet > 50 % → AVOID, < $20k or > 25 % → buy side capped at HOLD,
+  bot flow alone → BUY-SMALL); **freshness gates** (majors/tokens > 20 min, winner registry > 3 h →
+  `unknown` with no levels, age named in words); alert only on verdict change, exit, STOP HIT,
+  TARGET HIT or a 6-hour re-confirm; HOLD never alerts; cold start sends one digest and seeds silently;
+  max 8 alerts per pass; state written only after a delivery attempt.
+- `server/src/telegramBots.js` — added `TELEGRAM_BOT_TOKEN_9` ("trade signals") to the fleet **without
+  removing any bot** (§55) and `sendTradeSignal`, which walks 9 → 2 → 6 and reports the role that
+  carried it. Token or chat id is never printed.
+- `server/src/index.js` — starts the desk on the listen path (5-min pass, `HK_TRADE_ALERTS=off`
+  disables) and serves `GET /api/admin/trade-signals` behind `requireOwnerForbidden`.
+- `scripts/trade-desk.cjs` (new) — `--board | --digest | --send | --status | --last N`; builds its own
+  bot with `polling: false` so a send can be proven without a second poller fighting the fleet.
+- `server/__smoke__/trade-alerts-probe.mjs` (new) — **56/56** checks.
+- `docs/trading/trade-desk.md` (new) — what it measures, the gates, when it speaks, delivery, limits.
+
+**Real delivery proven, not assumed:** `node scripts/trade-desk.cjs --digest` →
+`digest delivered via TELEGRAM_BOT_TOKEN_2 to 1 chat(s)`. The first attempt failed
+(`TelegramBot is not a constructor`) because the installed client is `node-telegram-bot-api`
+**1.2.0**, which exports named classes; the runner now accepts both shapes. The live-data pass that
+seeded 26 calls wrote `delivered:false` for the digest row, so that failure is on the record rather
+than tidied away.
+
+**Verified:** probe **56/56**; `--board` reads 639 major cycles / 1,833 token rows / 36 memecoin mints;
+0 of 28 majors and 0 of 6 tokens downgraded at 116 s snapshot age (the freshness gate is inert while
+the trackers write); `node --check` clean on all five files; `secret-scan --staged` clean; post-commit
+hook pushed `78ad923` then `00b4353` and completed the §41 sync (`commit 78ad923: synced — standby door
+answered 200 on http://10.0.0.210:3581`, active slot 3591); standby `/api/version` now reads server
+build `2026-12-04T19:00:00`, `stale:false`, `pending:0`.
+
+**Time:** 3 minutes, basis `2026-12-05T03:43:13+08:45` (probe file birth) →
+`2026-12-05T03:45:54+08:45` (commit `00b4353`). The module's earlier authoring window is **not**
+claimed: those files were rewritten at 03:43, so their birth stamps postdate that work and no honest
+earlier stamp survives in this session.
+
+**Pending:** the primary keeps its running code until its next natural restart (§45) — the scheduler and
+`/api/admin/trade-signals` are pending there (`pending: 11`,
+`holdReason: live request open`, `cliAttached: true` at the last reading). No restart was forced.
+
+**Downtime:** none. **Deletions:** none (§55 — one bot added, none removed).
+
+**Added in the same session (2026-12-05T03:47Z):** the standby slot no longer speaks. A failover slot
+boots with `PORT` 3591/3592 and mirrors this tree, so without a guard the owner would receive every
+call twice from two boxes measuring different data directories. On a slot the scheduler logs
+`Trade desk idle on a standby slot — the primary owns the alerts`; the route still answers and
+`scripts/trade-desk.cjs --send` remains available by hand if the primary is down. Proven on the
+standby box: `GET :3581/api/admin/trade-signals` → **403** (route present, owner-gated), while the
+primary's own process still shows the desk pending its natural restart.

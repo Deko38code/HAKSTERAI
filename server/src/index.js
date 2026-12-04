@@ -17255,11 +17255,21 @@ function startServer(delay = 2000) {
     // wrote and pushes a BUY/SELL/TRIM change to Telegram with measured levels
     // (HK_TRADE_ALERTS=off disables). Signal-only: no order path, no key, no
     // network call of its own, and it never restarts anything (§37, §45).
-    try {
-      const ta = tradeAlerts.start({ intervalMs: 5 * 60 * 1000 });
-      if (ta && ta.running) console.log('  ✓ Trade desk scheduled (signal-only, 5-min pass)');
-    } catch (e) {
-      console.warn('  ⚠ Trade desk failed to start:', e.message);
+    // The primary owns the alerts. A failover slot on the standby box boots with
+    // PORT 3591/3592 (hakster-standby-ctl.sh) and mirrors this tree, so without
+    // this guard the owner would get every call twice — from two boxes measuring
+    // two different data dirs. The slot still serves traffic and the read route;
+    // it just does not speak. Run `scripts/trade-desk.cjs --send` there by hand if
+    // the primary is down and you want a pass.
+    if (PORT === 3591 || PORT === 3592) {
+      console.log('  · Trade desk idle on a standby slot — the primary owns the alerts');
+    } else {
+      try {
+        const ta = tradeAlerts.start({ intervalMs: 5 * 60 * 1000 });
+        if (ta && ta.running) console.log('  ✓ Trade desk scheduled (signal-only, 5-min pass)');
+      } catch (e) {
+        console.warn('  ⚠ Trade desk failed to start:', e.message);
+      }
     }
 
     // adBots scheduler — OFF until the owner enables it via POST

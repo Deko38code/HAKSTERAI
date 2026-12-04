@@ -97,6 +97,14 @@ silently consumed.
 printed (§9, §23, §31). `TELEGRAM_BOT_TOKEN_9` does not exist yet; the fallback is what delivers
 today, and the desk bot takes over the moment that key is added.
 
+## One box speaks
+
+The primary owns the alerts. A failover slot on the standby box boots with `PORT` 3591/3592 and mirrors
+this tree, so on a slot the scheduler logs `Trade desk idle on a standby slot` and stays silent — the
+route still answers there, nothing is sent. Without that guard the owner would get every call twice,
+from two boxes measuring two different data directories. If the primary is down and a pass is wanted,
+`scripts/trade-desk.cjs --send` on that box does one, deliberately.
+
 ## Operator commands
 
 ```
