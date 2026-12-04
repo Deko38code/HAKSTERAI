@@ -188,8 +188,11 @@ async function liveMajor(sym) {
   if (tick && venues.SYMBOLS[tick]) {
     try {
       const all = await venues.bookAll(tick);
-      if (all.best) {
-        const b = all.best;
+      // Mark and execute on the best venue this account can actually order on; the widest book
+      // (which may be a geo-restricted venue) is price discovery only.
+      const pick = all.bestExecutable || all.best;
+      if (pick) {
+        const b = pick;
         return {
           sym, venue: b.venue, bid: b.bidUsd, ask: b.askUsd, last: b.last,
           hi24: null, lo24: null, vol24: b.vol24, chg24: b.chg24, rangePos: b.rangePos,
@@ -371,9 +374,12 @@ function liveGate(sym, orderUsd, pol, dayNet, venue = 'kraken') {
   const meta = venues.VENUE_META[venue];
   const missing = meta.keys.filter((k) => !process.env[k]);
   if (missing.length) return `${venue}: missing ${missing.join(' / ')} in env`;
-  if (!venues.PROVEN_ADAPTERS.has(venue)) return `${venue}: adapter unproven — no real call has succeeded yet (§46.4)`;
+  // The policy limits are named before the arming proof: a size or loss-cap refusal is about
+  // this order, so it is reported whether or not the adapter has been proven. Both still refuse
+  // before anything signs.
   if (orderUsd > pol.perTradeUsd * 3) return `order $${orderUsd.toFixed(2)} exceeds 3× per-trade cap`;
   if (dayNet <= -Math.abs(pol.dailyLossUsd)) return `daily loss cap $${pol.dailyLossUsd} reached`;
+  if (!venues.PROVEN_ADAPTERS.has(venue)) return `${venue}: adapter unproven — no real call has succeeded yet (§46.4)`;
   return null;
 }
 

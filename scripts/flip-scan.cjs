@@ -130,26 +130,37 @@ async function crossVenue(syms = ['BTC', 'ETH', 'SOL', 'XRP', 'ADA', 'AVAX', 'LI
       //   arbPct — a true simultaneous cross: buy on one venue's ask, sell on another's bid,
       //     net of BOTH taker fees. This is the only figure that could be money on the table,
       //     and it is measured across every venue that lists the asset.
-      let arb = null;
-      for (const buy of all.books) {
-        for (const sell of all.books) {
-          if (buy.venue === sell.venue) continue;
-          const gross = (sell.bidUsd / buy.askUsd - 1) * 100;
-          const net = gross - (buy.feePct + sell.feePct);
-          if (!arb || net > arb.netPct) {
-            arb = { buyVenue: buy.venue, sellVenue: sell.venue, grossPct: r4(gross), netPct: r4(net) };
+      // Two books in one call since 2026-12-04: every venue that lists the asset (price
+      // discovery), and the subset this account can actually order on (executable).
+      const tradeable = all.books.filter((b) => b.executable !== false);
+      function bestCross(books) {
+        let top = null;
+        for (const buy of books) {
+          for (const sell of books) {
+            if (buy.venue === sell.venue) continue;
+            const gross = (sell.bidUsd / buy.askUsd - 1) * 100;
+            const net = gross - (buy.feePct + sell.feePct);
+            if (!top || net > top.netPct) {
+              top = { buyVenue: buy.venue, sellVenue: sell.venue, grossPct: r4(gross), netPct: r4(net) };
+            }
           }
         }
+        return top;
       }
+      const arb = bestCross(all.books);
+      const arbUsable = bestCross(tradeable);
 
       out.push({
         sym,
         venues: all.books.length,
         best: all.best ? { venue: all.best.venue, quote: all.best.quote, bid: all.best.bid, netBidUsd: r4(all.best.netBidUsd), feePct: all.best.feePct } : null,
+        bestExecutable: all.bestExecutable ? { venue: all.bestExecutable.venue, netBidUsd: r4(all.bestExecutable.netBidUsd), feePct: all.bestExecutable.feePct } : null,
         worst: all.worst ? { venue: all.worst.venue, quote: all.worst.quote, bid: all.worst.bid, netBidUsd: r4(all.worst.netBidUsd), feePct: all.worst.feePct } : null,
         venuePremiumPct: r4(all.venueSpreadPct),
         arb,
-        worthIt: !!(arb && arb.netPct > EDGE_MARGIN_PCT),
+        arbUsable,
+        // Only an arb between venues we can order on is money on the table for this account.
+        worthIt: !!(arbUsable && arbUsable.netPct > EDGE_MARGIN_PCT),
         errors: all.errors,
       });
     } catch (e) {
@@ -258,9 +269,12 @@ function main() {
         if (c.error) { console.log(`    ${c.sym.padEnd(4)} — ${c.error}`); continue; }
         if (!c.best) { console.log(`    ${c.sym.padEnd(4)} no venue answered`); continue; }
         const arb = c.arb ? `${String(c.arb.netPct).padStart(7)}% (buy ${c.arb.buyVenue} → sell ${c.arb.sellVenue})` : 'n/a';
-        console.log(`    ${c.sym.padEnd(4)} ${String(c.venues).padStart(2)} venues · best sell ${c.best.venue.padEnd(10)} · venue premium ${String(c.venuePremiumPct).padStart(6)}% · arb net ${arb}${c.worthIt ? '  ARB' : ''}`);
+        const use = c.arbUsable ? `${String(c.arbUsable.netPct).padStart(7)}% (buy ${c.arbUsable.buyVenue} → sell ${c.arbUsable.sellVenue})` : 'n/a';
+        const bestUsable = c.bestExecutable ? c.bestExecutable.venue : 'n/a';
+        console.log(`    ${c.sym.padEnd(4)} ${String(c.venues).padStart(2)} venues · best sell ${c.best.venue.padEnd(10)} (usable ${bestUsable}) · premium ${String(c.venuePremiumPct).padStart(6)}% · arb all ${arb} · arb usable ${use}${c.worthIt ? '  ARB' : ''}`);
       }
-      console.log('    (venue premium = better to already hold there; arb net = buy one ask / sell another bid, both fees paid)');
+      console.log('    (premium = better to already hold there; arb all = every venue, price discovery only;');
+      console.log('     arb usable = venues this account can order on, both taker fees paid — the one that counts)');
     }
     if (result.flip) {
       const f = result.flip;

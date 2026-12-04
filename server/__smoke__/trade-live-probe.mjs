@@ -11,6 +11,10 @@
 
 import { createRequire } from 'module';
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { execFileSync } from 'node:child_process';
 
 const require = createRequire(import.meta.url);
 const { decideExit, DEFAULT_LIVE_POLICY } = require('../../scripts/trade-live.cjs');
@@ -91,16 +95,38 @@ ok(/key/i.test(liveGate('bitcoin', 50, pol, 0)), 'refuses live mode without a Kr
 
 process.env.KRAKEN_API_KEY = 'probe-key-not-real';
 process.env.KRAKEN_API_SECRET = 'probe-secret-not-real';
-ok(liveGate('bitcoin', 50, pol, 0) === null, 'passes every gate when armed, keyed and in size');
+// §46.4: keys and arming are not enough — the adapter must have one real call on record, so a
+// keyed live gate still refuses rather than signing on an unproven path. This box records no
+// live proof, which is exactly the state the gate must refuse in.
+ok(/unproven/.test(liveGate('bitcoin', 50, pol, 0)), 'refuses a keyed, armed venue with no recorded live proof');
 
-ok(/no Kraken market/.test(liveGate('tron', 50, pol, 0)), 'refuses an asset Kraken does not list');
+// With a proof ledger naming kraken, every gate passes. The ledger is a throwaway file (proof
+// names a real call, so the probe never writes a false entry into the real one) and is read at
+// module load in a child process, exactly as production reads it.
+const proofDir = fs.mkdtempSync(path.join(os.tmpdir(), 'trade-proof-'));
+const proofFile = path.join(proofDir, 'proven-adapters.json');
+fs.writeFileSync(proofFile, JSON.stringify({ live: ['kraken'], kraken: { mode: 'live', note: 'probe only', at: new Date().toISOString() } }));
+const venuesPath = path.resolve(path.dirname(path.dirname(path.dirname(new URL(import.meta.url).pathname))), 'scripts/venues.cjs');
+const gateScript = path.join(proofDir, 'gate.cjs');
+fs.writeFileSync(gateScript, [
+  "'use strict';",
+  `const venues = require(${JSON.stringify(venuesPath)});`,
+  `const { liveGate, DEFAULT_LIVE_POLICY } = require(${JSON.stringify(path.resolve(path.dirname(venuesPath), 'trade-live.cjs'))});`,
+  "process.stdout.write(JSON.stringify({ refusal: liveGate('bitcoin', 50, DEFAULT_LIVE_POLICY, 0), proven: [...venues.PROVEN_ADAPTERS] }));",
+].join('\n'));
+const gateOut = JSON.parse(execFileSync(process.execPath, [gateScript], {
+  env: { PATH: process.env.PATH, TRADING_MODE: 'live', KRAKEN_API_KEY: 'probe-key-not-real', KRAKEN_API_SECRET: 'probe-secret-not-real', TRADING_PROOF_FILE: proofFile },
+  encoding: 'utf8',
+  timeout: 30000,
+}));
+ok(gateOut.refusal === null && gateOut.proven.includes('kraken'), 'passes every gate once the adapter holds a recorded live proof');
+
+ok(/no kraken market/i.test(liveGate('tron', 50, pol, 0)), 'refuses an asset Kraken does not list');
 ok(/per-trade cap/.test(liveGate('bitcoin', 500, pol, 0)), 'refuses an order above 3x the per-trade cap');
 ok(/daily loss cap/.test(liveGate('bitcoin', 50, pol, -100)), 'refuses new orders once the daily loss cap is hit');
 restore();
 
 // Paper is the default when the process is invoked without arming.
-const { execFileSync } = await import('node:child_process');
-const path = await import('node:path');
 const { fileURLToPath } = await import('node:url');
 const script = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../scripts/trade-live.cjs');
 const out = execFileSync(process.execPath, [script, '--dry-run', '--json'], {

@@ -56,7 +56,8 @@
     "postinstall": "node -e \"try{require('fs').chmodSync(require('path').join(__dirname,'cli','index.js'),0o755)}catch{}\"",
     "analytics:flip": "node scripts/flip-scan.cjs",
     "venues:best": "node scripts/venues.cjs --best",
-    "venues:adapters": "node scripts/venues.cjs --adapters"
+    "venues:adapters": "node scripts/venues.cjs --adapters",
+    "venues:dex": "node scripts/venues.cjs --dex"
   },
   "dependencies": {
     "@ai-sdk/anthropic": "^4.0.78",
