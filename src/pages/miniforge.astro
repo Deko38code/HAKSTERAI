@@ -94,8 +94,9 @@ const haksterBuildId = typeof __HAKSTER_BUILD_ID__ !== 'undefined' ? __HAKSTER_B
           // Plans tab added (2026-12-04): the app's own nav row gains one link,
           // same as the brand line below — additive, target=_top so it leaves
           // the frame for the site's plans page. Idempotent, so an app re-render
-          // cannot drop it, and it sits right after "Create a bot" so the row
-          // reads Discover · Create a bot · Plans · My Apps.
+          // cannot drop it, and it sits directly after "Discover" (owner,
+          // 2026-12-04: "add next to discover") so the row reads
+          // Discover · Plans · Create a bot · My Apps.
           if (!doc.getElementById('mf-nav-plans-link')) {
             try {
               const links = doc.querySelector('.nav .nav-links');
@@ -116,8 +117,17 @@ const haksterBuildId = typeof __HAKSTER_BUILD_ID__ !== 'undefined' ? __HAKSTER_B
                 label.textContent = ' Plans';
                 plans.appendChild(ico);
                 plans.appendChild(label);
-                const create = links.querySelector('#nav-create-link');
-                if (create && create.parentNode === links) links.insertBefore(plans, create.nextSibling);
+                // Discover has no id — it is the nav-link whose onclick is
+                // showHome(). Fall back to the first nav-link, then to append.
+                let discover = links.querySelector('a.nav-link[onclick*="showHome"]');
+                if (!discover) {
+                  const candidates = links.querySelectorAll('a.nav-link');
+                  for (let i = 0; i < candidates.length; i++) {
+                    if ((candidates[i].textContent || '').trim() === 'Discover') { discover = candidates[i]; break; }
+                  }
+                  if (!discover && candidates.length) discover = candidates[0];
+                }
+                if (discover && discover.parentNode === links) links.insertBefore(plans, discover.nextSibling);
                 else links.appendChild(plans);
               }
             } catch (e) {}
