@@ -268,8 +268,13 @@ import Layout from '../../layouts/Layout.astro';
       }
 
       // Rows are toggles: the detail holds the evidence, so a call can be audited.
+      // Wiring is idempotent — the "not measured" reveal re-wires the container,
+      // and a second listener would open and immediately close the same detail
+      // (measured in the browser: one click, nothing visible).
       function wireRows(container) {
         container.querySelectorAll('.td-row').forEach(function (btn) {
+          if (btn.getAttribute('data-wired') === '1') return;
+          btn.setAttribute('data-wired', '1');
           btn.addEventListener('click', function () {
             var k = btn.getAttribute('data-k');
             var det = container.querySelector('.td-det[data-for="' + (window.CSS && CSS.escape ? CSS.escape(k) : k) + '"]');

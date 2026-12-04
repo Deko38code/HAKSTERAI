@@ -1,0 +1,67 @@
+# Winner watch — 2026-12-04 18:55Z
+
+Forward-looking record for winner-path research: what the candidate set looked like
+*before* anything ran. Measured only (DexScreener + rugcheck); no forecast, no advice,
+no wallet and no execution path.
+
+- Registry: **63** tokens ever seen (append-only — a token that leaves trending is still measured)
+- This run: **52** discovered, **30** measured
+
+## Rank basis (named, not blended)
+
+| feature | weight | evidence |
+|---|---:|---|
+| volExp | 1 | broad (23/27 assets, 2026-12-04) |
+| volTrend | 1 | broad (23/27 assets, 2026-12-04) |
+| pullback | 0.5 | hypothesis (KIMCHI n=9) |
+| buysRatio | 0.3 | weak (pooled lift +0.16%) |
+| turnover | 0.3 | unmeasured (carried as context) |
+
+A rank is a position inside this candidate set. It is not a probability and it is not a
+recommendation: the broad features come from five days of large-cap majors, the pullback
+term from nine KIMCHI legs. Both are far too small to call a rule.
+
+## Candidates
+
+| # | symbol | price | 1h | 6h | 24h | vol× (1h vs 6h pace) | vol trend (6h vs 24h) | turnover | buys | top-1 (ex-pool) | risk | rank |
+|---:|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---|---:|
+| 1 | PUMP | $0.002514 | -0.24% | -4.10% | -2.26% | 3.22× | 1.92 | 4.70 | 0.48 | 28% | top wallet >10% | 1.24 |
+| 2 | Jesus | $0.0009273 | -10.65% | +130.00% | +2757.00% | 2.1× | 1.71 | 51.33 | 0.56 | 2.94% | float spread | 0.71 |
+| 3 | NIO | $0.001486 | -4.42% | +31.51% | +48.23% | 2.04× | 1.46 | 6.72 | 0.48 | 3.23% | float spread | 0.62 |
+| 4 | CATE | $0.01777 | -1.16% | -4.96% | -6.93% | 1.94× | 1.37 | 0.29 | 0.56 | 2.87% | float spread | 0.59 |
+| 5 | Pois | $0.001755 | -23.82% | -43.23% | +131.00% | 1.57× | 1.55 | 20.92 | 0.52 | 3.38% | float spread | 0.52 |
+| 6 | CLAUDIA | $0.008713 | -8.02% | -12.11% | -19.48% | 1.79× | 1.51 | 2.05 | 0.49 | 2.32% | float spread | 0.52 |
+| 7 | Fartcoin  | $0.07115 | -3.97% | -8.92% | -11.69% | 1.3× | 1.71 | 0.14 | 0.48 | 5.38% | float spread | 0.36 |
+| 8 | FIONA | $0.0005908 | -16.86% | +19.02% | +35.22% | 0.87× | 1.77 | 4.23 | 0.49 | 2.34% | float spread | 0.19 |
+| 9 | Seg | $0.0003519 | +74.69% | +506.00% | +506.00% | 0.79× | — | 12.41 | 0.71 | 0.63% | float spread | 0.16 |
+| 10 | VINE | $0.007761 | -0.01% | -13.50% | +3.52% | 0.17× | 2.34 | 0.97 | 0.48 | 11.59% | top wallet >10% | 0.15 |
+| 11 | BIRB | $0.05008 | -2.28% | -5.85% | -5.40% | 1.41× | 1.26 | 1.82 | 0.48 | 25% | top wallet >10% | 0.14 |
+| 12 | SI | $0.01358 | -6.72% | -15.54% | -22.02% | 0.92× | 1.47 | 0.85 | 0.55 | 2.98% | float spread | 0.10 |
+| 13 | ZCAT | $0.02089 | -6.19% | +1.82% | -2.06% | 1.08× | 1.26 | 1.06 | 0.56 | 3.03% | float spread | 0.07 |
+| 14 | CARDS | $0.1403 | -1.50% | -5.76% | -4.40% | 0.91× | 1.38 | 0.60 | 0.56 | 54.49% | single wallet controls >50% | 0.05 |
+| 15 | pippin | $0.01123 | -2.43% | -5.36% | -6.14% | 1.34× | 1.14 | 0.22 | 0.49 | 23.28% | top wallet >10% | 0.04 |
+| 16 | STONK | $0.04362 | -7.98% | -20.76% | -24.71% | 1.16× | 1.14 | 2.14 | 0.48 | — | unknown | -0.06 |
+| 17 | mihao | $0.003087 | -4.19% | -13.61% | -13.31% | 0.79× | 1.22 | 2.51 | 0.52 | — | unknown | -0.16 |
+| 18 | QI | $0.0008833 | -13.54% | -20.23% | -56.63% | 1.35× | 0.58 | 17.56 | 0.51 | — | unknown | -0.17 |
+| 19 | Warren | $0.01517 | -1.41% | -6.66% | -20.72% | 1.31× | 0.63 | 5.13 | 0.53 | — | unknown | -0.21 |
+| 20 | QEPE | $0.001079 | -19.33% | -34.80% | +1139.00% | 0.55× | 0.87 | 51.20 | 0.76 | — | unknown | -0.26 |
+| 21 | GROKAMI | $0.0001556 | -25.85% | -20.70% | +24.70% | 0.94× | 0.70 | 14.93 | 0.56 | — | unknown | -0.28 |
+| 22 | USELESS | $0.07647 | -2.94% | -6.05% | -8.23% | 0.74× | 1.25 | 0.45 | 0.44 | — | unknown | -0.29 |
+| 23 | Jellykit | $0.000144 | -1.08% | -33.99% | -19.17% | 0.66× | 1.05 | 9.20 | 0.50 | — | unknown | -0.32 |
+| 24 | ANSEM | $0.01665 | -1.43% | -3.69% | +2.95% | 1.22× | 0.60 | 1.71 | 0.46 | — | unknown | -0.41 |
+| 25 | OPCAT | $0.0001289 | -2.31% | -15.41% | +194.00% | 0.98× | 0.19 | 63.80 | 0.54 | — | unknown | -0.42 |
+| 26 | ACT | $0.00755 | +1.33% | -0.74% | +15.47% | 0.88× | 0.75 | 1.36 | 0.49 | — | unknown | -0.45 |
+| 27 | PQC | $0.0002711 | -9.32% | -3.96% | -53.50% | 0.87× | 0.43 | 15.35 | 0.53 | — | unknown | -0.51 |
+| 28 | Suzy | $0.0003386 | +2.95% | -8.42% | +678.00% | 0.31× | — | 43.93 | 0.55 | — | unknown | -0.53 |
+| 29 | Slingoor | $0.00009887 | -7.09% | -8.03% | +181.00% | 0.51× | 0.42 | 15.97 | 0.53 | — | unknown | -0.76 |
+| 30 | QI | $0.002716 | +0.54% | +56.67% | +2342.00% | 0.81× | 0.39 | 18.50 | 0.65 | — | unknown | -0.85 |
+
+## How this becomes a winner path
+
+Every run appends one row per token to `data/winner-watch/snapshots.jsonl`. When a token
+later runs, the rows before the run are its measured source state — the same comparison
+`scripts/winner-paths.cjs` makes for KIMCHI, but recorded *before* the move instead of after.
+A path can only be compared if it was captured; that is the whole point of running this.
+
+---
+Generated by `scripts/winner-watch.cjs` on 2026-12-04T18:55:58.871Z. Read-only over public data.
