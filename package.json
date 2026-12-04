@@ -48,6 +48,7 @@
     "dashboard": "node tui-dashboard.cjs",
     "server": "cd server && node src/index.js",
     "analytics:bots": "node scripts/bot-analytics.cjs",
+    "analytics:paths": "node scripts/winner-paths.cjs",
     "typecheck": "tsc --noEmit",
     "postinstall": "node -e \"try{require('fs').chmodSync(require('path').join(__dirname,'cli','index.js'),0o755)}catch{}\""
   },
