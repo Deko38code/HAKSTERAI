@@ -279,6 +279,7 @@ const computeNodes = require('./computeNodes');
 // our platform"). Read-only public data; it never restarts anything (§37, §45).
 const kimchiBot = require('./kimchiBot');
 const coinBots = require('./coinBots');
+const winnerWatch = require('./winnerWatchScheduler');
 // adBots — real ad posting for our own business on real platforms (Telegram
 // today; Meta Page + Instagram when their tokens are present). No simulation:
 // every post() is a real API call returning the platform's own id (§10, §13).
@@ -17212,6 +17213,19 @@ function startServer(delay = 2000) {
       if (cbs && cbs.running) console.log('  ✓ Coin bots scheduled (top coins, 3-min cycle)');
     } catch (e) {
       console.warn('  ⚠ Coin bots failed to start:', e.message);
+    }
+
+    // Winner-watch recorder — the forward-looking half of the winner research:
+    // one candidate pass every 30 min, appended to data/winner-watch/ so a
+    // future memecoin winner can be compared with the state that preceded it
+    // (WINNER_WATCH=off disables). Spawned async — a sync child would freeze
+    // this event loop and the router would mark the app down. Writes only its
+    // own files and never restarts anything (§10, §13, §37, §45).
+    try {
+      const ww = winnerWatch.start({ intervalMs: 30 * 60 * 1000 });
+      if (ww && ww.running) console.log('  ✓ Winner-watch scheduled (candidate record, 30-min pass)');
+    } catch (e) {
+      console.warn('  ⚠ Winner-watch failed to start:', e.message);
     }
 
     // adBots scheduler — OFF until the owner enables it via POST
