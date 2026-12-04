@@ -47,6 +47,7 @@ const CAPTURE_FILE = path.join(CAPTURE_DIR, 'capture.jsonl');
 const RECON_DIR = path.join(ROOT, 'data', 'winner-recon');
 const RECON_FILE = path.join(RECON_DIR, 'history.jsonl');
 const HOLDERS_CACHE = path.join(KB, 'holders-cache.json');
+const WATCH_DIR = path.join(ROOT, 'data', 'winner-watch');
 
 const args = new Set(process.argv.slice(2));
 const JSON_ONLY = args.has('--json');
@@ -773,8 +774,98 @@ function fmtFeatureTable(features) {
   return lines.join('\n');
 }
 
+/**
+ * The recorder's own history, segmented the same way KIMCHI is.
+ *
+ * `winner-watch.cjs` writes one row per watched token per pass; this reads every
+ * row (rotated archives included) and cuts each token's path with the same 8%
+ * zig-zag, so a token that ran can be compared with KIMCHI leg for leg — from
+ * state recorded *before* the move, which is the one thing KIMCHI's own series
+ * never has. A token that has not accumulated enough observations is reported as
+ * recording, never as a leg.
+ */
+function watchedPaths() {
+  let files = [];
+  try {
+    files = fs.readdirSync(WATCH_DIR).filter((f) => /^snapshots.*\.jsonl$/.test(f)).map((f) => path.join(WATCH_DIR, f));
+  } catch { return null; }
+  if (!files.length) return null;
+
+  const byMint = new Map();
+  let totalRows = 0;
+  let minAt = null, maxAt = null;
+  for (const f of files) {
+    for (const r of readJsonl(f)) {
+      if (!r || !r.mint || !r.at) continue;
+      const t = Date.parse(r.at);
+      const p = num(r.price);
+      if (!Number.isFinite(t) || p == null) continue;
+      totalRows++;
+      if (minAt == null || t < minAt) minAt = t;
+      if (maxAt == null || t > maxAt) maxAt = t;
+      if (!byMint.has(r.mint)) byMint.set(r.mint, { symbol: r.symbol || r.mint.slice(0, 6), rows: [] });
+      byMint.get(r.mint).rows.push({
+        t,
+        p,
+        chg24: num(r.chg && r.chg.h24),
+        volExp: num(r.volExp),
+        volTrend: num(r.volTrend),
+        liq: num(r.liq),
+        buysRatio: num(r.buysRatio),
+        top1ExPool: r.holders ? num(r.holders.top1PctExPool) : null,
+        risk: r.risk || 'unknown',
+        score: num(r.rankScore),
+        pairAgeH: num(r.pairAgeH),
+      });
+    }
+  }
+
+  const tokens = [];
+  let recording = 0;
+  for (const [mint, v] of byMint) {
+    const series = v.rows.sort((a, b) => a.t - b.t);
+    const spanH = (series[series.length - 1].t - series[0].t) / H;
+    if (series.length < 3 || spanH < 0.5) { recording++; continue; }
+    const legs = segmentLegs(series).map((g) => ({ ...describeLeg(series, g), fromIdx: g.from }));
+    const up = legs.filter((l) => l.dir > 0);
+    const best = (up.length ? up : legs).reduce((a, b) => (Math.abs(b.movePct) > Math.abs(a.movePct) ? b : a), null);
+    const start = best ? series[best.fromIdx] : null;
+    tokens.push({
+      mint,
+      symbol: v.symbol,
+      observations: series.length,
+      spanH: +spanH.toFixed(1),
+      legs: legs.length,
+      best: best ? { movePct: best.movePct, hours: best.hours, fromAt: best.fromAt, toAt: best.toAt } : null,
+      preState: start ? {
+        at: new Date(start.t).toISOString(),
+        volExp: start.volExp,
+        volTrend: start.volTrend,
+        chg24: start.chg24,
+        buysRatio: start.buysRatio,
+        top1ExPool: start.top1ExPool,
+        risk: start.risk,
+        score: start.score,
+      } : null,
+    });
+  }
+  tokens.sort((a, b) => Math.abs(b.best ? b.best.movePct : 0) - Math.abs(a.best ? a.best.movePct : 0));
+
+  return {
+    files: files.length,
+    rows: totalRows,
+    tokens: byMint.size,
+    recording,
+    spanH: minAt != null && maxAt != null ? +((maxAt - minAt) / H).toFixed(1) : null,
+    from: minAt != null ? new Date(minAt).toISOString().slice(0, 16) : null,
+    to: maxAt != null ? new Date(maxAt).toISOString().slice(0, 16) : null,
+    reported: tokens.slice(0, 8),
+    segmented: tokens.length,
+  };
+}
+
 function buildReport(data) {
-  const { token, legs, top, back, board, tokenNow, weights, coverage, legEntries, robust, episodes, holders } = data;
+  const { token, legs, top, back, board, tokenNow, weights, coverage, legEntries, robust, episodes, holders, watched } = data;
   const L = [];
   L.push(`# Winner-path research — ${new Date().toISOString().slice(0, 16).replace('T', ' ')}Z`);
   L.push('');
@@ -926,6 +1017,33 @@ function buildReport(data) {
   L.push('');
   for (const c of coverage.gaps) L.push(`- ${c}`);
   L.push('');
+
+  L.push('## 6. Watched paths — recorded before the move');
+  L.push('');
+  if (!watched) {
+    L.push('No watcher history found (`data/winner-watch/`). Run `npm run analytics:watch` to start the record.');
+  } else {
+    L.push(`- Recorder history: **${watched.rows}** observations over **${watched.tokens}** tokens, ${watched.from} → ${watched.to} (${watched.spanH} h)`);
+    L.push(`- Segmentable now: **${watched.segmented}** token(s); still recording (< 3 observations or < 30 min of span): **${watched.recording}**`);
+    L.push('');
+    if (!watched.segmented) {
+      L.push('Nothing has enough history to cut a leg yet. This section fills itself as the recorder runs —');
+      L.push('the point of it is that the state arrives *before* the move, which KIMCHI\'s own series never had.');
+    } else {
+      L.push('Same 8% zig-zag as KIMCHI. "State at leg start" is the row the recorder wrote before that leg began:');
+      L.push('');
+      L.push('| token | obs | span | legs | best leg | move | hours | vol× | vol trend | 24h | buys | top-1 ex-pool | risk |');
+      L.push('|---|---:|---:|---:|---|---:|---:|---:|---:|---:|---:|---:|---|');
+      for (const t of watched.reported) {
+        const s = t.preState || {};
+        L.push(`| ${t.symbol} | ${t.observations} | ${t.spanH}h | ${t.legs} | ${t.best ? t.best.fromAt.slice(5, 16) + ' → ' + t.best.toAt.slice(5, 16) : '—'} | ${t.best ? pct(t.best.movePct) : '—'} | ${t.best ? t.best.hours.toFixed(1) : '—'} | ${s.volExp != null ? s.volExp + '×' : '—'} | ${s.volTrend != null ? s.volTrend.toFixed(2) : '—'} | ${s.chg24 != null ? pct(s.chg24) : '—'} | ${s.buysRatio != null ? s.buysRatio.toFixed(2) : '—'} | ${s.top1ExPool != null ? s.top1ExPool + '%' : '—'} | ${s.risk || '—'} |`);
+      }
+      L.push('');
+      L.push('A leg on 30 minutes of history is a wobble, not a run. Read this once tokens carry hours, and');
+      L.push('compare only shapes that repeat — one token running says nothing about the next.');
+    }
+  }
+  L.push('');
   L.push('---');
   L.push(`Generated by \`scripts/winner-paths.cjs\` on ${new Date().toISOString()}. Read-only; no bot data written.`);
   return L.join('\n');
@@ -957,6 +1075,7 @@ function main() {
   const robust = perAssetRobustness(back);
   const episodes = winnerEpisodes(back);
   const holders = holdersNow();
+  const watched = watchedPaths();
 
   const firstT = series[0].t;
   const lastT = series[series.length - 1].t;
@@ -977,15 +1096,15 @@ function main() {
     from: cycles.length ? new Date(cycles[0]).toISOString().slice(0, 16) : null,
     to: cycles.length ? new Date(cycles[cycles.length - 1]).toISOString().slice(0, 16) : null,
     gaps: [
-      'Only one token has a sentinel series (KIMCHI). There is no stored history for any other memecoin, so a winner path cannot be compared with KIMCHI\'s — only with major coins, which move differently.',
-      'The KIMCHI series starts after its peak, so his winning leg was never recorded. To reconstruct it, the same sentinel has to be running on a token *before* it moves.',
+      'Only KIMCHI has a long sentinel series, so a memecoin winner path can only be compared with major coins — which move differently. The candidate recorder (section 6) now writes that history *before* a token moves, but only from the day it started: the comparison becomes possible as those tokens accumulate hours, not retroactively.',
+      'The KIMCHI series starts after its peak, so his winning leg was never recorded. The recorder captures pre-move state for watched tokens; KIMCHI\'s own run-up stays unrecoverable.',
       'Holder concentration is null in all 4111 recorded snapshots: the free Solana RPC no longer serves getTokenLargestAccounts (per-method 429 on mainnet-beta; the other public endpoints now require paid keys). The sentinel now reads rugcheck.xyz with the RPC kept as a fallback, so the field fills from its next restart — the recorded window stays null and nothing is back-filled.',
       'The coin board stores price, 24 h change, volume and rank only — no buys/sells, no liquidity, no cadence. Those token-level features cannot be backtested against the board.',
       'Five days of data is one regime. Nothing here supports a claim about the next cycle.',
     ],
   };
 
-  const data = { token: tokenInfo, legs, top, legEntries, back, board, tokenNow, weights, coverage, robust, episodes, holders };
+  const data = { token: tokenInfo, legs, top, legEntries, back, board, tokenNow, weights, coverage, robust, episodes, holders, watched };
 
   if (CAPTURE) {
     try {
@@ -1106,6 +1225,13 @@ function main() {
   }
   if (holders) {
     console.log(`Holders (${holders.source}, ${String(holders.at).slice(0, 16)}Z): top1 ${holders.top1Pct}% top10 ${holders.top10Pct}% ex-pool top1 ${holders.top1PctExPool != null ? holders.top1PctExPool + '%' : '—'}`);
+  }
+  if (watched) {
+    console.log(`\nWatched paths: ${watched.rows} obs / ${watched.tokens} tokens, ${watched.spanH} h — ${watched.segmented} segmentable, ${watched.recording} still recording`);
+    for (const t of watched.reported.slice(0, 5)) {
+      const s = t.preState || {};
+      console.log(`  ${t.symbol.padEnd(12)} ${String(t.observations).padStart(3)} obs  ${String(t.spanH).padStart(5)}h  ${t.best ? pct(t.best.movePct).padStart(8) : '       —'}  vol× ${s.volExp != null ? s.volExp : '—'}  ${s.risk || '—'}`);
+    }
   }
 
   console.log('\nLive board:');
