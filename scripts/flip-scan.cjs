@@ -132,8 +132,8 @@ async function flipCost(mint, sizeSol) {
     costPct: r2(costPct),
     feePct: r2(feePct),
     impactPct: r2((Math.abs(Number(buy.priceImpactPct) || 0) + Math.abs(Number(sell.priceImpactPct) || 0)) * 100),
-    // Break-even move the price must make for the flip to come out ahead.
-    breakEvenPct: r2(costPct + EDGE_MARGIN_PCT),
+    // A move that recovers a cost c needs c/(1-c) (compounding), then the margin on top.
+    breakEvenPct: r2((costPct / (100 - costPct)) * 100 + EDGE_MARGIN_PCT),
   };
 }
 

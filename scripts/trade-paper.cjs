@@ -58,10 +58,11 @@ const DERIVATIVE = new Set([
 const STABLE = new Set(['tether', 'usd-coin', 'usds', 'ethena-usde']);
 
 const HOUR = 3600e3;
-// Real exit cost, measured 2026-12-04: a meme round trip on KIMCHI cost 1.427% all-in
-// (0.2% Jupiter fee + 1.65% price impact); majors exit through a taker at 0.60%. A sell only
-// books profit after this is paid, so a marginal move is recorded honestly rather than as a win.
-const EXIT_COST_PCT = { meme: 0.72, major: 0.60 };
+// Real ROUND-TRIP cost, measured 2026-12-04: a meme buy->sell on KIMCHI cost 1.427% all-in
+// (0.2% Jupiter fee + 1.65% price impact); a major pays a 0.60% taker on each of two legs.
+// Neither leg is an executed fill — both prices are sentinel-recorded — so realized P&L is
+// charged both legs rather than exit only, or the win count would overstate net performance.
+const ROUND_TRIP_COST_PCT = { meme: 1.43, major: 1.20 };
 const median = (a) => {
   if (!a.length) return null;
   const s = [...a].sort((x, y) => x - y);
@@ -294,7 +295,7 @@ function run(opts = {}) {
     if (!c) continue;
     const ex = exitFor(pos, c.f, pol);
     if (!ex.close) continue;
-    const costPct = EXIT_COST_PCT[pos.kind] ?? EXIT_COST_PCT.major;
+    const costPct = ROUND_TRIP_COST_PCT[pos.kind] ?? ROUND_TRIP_COST_PCT.major;
     const netPct = ex.pnlPct - costPct;
     const pnlUsd = pos.sizeUsd * (netPct / 100);
     state.realizedUsd += pnlUsd;
