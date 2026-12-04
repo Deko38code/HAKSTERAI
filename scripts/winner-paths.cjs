@@ -44,11 +44,15 @@ const F = {
 const OUT_DIR = path.join(ROOT, 'outputs');
 const CAPTURE_DIR = path.join(KB, '..', 'winner-paths');
 const CAPTURE_FILE = path.join(CAPTURE_DIR, 'capture.jsonl');
+const RECON_DIR = path.join(ROOT, 'data', 'winner-recon');
+const RECON_FILE = path.join(RECON_DIR, 'history.jsonl');
+const HOLDERS_CACHE = path.join(KB, 'holders-cache.json');
 
 const args = new Set(process.argv.slice(2));
 const JSON_ONLY = args.has('--json');
 const NO_WRITE = args.has('--no-write');
 const CAPTURE = args.has('--capture');
+const NO_LOG = args.has('--no-log');   // skip the recon observation row
 
 process.stdout.on('error', (err) => { if (err && err.code === 'EPIPE') process.exit(0); });
 
@@ -410,6 +414,19 @@ function topFingerprint(series) {
   };
 }
 
+/**
+ * The sentinel's latest holder reading, from its own cache file.
+ * Reported with its timestamp and source so a stale row cannot read as live.
+ */
+function holdersNow() {
+  const c = readJson(HOLDERS_CACHE, {}) || {};
+  const rows = Object.entries(c)
+    .map(([address, v]) => ({ address, ...v }))
+    .filter((r) => r && r.top1Pct != null)
+    .sort((a, b) => Date.parse(b.at || 0) - Date.parse(a.at || 0));
+  return rows.length ? rows[0] : null;
+}
+
 /* ---------------------------------------------- 2. forward-return backtest */
 
 const FEATURES = [
@@ -439,8 +456,12 @@ function percentileOf(sorted, v) {
   return lo / sorted.length;
 }
 
-/** Skip assets that structurally cannot make an asymmetric move. */
-const EXCLUDED = /^(tether|usd-coin|usds|ethena-usde|steth|wsteth|wbeth|figure-heloc)$/;
+/**
+ * Skip assets that structurally cannot make an asymmetric move: stablecoins and
+ * wrapped / staked / restaked derivatives, which track another asset and would
+ * otherwise fill the board with the same bet under several names.
+ */
+const EXCLUDED = /^(tether|usd-coin|usds|ethena-usde|ethena-staked-usde|steth|wsteth|wbeth|figure-heloc|coinbase-wrapped-btc|wrapped-.*|lido-.*|.*-staked-ether.*|.*beacon-eth.*|.*restaked.*)$/;
 
 /** Compute the feature set once per cycle, so the board and the backtest share it. */
 function featureMatrix(series, btcSeries) {
@@ -600,6 +621,72 @@ function backtest(coinIdx, btcSeries) {
   return { n: rows.length, rows, features, weights, weightsBasis, baseline, combined, p90, winners };
 }
 
+/**
+ * Does a feature's lift survive asset by asset, or is it one coin's artifact?
+ * A pooled lift can be entirely produced by a single asset that happened to run;
+ * this recomputes the top-quintile lift inside each asset and counts agreement.
+ */
+function perAssetRobustness(back) {
+  if (!back.rows || !back.rows.length) return null;
+  const byId = new Map();
+  for (const r of back.rows) {
+    if (!byId.has(r.id)) byId.set(r.id, []);
+    byId.get(r.id).push(r);
+  }
+  const perFeature = [];
+  for (const f of FEATURES) {
+    const lifts = [], hits = [], names = [];
+    for (const [id, rows] of byId) {
+      const valid = rows.filter((r) => r[f.key] != null && Number.isFinite(r[f.key]) && r.fwd24h != null);
+      if (valid.length < 150) continue;
+      const vals = valid.map((r) => r[f.key]).sort((x, y) => x - y);
+      const cut = vals[Math.floor(vals.length * 0.8)];
+      const top = valid.filter((r) => r[f.key] >= cut);
+      if (top.length < 15) continue;
+      const fw = valid.map((r) => r.fwd24h).sort((x, y) => x - y);
+      const p90 = fw[Math.floor(fw.length * 0.9)];
+      lifts.push(mean(top.map((r) => r.fwd24h)) - mean(valid.map((r) => r.fwd24h)));
+      hits.push(top.filter((r) => r.fwd24h >= p90).length / top.length);
+      names.push(id);
+    }
+    perFeature.push({
+      ...f,
+      assetsTested: lifts.length,
+      assetsPositive: lifts.filter((v) => v > 0).length,
+      medianLift: lifts.length ? median(lifts) : null,
+      medianHit: hits.length ? median(hits) : null,
+      detail: lifts.map((v, i) => ({ id: names[i], lift: +v.toFixed(2) })).sort((x, y) => y.lift - x.lift),
+    });
+  }
+  return { assets: byId.size, perFeature };
+}
+
+/**
+ * Every winner in the window, not only the top ten: an entry whose next 24 h
+ * cleared minFwd, collapsed to one observation per asset per 12 h so one rally
+ * cannot fill the table with its own overlapping cycles.
+ */
+function winnerEpisodes(back, minFwd = 8) {
+  if (!back.rows || !back.rows.length) return { minFwd, n: 0, episodes: [], byAsset: [] };
+  const rows = back.rows.filter((r) => r.fwd24h != null && r.fwd24h >= minFwd).sort((a, b) => b.fwd24h - a.fwd24h);
+  const keep = new Map();
+  const episodes = [];
+  for (const r of rows) {
+    const last = keep.get(r.id);
+    if (last != null && last - r.t < 12 * H) continue;
+    keep.set(r.id, r.t);
+    episodes.push(r);
+    if (episodes.length >= 40) break;
+  }
+  const counts = new Map();
+  for (const r of back.rows) {
+    if (r.fwd24h == null || r.fwd24h < minFwd) continue;
+    counts.set(r.id, (counts.get(r.id) || 0) + 1);
+  }
+  const byAsset = [...counts.entries()].map(([id, n]) => ({ id, n })).sort((a, b) => b.n - a.n);
+  return { minFwd, n: episodes.length, episodes, byAsset };
+}
+
 /* ------------------------------------------------------------ 3. live board */
 
 /**
@@ -631,7 +718,7 @@ function scoreAgainstHistory(matrix, i, startAt, weights) {
 function liveBoard(coinIdx, btcSeries, weights) {
   const out = [];
   for (const [id, series] of coinIdx.byId) {
-    if (!series.length) continue;
+    if (!series.length || EXCLUDED.test(id)) continue;   // derivatives are not a separate bet
     const i = series.length - 1;
     if (Date.now() - series[i].t > 6 * H) continue;      // stale feed
     const matrix = featureMatrix(series, btcSeries);
@@ -687,7 +774,7 @@ function fmtFeatureTable(features) {
 }
 
 function buildReport(data) {
-  const { token, legs, top, back, board, tokenNow, weights, coverage, legEntries } = data;
+  const { token, legs, top, back, board, tokenNow, weights, coverage, legEntries, robust, episodes, holders } = data;
   const L = [];
   L.push(`# Winner-path research — ${new Date().toISOString().slice(0, 16).replace('T', ' ')}Z`);
   L.push('');
@@ -770,6 +857,41 @@ function buildReport(data) {
       }
       L.push('');
     }
+    if (robust) {
+      L.push('### Does it hold asset by asset, or is it one coin?');
+      L.push('');
+      L.push(`The pooled lift above can be produced by a single asset. Re-testing inside each asset (≥150 cycles each, ${robust.assets} assets available):`);
+      L.push('');
+      L.push('| feature | assets tested | assets where it lifted | median lift | median top-quintile hit | best / worst asset |');
+      L.push('|---|---:|---:|---:|---:|---|');
+      for (const f of robust.perFeature) {
+        if (f.assetsTested === 0) continue;
+        const best = f.detail[0], worst = f.detail[f.detail.length - 1];
+        L.push(`| ${f.label} | ${f.assetsTested} | ${f.assetsPositive} | ${f.medianLift != null ? pct(f.medianLift) : '—'} | ${f.medianHit != null ? (f.medianHit * 100).toFixed(1) + '%' : '—'} | ${best.id} ${pct(best.lift)} / ${worst.id} ${pct(worst.lift)} |`);
+      }
+      L.push('');
+      const broad = robust.perFeature.filter((f) => f.assetsTested >= 5 && f.assetsPositive >= Math.ceil(f.assetsTested * 0.75));
+      L.push(broad.length
+        ? `**${broad.length} feature(s) lifted in at least three quarters of the tested assets:** ${broad.map((f) => f.label).join(', ')}. That is the closest thing here to a general signal; everything else is asset-specific.`
+        : '**No feature lifted in three quarters of the tested assets.** The pooled lift is therefore not a general signal in this window — it is carried by one or two assets.');
+      L.push('');
+    }
+
+    if (episodes && episodes.episodes.length) {
+      L.push(`### Winner episodes (every entry that cleared +${episodes.minFwd}% in 24 h)`);
+      L.push('');
+      const qualifyingCycles = episodes.byAsset.reduce((t, x) => t + x.n, 0);
+      L.push(`**${episodes.n}** distinct episodes, collapsed from **${qualifyingCycles}** qualifying cycles (one observation per asset per 12 h). Cycles above the line, by asset: ${episodes.byAsset.slice(0, 8).map((x) => `${x.id} ${x.n}`).join(' · ')}. A long list for one asset means that asset's rally, not a market-wide pattern.`);
+      L.push('');
+      L.push('| asset | at | fwd 24h | 1h mom | 6h mom | 24h mom | vol×6h | range pos | dd from high | vs BTC |');
+      L.push('|---|---|---:|---:|---:|---:|---:|---:|---:|---:|');
+      for (const e of episodes.episodes.slice(0, 15)) {
+        L.push(`| ${e.id} | ${new Date(e.t).toISOString().slice(5, 16)} | ${pct(e.fwd24h)} | ${pct(e.mom1h)} | ${pct(e.mom6h)} | ${pct(e.mom24h)} | ${e.volExp != null ? e.volExp.toFixed(2) + '×' : '—'} | ${e.posRange != null ? (e.posRange * 100).toFixed(0) + '%' : '—'} | ${pct(e.ddHigh)} | ${pct(e.relStr)} |`);
+      }
+      L.push('');
+      L.push('What the episodes agree on is the only empirical answer this window can give to "what state came before a winner": read the columns, not a single row.');
+      L.push('');
+    }
     L.push('**How to read this honestly:** this is one 5-day window, in-sample, on large-cap major');
     L.push('coins. It measures association, not causation, and it is far too short and far too');
     L.push('large-cap to describe a memecoin 10x. It tells you which *observable* states leaned');
@@ -789,6 +911,10 @@ function buildReport(data) {
     L.push('');
     const missing = board.filter((b) => b.contributions.some((c) => c.v == null));
     if (missing.length) L.push(`_${missing.length} of ${board.length} assets are scored on a partial feature set (a window not yet covered); those rows say so rather than substituting a guess._`);
+    L.push('');
+  }
+  if (holders) {
+    L.push(`**Holder concentration (measured, source \`${holders.source}\`, ${String(holders.at).slice(0, 16).replace('T', ' ')}Z):** top-1 **${holders.top1Pct}%** (owner \`${holders.topOwner || '—'}\`), top-10 **${holders.top10Pct}%**; excluding ${holders.poolAccountsExcluded || 0} market/LP account(s): top-1 **${holders.top1PctExPool != null ? holders.top1PctExPool + '%' : '—'}**, top-10 **${holders.top10PctExPool != null ? holders.top10PctExPool + '%' : '—'}**.`);
     L.push('');
   }
   if (tokenNow) {
@@ -828,6 +954,9 @@ function main() {
   const weights = back.weights;
   const board = liveBoard(coinIdx, btcSeries, weights);
   const tokenNow = tokenBoard(series, weights);
+  const robust = perAssetRobustness(back);
+  const episodes = winnerEpisodes(back);
+  const holders = holdersNow();
 
   const firstT = series[0].t;
   const lastT = series[series.length - 1].t;
@@ -850,13 +979,13 @@ function main() {
     gaps: [
       'Only one token has a sentinel series (KIMCHI). There is no stored history for any other memecoin, so a winner path cannot be compared with KIMCHI\'s — only with major coins, which move differently.',
       'The KIMCHI series starts after its peak, so his winning leg was never recorded. To reconstruct it, the same sentinel has to be running on a token *before* it moves.',
-      'Holder concentration is null in every snapshot: the free Solana RPC rate-limits the largest-accounts call. Top-1 and top-10 share are therefore unknown, and that is the single most important missing input for an asymmetric bet.',
+      'Holder concentration is null in all 4111 recorded snapshots: the free Solana RPC no longer serves getTokenLargestAccounts (per-method 429 on mainnet-beta; the other public endpoints now require paid keys). The sentinel now reads rugcheck.xyz with the RPC kept as a fallback, so the field fills from its next restart — the recorded window stays null and nothing is back-filled.',
       'The coin board stores price, 24 h change, volume and rank only — no buys/sells, no liquidity, no cadence. Those token-level features cannot be backtested against the board.',
       'Five days of data is one regime. Nothing here supports a claim about the next cycle.',
     ],
   };
 
-  const data = { token: tokenInfo, legs, top, legEntries, back, board, tokenNow, weights, coverage };
+  const data = { token: tokenInfo, legs, top, legEntries, back, board, tokenNow, weights, coverage, robust, episodes, holders };
 
   if (CAPTURE) {
     try {
@@ -869,6 +998,44 @@ function main() {
       fs.appendFileSync(CAPTURE_FILE, line + '\n');
     } catch (e) {
       console.error('capture failed:', e.message);
+    }
+  }
+
+  if (!NO_LOG) {
+    try {
+      fs.mkdirSync(RECON_DIR, { recursive: true });
+      const row = {
+        at: new Date().toISOString(),
+        window: { from: coverage.from, to: coverage.to, cycles: coverage.cycles, coins: coverage.coins },
+        baseline: back.baseline ? {
+          n: back.baseline.n,
+          meanFwd24h: +back.baseline.meanFwd24h.toFixed(2),
+          topDecile: +back.baseline.topDecileThreshold.toFixed(2),
+        } : null,
+        combined: back.combined ? {
+          n: back.combined.n,
+          scoreCut: +back.combined.scoreCut.toFixed(3),
+          meanFwd24h: +back.combined.meanFwd24h.toFixed(2),
+          hitPct: +(back.combined.hitRateTopDecile * 100).toFixed(1),
+        } : null,
+        features: back.features.filter((f) => f.lift != null).map((f) => ({ key: f.key, lift: +f.lift.toFixed(2), monotonic: f.monotonic })),
+        crossAsset: robust ? robust.perFeature.filter((f) => f.assetsTested > 0).map((f) => ({
+          key: f.key, tested: f.assetsTested, positive: f.assetsPositive,
+          medianLift: f.medianLift != null ? +f.medianLift.toFixed(2) : null,
+        })) : null,
+        episodes: { minFwd: episodes.minFwd, n: episodes.n, byAsset: episodes.byAsset.slice(0, 10) },
+        holders: holders ? {
+          source: holders.source, at: holders.at, top1Pct: holders.top1Pct, top10Pct: holders.top10Pct,
+          top1PctExPool: holders.top1PctExPool != null ? holders.top1PctExPool : null,
+          top10PctExPool: holders.top10PctExPool != null ? holders.top10PctExPool : null,
+        } : null,
+        token: { id: 'kimchi-token', price: tokenNow.price, score: tokenNow.score != null ? +tokenNow.score.toFixed(3) : null },
+        boardTop: board.slice(0, 5).map((b) => ({ id: b.id, score: b.score != null ? +b.score.toFixed(3) : null })),
+      };
+      fs.appendFileSync(RECON_FILE, JSON.stringify(row) + '\n');
+      if (!JSON_ONLY) console.log(`Recon row appended: ${path.relative(ROOT, RECON_FILE)}`);
+    } catch (e) {
+      console.error('recon log failed:', e.message);
     }
   }
 
@@ -890,6 +1057,9 @@ function main() {
       board,
       tokenNow,
       coverage,
+      robust,
+      episodes: { minFwd: episodes.minFwd, n: episodes.n, byAsset: episodes.byAsset, episodes: episodes.episodes.map((e) => ({ id: e.id, at: new Date(e.t).toISOString(), fwd24h: e.fwd24h, fwd6h: e.fwd6h, mom1h: e.mom1h, mom6h: e.mom6h, mom24h: e.mom24h, volExp: e.volExp, volTrend: e.volTrend, posRange: e.posRange, ddHigh: e.ddHigh, relStr: e.relStr })) },
+      holders,
     }, null, 2) + '\n');
     return;
   }
@@ -926,6 +1096,18 @@ function main() {
       }
     }
   }
+  if (robust) {
+    const broad = robust.perFeature.filter((f) => f.assetsTested >= 5 && f.assetsPositive >= Math.ceil(f.assetsTested * 0.75));
+    console.log(`\nCross-asset: ${broad.length} feature(s) lifted in >=75% of tested assets${broad.length ? ' — ' + broad.map((f) => f.label).join(', ') : ''}`);
+  }
+  if (episodes && episodes.n) {
+    const qualifying = episodes.byAsset.reduce((t, x) => t + x.n, 0);
+    console.log(`Winner episodes (>= +${episodes.minFwd}% in 24h): ${episodes.n} collapsed from ${qualifying} qualifying cycles — ${episodes.byAsset.slice(0, 5).map((x) => x.id + ' ' + x.n).join(', ')}`);
+  }
+  if (holders) {
+    console.log(`Holders (${holders.source}, ${String(holders.at).slice(0, 16)}Z): top1 ${holders.top1Pct}% top10 ${holders.top10Pct}% ex-pool top1 ${holders.top1PctExPool != null ? holders.top1PctExPool + '%' : '—'}`);
+  }
+
   console.log('\nLive board:');
   for (const b of board.slice(0, 10)) {
     console.log(`  ${b.id.padEnd(16)} ${usd(b.price).padStart(10)}  1h ${pct(b.features.mom1h).padStart(8)}  24h ${pct(b.features.mom24h).padStart(8)}  score ${b.score != null ? b.score.toFixed(2) : '—'}`);

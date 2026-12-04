@@ -40,6 +40,12 @@ const STATE_FILE = path.join(DATA_DIR, 'state.json');
 const SNAP_FILE = path.join(DATA_DIR, 'snapshots.jsonl');
 const EVENTS_FILE = path.join(DATA_DIR, 'events.jsonl');
 const HEARTBEAT_FILE = path.join(DATA_DIR, 'heartbeat.json');
+const HOLDERS_CACHE_FILE = path.join(DATA_DIR, 'holders-cache.json');
+// Holder concentration moves slowly, and the free endpoints rate-limit the
+// largest-accounts call per method. Re-poll it on its own clock instead of
+// every 90 s cycle (measured 2026-12-04: every cycle -> 429 -> null in all
+// 4111 stored snapshots).
+const HOLDER_POLL_MS = Number(process.env.KIMCHI_HOLDER_POLL_MS) || 10 * 60 * 1000;
 
 const DEFAULT_INTERVAL_MS = 90 * 1000; // 90 s: light public calls, no overlap
 const MAX_EVENTS_RETURNED = 100;
@@ -51,6 +57,7 @@ const RPC = [
   'https://solana.drpc.org',
 ];
 const DEX = 'https://api.dexscreener.com/latest/dex/tokens/';
+const RUGCHECK = 'https://api.rugcheck.xyz/v1/tokens/'; // public holder report, no key
 
 // Seeded watchlist. Adding a token later is data, not a code change — the
 // watchlist file is the source of truth once it exists.
@@ -118,16 +125,18 @@ async function jfetch(url, opts = {}, tries = 2) {
 }
 
 let rpcIdx = 0;
-async function rpc(method, params) {
+async function rpc(method, params, timeoutMs) {
   let lastErr;
   for (let a = 0; a < RPC.length; a++) {
     const url = RPC[(rpcIdx + a) % RPC.length];
     try {
-      const out = await jfetch(url, {
+      const opts = {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ jsonrpc: '2.0', id: 1, method, params }),
-      }, 2);
+      };
+      if (timeoutMs) opts.timeout = timeoutMs;
+      const out = await jfetch(url, opts, timeoutMs ? 1 : 2);
       if (out.error) throw new Error(out.error.message || 'rpc error');
       rpcIdx = (rpcIdx + a) % RPC.length;
       return out.result;
@@ -209,28 +218,116 @@ async function cadenceFor(address) {
   }
 }
 
-async function concentrationFor(address) {
+/**
+ * Retry one RPC method with real backoff. The shared rpc() hops endpoints after
+ * only 350 ms, which is far too short for a per-method 429 to clear.
+ */
+async function rpcWithBackoff(method, params, delays = [0, 900], timeoutMs = 2500) {
+  let lastErr;
+  for (const d of delays) {
+    if (d) await sleep(d);
+    try { return await rpc(method, params, timeoutMs); } catch (e) { lastErr = e; }
+  }
+  throw lastErr;
+}
+
+/**
+ * Holder concentration from rugcheck.xyz — a purpose-built public holder report
+ * (no key, one request). This is the primary source because Solana's free RPC
+ * endpoints no longer serve getTokenLargestAccounts at all (measured
+ * 2026-12-04: mainnet-beta 429 per-method, publicnode requires a paid token,
+ * drpc refuses the chain on the free plan), so all 4111 stored snapshots read
+ * null. It also carries what the RPC method cannot: the holder's owner, and the
+ * market/LP accounts to exclude when asking who really controls the float.
+ */
+async function concentrationFromRugcheck(address) {
   try {
-    const [largest, supply] = await Promise.all([
-      rpc('getTokenLargestAccounts', [address]),
-      rpc('getTokenSupply', [address]),
-    ]);
-    const total = Number((supply && supply.value && supply.value.uiAmountString) || 0);
-    const accounts = ((largest && largest.value) || [])
-      .map((a) => ({ address: a.address, uiAmount: Number(a.uiAmountString || 0) }))
-      .sort((a, b) => b.uiAmount - a.uiAmount);
-    if (!total || !accounts.length) return null;
-    const top1 = accounts[0].uiAmount;
-    const top10 = accounts.slice(0, 10).reduce((s, a) => s + a.uiAmount, 0);
+    const d = await jfetch(RUGCHECK + address + '/report', { timeout: 9000 }, 2);
+    const holders = Array.isArray(d && d.topHolders) ? d.topHolders : [];
+    if (!holders.length) return null;
+    const pools = new Set((d.markets || []).map((m) => m && m.pubkey).filter(Boolean));
+    const decimals = d.token && Number.isFinite(d.token.decimals) ? d.token.decimals : 6;
+    const supply = d.token && d.token.supply ? d.token.supply / Math.pow(10, decimals) : null;
+    const h = holders
+      .map((x) => ({ address: x.address, owner: x.owner || null, pct: Number(x.pct) || 0 }))
+      .filter((x) => x.pct > 0)
+      .sort((a2, b2) => b2.pct - a2.pct);
+    if (!h.length) return null;
+    const sum10 = (arr) => +arr.slice(0, 10).reduce((t, x) => t + x.pct, 0).toFixed(2);
+    const nonPool = h.filter((x) => !x.owner || !pools.has(x.owner));
     return {
-      supply: total,
-      top1Pct: +((top1 / total) * 100).toFixed(2),
-      top10Pct: +((top10 / total) * 100).toFixed(2),
-      topAccount: accounts[0].address,
+      supply,
+      top1Pct: +h[0].pct.toFixed(2),
+      top10Pct: sum10(h),
+      topAccount: h[0].address,
+      topOwner: h[0].owner,
+      poolAccountsExcluded: h.length - nonPool.length,
+      top1PctExPool: nonPool.length ? +nonPool[0].pct.toFixed(2) : null,
+      top10PctExPool: nonPool.length ? sum10(nonPool) : null,
+      at: nowIso(),
+      source: 'rugcheck',
     };
   } catch {
     return null;
   }
+}
+
+/**
+ * Top-holder concentration, two independent sources.
+ *
+ * rugcheck first (works, one request); the Solana RPC method is kept as a
+ * fallback, never removed. The holder poll runs on its own slower clock
+ * (HOLDER_POLL_MS) and the last good reading is reused in between, marked
+ * `cached`, so a transient failure leaves a known value instead of a silent
+ * null. Nothing is invented: no source and no cache still returns null.
+ */
+async function concentrationFor(address) {
+  const cache = readJson(HOLDERS_CACHE_FILE, {}) || {};
+  const prev = cache[address] || null;
+  const prevAt = prev && prev.at ? Date.parse(prev.at) : 0;
+  if (prev && prevAt && Date.now() - prevAt < HOLDER_POLL_MS) {
+    return { ...prev, cached: true, ageMs: Date.now() - prevAt };
+  }
+
+  let out = await concentrationFromRugcheck(address);
+
+  if (!out) {
+    // Fallback: the on-chain largest accounts, bounded so a dead endpoint
+    // cannot hold up the 90 s cycle.
+    let supply = null;
+    let largest = null;
+    try { supply = await rpcWithBackoff('getTokenSupply', [address]); } catch { /* use cached supply */ }
+    try { largest = await rpcWithBackoff('getTokenLargestAccounts', [address]); } catch { /* keep last good */ }
+    const freshSupply = Number((supply && supply.value && supply.value.uiAmountString) || 0);
+    const total = freshSupply || (prev ? prev.supply : 0);
+    const accounts = ((largest && largest.value) || [])
+      .map((x) => ({ address: x.address, uiAmount: Number(x.uiAmountString || 0) }))
+      .sort((a2, b2) => b2.uiAmount - a2.uiAmount);
+    if (total && accounts.length) {
+      const top1 = accounts[0].uiAmount;
+      const top10 = accounts.slice(0, 10).reduce((t, x) => t + x.uiAmount, 0);
+      out = {
+        supply: total,
+        top1Pct: +((top1 / total) * 100).toFixed(2),
+        top10Pct: +((top10 / total) * 100).toFixed(2),
+        topAccount: accounts[0].address,
+        at: nowIso(),
+        source: 'rpc',
+      };
+    }
+  }
+
+  if (out) {
+    try {
+      cache[address] = out;
+      ensureDir();
+      writeJsonAtomic(HOLDERS_CACHE_FILE, cache);
+    } catch { /* cache is best-effort; the reading still returns */ }
+    return out;
+  }
+
+  if (prev) return { ...prev, cached: true, stale: true, ageMs: prevAt ? Date.now() - prevAt : null };
+  return null;
 }
 
 async function watchAccountBalance(account, mint) {
@@ -522,6 +619,7 @@ module.exports = {
   token: tokenDetail,
   alerts,
   watchlist,
+  _concentrationFor: concentrationFor,
   addToken,
   removeToken,
   DATA_DIR,
