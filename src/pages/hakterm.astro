@@ -53,7 +53,10 @@ const haksterBuildId = typeof __HAKSTER_BUILD_ID__ !== 'undefined' ? __HAKSTER_B
       #term-nav .brand img { width: 22px; height: 22px; border-radius: 4px; }
       #term-nav .brand span { color: #e2e8f0; font-size: 15px; font-weight: 800; }
       #term-nav .brand .ai { color: #7c3aed; }
-      #term-nav .links { display: flex; gap: 18px; align-items: center; }
+      #term-nav .links { display: flex; gap: 18px; align-items: center; min-width: 0; overflow-x: auto; scrollbar-width: none; }
+      #term-nav .links::-webkit-scrollbar { display: none; }
+      /* Plans tab added (2026-12-04): keep every nav item inside the bar on narrow screens */
+      @media (max-width: 560px) { #term-nav { padding: 0 10px; } #term-nav .links { gap: 10px; } #term-nav a { font-size: 11px; letter-spacing: 0.2px; } }
       #term-nav .links .active { color: #7c3aed; font-weight: 700; }
       .term-fullscreen-btn { display: inline-flex; align-items: center; justify-content: center; width: 30px; height: 30px; border-radius: 8px; border: 1px solid #1e1e2e; background: #111118; color: #94a3b8; cursor: pointer; transition: all 0.15s; }
       .term-fullscreen-btn:hover { color: #fff; border-color: #7c3aed; background: #1a1a2e; }
@@ -258,6 +261,7 @@ const haksterBuildId = typeof __HAKSTER_BUILD_ID__ !== 'undefined' ? __HAKSTER_B
           <a href="/miniforge/">🤖 Bots</a>
           <a href="/labs">🧪 Labs</a>
           <a href="/dashboard">📊 Dashboard</a>
+          <a href="/plans/">💳 Plans</a>
           <button type="button" id="term-fullscreen-btn" class="term-fullscreen-btn" title="Fullscreen" aria-label="Fullscreen" aria-pressed="false">
             <svg class="fullscreen-enter" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 3H3v5m13-5h5v5M8 21H3v-5m18 0v5h-5"/></svg>
             <svg class="fullscreen-exit" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 3v6H3m12-6v6h6M9 21v-6H3m12 6v-6h6"/></svg>
@@ -288,6 +292,7 @@ const haksterBuildId = typeof __HAKSTER_BUILD_ID__ !== 'undefined' ? __HAKSTER_B
           <a href="/cockpit">Cockpit</a>
           <a href="/dashboard">Dashboard</a>
           <a href="/hack">Security</a>
+          <a href="/plans/">💳 Plans</a>
           <button type="button" id="cockpit-reload" title="Refresh dashboard data">↻</button>
         </div>
       </div>
@@ -342,6 +347,7 @@ const haksterBuildId = typeof __HAKSTER_BUILD_ID__ !== 'undefined' ? __HAKSTER_B
             <div class="sb-title">🔗 Links</div>
             <a href="/" style="display:block;margin-bottom:4px;">🏠 Home</a>
             <a href="/dashboard" style="display:block;margin-bottom:4px;">📊 Dashboard</a>
+            <a href="/plans/" style="display:block;margin-bottom:4px;">💳 Plans</a>
           </div>
         </aside>
 
