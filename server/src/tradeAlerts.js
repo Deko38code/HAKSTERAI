@@ -38,6 +38,7 @@
 
 const fs = require('fs');
 const path = require('path');
+const coinIds = require('./coinIds');
 
 const DATA_DIR = path.join(__dirname, '..', 'data', 'kimchi-bot');
 const COINS_SNAP = path.join(DATA_DIR, 'coins', 'snapshots.jsonl');
@@ -400,17 +401,20 @@ function buildBoard() {
     .sort((a, b) => a.t - b.t);
 
   const series = new Map();
+  const wrapped = new Set(coinIds.WRAPPED_IDS);
   for (const cyc of cycles) {
     for (const co of cyc.coins) {
       if (!co || !co.id) continue;
-      if (!series.has(co.id)) series.set(co.id, []);
-      series.get(co.id).push({ t: cyc.t, p: n(co.priceUsd), v: n(co.volume24Usd) });
+      const id = coinIds.canonical(co.id);
+      if (wrapped.has(id)) continue;   // same underlying, no extra signal
+      if (!series.has(id)) series.set(id, []);
+      series.get(id).push({ t: cyc.t, p: n(co.priceUsd), v: n(co.volume24Usd) });
     }
   }
   const latestChg = new Map();
   if (cycles.length) {
     for (const co of cycles[cycles.length - 1].coins) {
-      if (co && co.id) latestChg.set(co.id, n(co.chg24Pct));
+      if (co && co.id) latestChg.set(coinIds.canonical(co.id), n(co.chg24Pct));
     }
   }
   for (const [id, s] of series) {
@@ -478,6 +482,50 @@ function buildBoard() {
   const winnersFresh = winnerAge !== null && winnerAge <= MAX_WINNER_AGE_MS;
   if (!winnersFresh) for (const w of winners) { w.rankable = false; w.stale = true; }
 
+  // ---- movers: the day's real moves, measured from the same recorded series ----
+  // 1h is computed from our own samples; 24h is the source's own figure. A series
+  // that does not span the window yields null for that window — never a guess.
+  const moveWin = (s, hours) => {
+    if (!Array.isArray(s) || s.length < 2) return null;
+    const last = s[s.length - 1];
+    if (last.p == null) return null;
+    if ((last.t - s[0].t) < hours * 3600 * 1000 * 0.8) return null;
+    const cutoff = last.t - hours * 3600 * 1000;
+    let base = s[0];
+    for (const pt of s) { if (pt.t >= cutoff && pt.p != null) { base = pt; break; } }
+    if (base.p == null) return null;
+    return ((last.p - base.p) / base.p) * 100;
+  };
+  const majorMoves = [];
+  for (const [id, s] of series) {
+    const last = s[s.length - 1];
+    if (!last || last.p == null) continue;
+    majorMoves.push({ symbol: id, px: last.p, pct1h: moveWin(s, 1), pct24: latestChg.has(id) ? latestChg.get(id) : null });
+  }
+  const tokenMoves = [];
+  for (const [addr, tok] of latestTok) {
+    const px = n(tok.market && tok.market.priceUsd);
+    if (px == null) continue;
+    const chg = (tok.market && tok.market.chg) || {};
+    tokenMoves.push({
+      symbol: (tok.market && tok.market.symbol) || tok.label || addr.slice(0, 6),
+      px,
+      pct1h: n(chg.h1),
+      pct24: n(chg.h24),
+      liq: n(tok.market && tok.market.mainLiqUsd),
+    });
+  }
+  const rankBy = (rows, key, dir) => rows
+    .filter((r) => r[key] != null && Number.isFinite(r[key]))
+    .sort((a, b) => dir * (b[key] - a[key]))
+    .slice(0, 5);
+  const movers = {
+    majors1h: { up: rankBy(majorMoves, 'pct1h', 1), down: rankBy(majorMoves, 'pct1h', -1) },
+    majors24h: { up: rankBy(majorMoves, 'pct24', 1), down: rankBy(majorMoves, 'pct24', -1) },
+    tokens: { up: rankBy(tokenMoves, 'pct1h', 1), down: rankBy(tokenMoves, 'pct1h', -1) },
+    winner: winners.find((w) => w.rankable) || winners[0] || null,
+  };
+
   return {
     at: new Date(now).toISOString(),
     sources: {
@@ -496,6 +544,7 @@ function buildBoard() {
     majors,
     tokens,
     winners,
+    movers,
   };
 }
 

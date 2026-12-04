@@ -38,6 +38,7 @@
 
 const fs = require('fs');
 const path = require('path');
+const coinIds = require('./coinIds');
 
 const BASE_DIR = path.join(__dirname, '..', 'data', 'kimchi-bot');
 const DATA_DIR = path.join(BASE_DIR, 'coins');
@@ -65,8 +66,18 @@ const STABLE_IDS = [
   'usds', 'paypal-usd', 'ethena-usde', 'frax', 'usdd', 'gemini-dollar', 'usual-usd',
 ];
 
+// 1:1 wrapped representations of an asset the tracker already holds (WBTC, cbBTC,
+// WETH, wstETH). Keeping them crowds real movers out of the top-N with the same
+// underlying and makes the desk print one TRIM five times. Excluded by default;
+// `allowWrapped` re-enables them (a wstETH depeg watch, say).
+const WRAPPED_IDS = coinIds.WRAPPED_IDS;
+
 const DEFAULT_CONFIG = {
-  topN: 20,
+  // 81 keeps the whole top 100 in view: fetchTop over-fetches by the excluded
+  // stables/wrappers (81 + 19 = 100, one request), so a full top-100 board
+  // survives the exclusions instead of stopping at the top 50 (owner, 2026-12-05:
+  // "always stay sharp on all top trading coins").
+  topN: 81,
   extras: [],                          // explicit coin ids to include beyond the top N
   exclude: [...STABLE_IDS],            // coin ids to drop from the top N
 };
@@ -159,7 +170,11 @@ async function fetchMarketRows(url, cfg) {
       // CoinPaprika ids are `<symbol>-<slug>`; the slug is the CoinGecko-style id
       // (btc-bitcoin -> bitcoin, usdc-usd-coin -> usd-coin), so state/diff keys
       // stay stable across a source flip.
-      const id = typeof t.id === 'string' && t.id.includes('-') ? t.id.slice(t.id.indexOf('-') + 1) : t.id;
+      const sliced = typeof t.id === 'string' && t.id.includes('-') ? t.id.slice(t.id.indexOf('-') + 1) : t.id;
+      // CoinPaprika's slug is NOT always CoinGecko's id (measured: 17 of the top
+      // 100 differ), so map it back or the same coin is recorded twice and its
+      // series splits. Unmapped ids pass through unchanged.
+      const id = coinIds.fromPaprika(t.id, sliced);
       return {
         id,
         symbol: t.symbol || null,
@@ -194,6 +209,7 @@ function config() {
   // config.json was written before they were added — pinned via `extras` to
   // watch a peg on purpose.
   if (!cfg.allowStables) cfg.exclude = Array.from(new Set([...(cfg.exclude || []), ...STABLE_IDS]));
+  if (!cfg.allowWrapped) cfg.exclude = Array.from(new Set([...(cfg.exclude || []), ...WRAPPED_IDS]));
   return cfg;
 }
 function saveConfig(patch) {

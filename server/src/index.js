@@ -10,6 +10,7 @@ const { initLicenseTables, createLicense, deactivateLicense } = require('./strip
 const { deriveJunkalotFromRates } = require('./profitWiring');
 const providerKeys = require('./providerKeys');
 const priceMargin = require('./priceMargin');
+const spendProjection = require('./spendProjection');
 const userProviderKeys = require('./userProviderKeys');
 const providerInstances = require('./providerInstances');
 const clientDesk = require('./clientDesk');
@@ -14680,6 +14681,76 @@ app.get('/api/admin/price-audit', requireOwner, (req, res) => {
     return res.json({ ok: true, audit });
   } catch (err) {
     return res.status(503).json({ ok: false, error: 'Price audit is unavailable right now' });
+  }
+});
+
+// Spend projection (owner 2026-12-05: "add spending rates what users and i will make if make
+// deposits"). Two readings, one arithmetic: what a deposit buys the customer and what it leaves us,
+// plus what the live book is actually doing per account. Every constant comes from the catalogue and
+// priceMargin.js, so this can never quote a price the shelf does not sell (§19.4, §26, §56.6).
+// Owner-only, no-store, noindex — profit never renders on a client surface (§25, §30, §36, §52).
+app.get('/api/admin/spend-projection', requireOwner, (req, res) => {
+  res.setHeader('Cache-Control', 'no-store');
+  res.setHeader('X-Robots-Tag', 'noindex, nofollow');
+  try {
+    const db = getDb();
+    // The live measured call size, exactly as the price audit reads it; a missing ledger falls back
+    // to the catalogue's measured basis rather than inventing a size.
+    let avgInTok = 6643;
+    let avgOutTok = 523;
+    try {
+      const r = db.prepare('SELECT AVG(input_tokens) AS i, AVG(output_tokens) AS o FROM user_token_usage').get() || {};
+      if (r.i != null && Number.isFinite(Number(r.i))) avgInTok = Math.round(Number(r.i));
+      if (r.o != null && Number.isFinite(Number(r.o))) avgOutTok = Math.round(Number(r.o));
+    } catch { /* empty ledger — keep the catalogue basis */ }
+
+    const amounts = (() => {
+      const raw = String(req.query.amounts || '').trim();
+      if (!raw) return undefined;
+      const list = raw.split(',').map((x) => Math.round(Number(x))).filter((n) => Number.isFinite(n) && n > 0);
+      return list.length ? list : undefined;
+    })();
+
+    const schedule = spendProjection.projectSchedule({ amounts, avgInTok, avgOutTok });
+
+    // Monthly shelf price per plan, straight from the live catalogue (yearly divided by 12).
+    const priceCentsFor = (planId) => {
+      const want = String(planId || '').toLowerCase();
+      const plan = PRICING_CATALOG.find((x) => String(x.id).toLowerCase() === want)
+        || PRICING_CATALOG.find((x) => String(x.accountPlan || '').toLowerCase() === want)
+        || PRICING_CATALOG.find((x) => String(x.id).toLowerCase() === 'free' && want === 'free');
+      if (!plan) return null;
+      const price = (plan.prices || []).find((pr) => Number.isFinite(Number(pr.amount)));
+      if (!price) return null;
+      const months = price.billingCycle === 'yearly' ? 12 : 1;
+      return Math.round(Number(price.amount) / months);
+    };
+    // The allowance the account enforces, override included; a per-day plan is shown as its
+    // 30.4-day month so it is comparable with the monthly rungs on the same shelf.
+    const limitFor = (u) => {
+      const ov = Number(u && u.call_limit_override) || 0;
+      if (ov > 0) return ov;
+      const plan = String((u && u.plan) || 'free').toLowerCase();
+      const daily = planDailyCallLimit(plan);
+      if (Number.isFinite(daily)) return Math.round(daily * 30.4);
+      const monthly = planCallLimit(plan);
+      return Number.isFinite(monthly) ? monthly : null;
+    };
+
+    let users = [];
+    try {
+      users = db.prepare(`SELECT id, plan, COALESCE(usage_count, 0) AS usage_count,
+          COALESCE(token_balance, 0) AS token_balance, COALESCE(call_limit_override, 0) AS call_limit_override
+        FROM users`).all();
+    } catch { users = []; }
+
+    const book = spendProjection.userLedger({ users, priceCentsFor, limitFor, perCallUsd: schedule.perCallUsd });
+    if (req.query.format === 'summary') {
+      return res.json({ ok: true, schedule: { ...schedule, rows: undefined }, book: { ...book, rows: undefined } });
+    }
+    return res.json({ ok: true, schedule, book });
+  } catch (err) {
+    return res.status(503).json({ ok: false, error: 'Spend projection is unavailable right now' });
   }
 });
 

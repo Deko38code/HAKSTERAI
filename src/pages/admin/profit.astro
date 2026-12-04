@@ -214,6 +214,13 @@ import Layout from '../../layouts/Layout.astro';
     </section>
 
     <section class="pl-section">
+      <h2>Spend projection — what a deposit buys, and what it earns us</h2>
+      <div class="pl-card" id="pl-spend-projection">
+        <p class="pl-empty">Projecting each deposit against the catalogue&rsquo;s own cost basis&hellip;</p>
+      </div>
+    </section>
+
+    <section class="pl-section">
       <h2>HaksterAI accounts</h2>
       <div class="pl-card" id="pl-people">
         <p class="pl-empty">Reading accounts…</p>
@@ -933,6 +940,63 @@ import Layout from '../../layouts/Layout.astro';
           '. No writes, no charges, no config changes.';
       }
 
+      // Spend projection (owner 2026-12-05: "add spending rates what users and i will make if
+      // make deposits"). One arithmetic from the catalogue's own constants: what each deposit buys
+      // the customer, what it leaves us, and what the live book is actually doing. Read-only — it
+      // never charges, changes a plan or moves a rate (§19, §26, §56.6).
+      async function loadSpendProjection() {
+        var el = document.getElementById('pl-spend-projection');
+        if (!el || !token) return;
+        try {
+          var r = await fetch('/api/admin/spend-projection', { headers: { 'x-api-key': token }, cache: 'no-store' });
+          var d = await r.json().catch(function () { return {}; });
+          if (!r.ok || !d.ok) throw new Error(d.error || ('HTTP ' + r.status));
+          var sc = d.schedule || {}, bk = d.book || {}, t = bk.totals || {};
+          var td = function (s, right) {
+            return '<td style="padding:6px 8px;border-top:1px solid #171722;' +
+              (right ? 'text-align:right;font-variant-numeric:tabular-nums;' : 'text-align:left;') + '">' + s + '</td>';
+          };
+          var rowsHtml = (sc.rows || []).map(function (x) {
+            return '<tr>' + td('$' + Number(x.depositUsd).toFixed(2)) +
+              td(compact(x.user.calls), 1) +
+              td('$' + Number(x.user.listValueUsd).toFixed(2), 1) +
+              td(x.user.payMultipleVsList == null ? '—' : x.user.payMultipleVsList + '×', 1) +
+              td('$' + Number(x.house.profitUsd).toFixed(2), 1) +
+              td(x.house.marginPct + '%', 1) + '</tr>';
+          }).join('');
+          el.innerHTML = '<h3>Deposit \u2192 calls \u2192 what it earns <span class="pl-badge live">FLOOR ' +
+              esc(String(sc.floorRatio || 5)) + ':1</span></h3>' +
+            row('Cost basis per call', '$' + Number(sc.perCallUsd).toFixed(5) + '/call · the catalogue list basis — the stricter reading') +
+            row('Shelf price per call', Number(sc.shelfCallCents).toFixed(2) + '¢ · a call priced at exactly the ' + esc(String(sc.floorRatio || 5)) + ':1 floor') +
+            row('Marginal cash cost', '$0.00/call on the quota lanes we already pay for — margin here is quota share, never an invented dollar figure') +
+            '<div style="overflow-x:auto;margin-top:10px"><table class="pl-table" style="width:100%;border-collapse:collapse;font-size:11.5px;">' +
+              '<thead><tr style="text-align:left;color:#64748b;font:600 10px/1 ui-monospace,monospace;letter-spacing:.08em;text-transform:uppercase;">' +
+                '<th style="padding:6px 8px;">Deposit</th>' +
+                '<th style="padding:6px 8px;text-align:right;">Calls</th>' +
+                '<th style="padding:6px 8px;text-align:right;">Their list value</th>' +
+                '<th style="padding:6px 8px;text-align:right;">They pay</th>' +
+                '<th style="padding:6px 8px;text-align:right;">We keep</th>' +
+                '<th style="padding:6px 8px;text-align:right;">Margin</th>' +
+              '</tr></thead><tbody>' + rowsHtml + '</tbody></table></div>' +
+            '<h3 style="margin-top:16px;">The live book</h3>' +
+            row('Accounts', compact(bk.accounts || 0) + ' total · ' + compact(bk.paidAccounts || 0) + ' on a paid plan') +
+            row('Sold this month', money(t.revenueCents || 0)) +
+            row('Net of card fees', money(t.netCents || 0)) +
+            row('Calls served', compact(t.servedCalls || 0)) +
+            row('Serving cost', '$' + Number(t.costUsd || 0).toFixed(4)) +
+            row('Left after cost', money(t.profitCents || 0), 'good') +
+            row('Book margin', t.marginPct == null ? '—' : t.marginPct + '%') +
+            '<p class="pl-empty" style="margin-top:10px;">A projection, not an invoice: it never charges an account, changes a plan or moves a rate. Served calls are what accounts actually used — an unused allowance is not counted as banked profit.</p>';
+        } catch (e) {
+          var msg = e && e.message ? e.message : 'unknown error';
+          // A route the running server does not carry yet is a pending restart, not a fault — say
+          // which it is instead of surfacing a bare 404 (§10, §13, §50.1).
+          el.innerHTML = /HTTP 404/.test(msg)
+            ? '<p class="pl-empty">Spend projection is pending the server\'s next natural restart — the endpoint is new and the running process predates it. The page reads it on its own once the server restarts (rule 45).</p>'
+            : '<p class="pl-empty">Spend projection unavailable: ' + esc(msg) + '</p>';
+        }
+      }
+
       async function load() {
         var status = document.getElementById('pl-status');
         if (!token) { status.textContent = 'Owner sign-in required.'; stopSession(); paintSession(); return; }
@@ -942,6 +1006,7 @@ import Layout from '../../layouts/Layout.astro';
           var d = await r.json().catch(function () { return {}; });
           if (!r.ok || !d.ok) throw new Error(d.error || ('HTTP ' + r.status));
           render(d);
+          loadSpendProjection();
           status.innerHTML = '<b>LIVE</b> · ' + new Date(d.generatedAt).toLocaleTimeString() + ' · refreshes every 30 s';
         } catch (e) {
           status.textContent = 'Unavailable: ' + (e && e.message ? e.message : 'unknown error');

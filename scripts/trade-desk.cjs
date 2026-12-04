@@ -6,6 +6,8 @@
  *
  *   node scripts/trade-desk.cjs --board          # current calls, no send, no write
  *   node scripts/trade-desk.cjs --send           # one real pass, delivered to Telegram
+ *   node scripts/trade-desk.cjs --cron           # scheduled pass: stands down once the server owns it
+ *   node scripts/trade-desk.cjs --movers         # top gainers/losers + Vegas #1, measured
  *   node scripts/trade-desk.cjs --status         # scheduler / heartbeat / last signals
  *   node scripts/trade-desk.cjs --last 20        # recent signal rows
  *
@@ -67,6 +69,20 @@ function printBoard(board) {
   for (const w of board.winners.slice(0, 5)) {
     rows.push(`  ${String(w.symbol).padEnd(12)} rank ${String(w.rankScore).padEnd(6)} liq ${w.liq === null ? '—' : Math.round(w.liq)} risk ${w.risk}${w.rankable ? ' · rankable' : ''}`);
   }
+  const mv = board.movers || {};
+  const ps = (v) => (v == null ? '—' : `${v >= 0 ? '+' : ''}${v.toFixed(2)}%`);
+  const mvLine = (arr, key) => (arr && arr.length
+    ? arr.map((r) => `${r.symbol} ${ps(r[key] != null ? r[key] : r.pct1h)}`).join(' · ')
+    : '—');
+  rows.push('', 'TOP MOVERS (measured from our own series)');
+  rows.push(`  1h  up    ${mvLine(mv.majors1h && mv.majors1h.up, 'pct1h')}`);
+  rows.push(`  1h  down  ${mvLine(mv.majors1h && mv.majors1h.down, 'pct1h')}`);
+  rows.push(`  24h up    ${mvLine(mv.majors24h && mv.majors24h.up, 'pct24')}`);
+  rows.push(`  24h down  ${mvLine(mv.majors24h && mv.majors24h.down, 'pct24')}`);
+  rows.push(`  tok up    ${mvLine(mv.tokens && mv.tokens.up, 'pct1h')}`);
+  rows.push(`  tok down  ${mvLine(mv.tokens && mv.tokens.down, 'pct1h')}`);
+  const w = mv.winner;
+  if (w) rows.push(`  vegas #1  ${w.symbol} rank ${w.rankScore ?? '—'} · 1h ${ps(w.chg1)} · 24h ${ps(w.chg24)}${w.rankable ? ' · rankable' : ''}`);
   return rows.join('\n');
 }
 
@@ -98,6 +114,44 @@ async function oneShotDeliver(text) {
     }
   }
   return { ok: delivered > 0, via: key, delivered };
+}
+
+// A scheduled pass runs from cron only while the live server predates the desk
+// scheduler. The moment the server restarts carrying this code it owns the
+// 5-minute pass itself, and this guard stands cron down — two speakers never
+// overlap. (The in-server pass is silence-gated on PORT 3591/3592 by
+// server/src/index.js; this one-shot runner has no PORT, so it checks the
+// process start time instead of a port.)
+function serverOwnsDesk() {
+  const codePath = path.join(ROOT, 'server', 'src', 'tradeAlerts.js');
+  let codeMtime = null;
+  try { codeMtime = fs.statSync(codePath).mtimeMs; } catch { return { owns: false, why: 'desk code not found' }; }
+
+  let pid = null;
+  try {
+    for (const d of fs.readdirSync('/proc')) {
+      if (!/^\d+$/.test(d)) continue;
+      let cmd = '';
+      try { cmd = fs.readFileSync(`/proc/${d}/cmdline`, 'utf8'); } catch { continue; }
+      if (cmd.includes('server/src/index.js') && cmd.includes('haksterAi')) { pid = d; break; }
+    }
+  } catch { /* no procfs */ }
+  if (!pid) return { owns: false, why: 'app process not found' };
+
+  let startMs = null;
+  try {
+    const stat = fs.readFileSync(`/proc/${pid}/stat`, 'utf8');
+    const parts = stat.slice(stat.lastIndexOf(')') + 2).split(' ');
+    const ticks = Number(parts[19]);            // field 22: starttime in clock ticks since boot
+    const btime = Number((fs.readFileSync('/proc/stat', 'utf8').match(/^btime\s+(\d+)/m) || [])[1]);
+    if (Number.isFinite(ticks) && Number.isFinite(btime)) startMs = (btime + ticks / 100) * 1000;
+  } catch { /* unreadable */ }
+  if (startMs == null) return { owns: false, why: 'app start time unreadable' };
+
+  if (startMs > codeMtime + 5000) {
+    return { owns: true, why: `server pid ${pid} started after the desk code — the server owns the pass` };
+  }
+  return { owns: false, why: `server pid ${pid} predates the desk code — cron speaks` };
 }
 
 (async () => {
@@ -135,7 +189,16 @@ async function oneShotDeliver(text) {
     console.log(res.ok ? `digest delivered via ${res.via} to ${res.delivered} chat(s)` : `digest NOT delivered: ${res.error}`);
     return;
   }
-  if (has('--send')) {
+  if (has('--movers')) {
+    const b = desk.buildBoard();
+    console.log(JSON.stringify({ at: b.at, stale: b.sources.stale, movers: b.movers }, null, 2));
+    return;
+  }
+  if (has('--send') || has('--cron')) {
+    if (has('--cron')) {
+      const owns = serverOwnsDesk();
+      if (owns.owns) { console.log(`stand down: ${owns.why}`); return; }
+    }
     desk.setDeliver(oneShotDeliver);
     const r = await desk.cycle();
     console.log(`pass ${r.at} — board ${r.board.majors.length} majors / ${r.board.tokens.length} tokens / ${r.board.winners.length} mints`);
@@ -145,5 +208,5 @@ async function oneShotDeliver(text) {
     if (!r.sent.length && !r.skipped.length) console.log('  no change — nothing to send');
     return;
   }
-  console.log('usage: --board | --send | --status | --last N');
+  console.log('usage: --board | --movers | --send | --cron | --digest | --status | --last N');
 })().catch((e) => { console.error('trade-desk error:', e.message); process.exit(1); });
