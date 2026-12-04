@@ -717,7 +717,12 @@ import Layout from '../../layouts/Layout.astro';
               : '') +
             '<p class="pl-empty" style="margin-top:10px;">Counted by sqlite3 against her live databases over SSH, read only — nothing is written into her project. Source: ' + esc(desk.source || 'junkalot.co') + ' · as of ' + esc(desk.generatedAt || '') + '.</p>';
         } else if (deskEl) {
-          deskEl.innerHTML = '<p class="pl-empty">Her bookings and traffic could not be read from Parrot just now (' + esc((desk && desk.reason) || 'unavailable') + '), so no figure is shown rather than an invented one.</p>';
+          // Two different nothings. A server that does not carry the client desk
+          // yet is waiting on its own restart (§45) — that is not a Parrot read
+          // failure, and saying so would blame the wrong box.
+          deskEl.innerHTML = desk
+            ? '<p class="pl-empty">Her bookings and traffic could not be read from Parrot just now (' + esc(desk.reason || 'unavailable') + '), so no figure is shown rather than an invented one.</p>'
+            : '<p class="pl-empty">This server build does not serve the client desk yet — the card fills in at the server&rsquo;s next restart. Nothing is estimated in the meantime.</p>';
         }
 
         // Lane budget — measured token size per call, priced against the paid
