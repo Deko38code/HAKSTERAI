@@ -81,6 +81,104 @@
     }
     function cycleWord(price) { return price.billingCycle === 'yearly' ? 'yearly' : 'monthly'; }
 
+    // ── Quick pay: the selected card flips to our embedded station ──────────
+    // Owner 2026-12-05: flip each card to the embedded pay station as soon as it
+    // is selected, switching fast. Additive only (§49, §56): the card's markup,
+    // price and Subscribe button are untouched; the flip hides the front face and
+    // shows the .hkpay shell inside the same card with a Back control.
+    var _flipped = null;
+    var _sessCache = {};
+
+    async function getSession(plan, price) {
+      var key = (price.priceId || price.id) + '|1';
+      var hit = _sessCache[key];
+      if (hit && (Date.now() - hit.at) < 20 * 60 * 1000) return hit;
+      async function ask() {
+        var token = authToken();
+        var res = await fetch(API + '/api/stripe/checkout', {
+          method: 'POST',
+          headers: Object.assign({ 'Content-Type': 'application/json' }, token ? { 'x-api-key': token } : {}),
+          body: JSON.stringify({
+            priceId: price.priceId || price.id, planId: plan.id,
+            billingCycle: price.billingCycle, embedded: true, seats: 1, returnTo: '/',
+          }),
+        });
+        var d = await res.json().catch(function () { return {}; });
+        if (!res.ok || !d.clientSecret || !d.publishableKey) throw new Error(d.error || 'embedded checkout unavailable');
+        return { clientSecret: d.clientSecret, publishableKey: d.publishableKey, sessionId: d.sessionId || '', at: Date.now() };
+      }
+      var out;
+      try { out = await ask(); } catch (e) { delete _sessCache[key]; out = await ask(); }
+      _sessCache[key] = out;
+      return out;
+    }
+
+    function prefetchCard(plan, price) {
+      try { loadStripeJs().catch(function () {}); } catch (e) {}
+      try { getSession(plan, price).catch(function () {}); } catch (e) {}
+    }
+
+    function unflipCard() {
+      if (!_flipped) return;
+      var st = _flipped; _flipped = null;
+      destroyEmbed(null);
+      try {
+        st.card.classList.remove('hk-flipped', 'hk-flipping');
+        st.card.style.transition = ''; st.card.style.transform = '';
+      } catch (e) {}
+      if (st.panel && st.panel.parentNode) { try { st.panel.remove(); } catch (e) {} }
+    }
+
+    async function flipCardToPay(cardEl, plan, price) {
+      if (!cardEl || !plan || !price) return;
+      if (_flipped && _flipped.card === cardEl) return;
+      if (_flipped) unflipCard();
+
+      var panel = el('div', 'hk-flip-panel');
+      var back = el('button', 'min-h-9 w-fit rounded-lg border border-[#1e1e2e] px-3 py-1.5 text-[11px] font-semibold text-[#94a3b8] hover:border-[#7c3aed]/60 transition-colors');
+      back.type = 'button'; back.textContent = '← Back to plan';
+      back.addEventListener('click', unflipCard);
+
+      var shelf = el('div', 'mt-2 w-full hkpay');
+      shelf.innerHTML = '<div class="hkpay-form"><span class="hkpay-loading">Preparing secure payment…</span></div>';
+
+      var fb = el('button', 'mt-1 min-h-11 w-full rounded-lg border border-[#7c3aed]/60 px-3 py-2 text-xs font-semibold text-[#c084fc] hover:bg-[#7c3aed]/10 transition-colors');
+      fb.type = 'button'; fb.textContent = 'Open secure checkout ↗';
+      fb.addEventListener('click', function () { startCheckout(plan, price, fb); });
+
+      panel.appendChild(back); panel.appendChild(shelf); panel.appendChild(fb);
+      _flipped = { card: cardEl, panel: panel };
+
+      var sessionP = getSession(plan, price).catch(function () { return null; });
+
+      cardEl.appendChild(panel);
+      var reduce = (function () { try { return window.matchMedia('(prefers-reduced-motion: reduce)').matches; } catch (e) { return false; } })();
+      if (reduce) {
+        cardEl.classList.add('hk-flipped');
+      } else {
+        cardEl.classList.add('hk-flipping');
+        cardEl.style.transform = 'scaleX(0.05)';
+        await new Promise(function (r) { setTimeout(r, 130); });
+        if (!_flipped || _flipped.card !== cardEl) return;
+        cardEl.classList.add('hk-flipped');
+        cardEl.classList.remove('hk-flipping');
+        cardEl.style.transition = 'transform .14s ease-out';
+        cardEl.style.transform = 'scaleX(1)';
+        setTimeout(function () {
+          if (_flipped && _flipped.card === cardEl) { cardEl.style.transition = ''; cardEl.style.transform = ''; }
+        }, 170);
+      }
+
+      var preset = await sessionP;
+      if (!_flipped || _flipped.card !== cardEl) return;
+      var ok = await mountEmbedded(plan, price, shelf, fb, preset);
+      if (!ok && _flipped && _flipped.card === cardEl) {
+        // Stay in the station: it shows the failure notice and the hosted button,
+        // so the buyer picks the next step instead of being auto-redirected.
+        void 0;
+      }
+    }
+
     function card(plan) {
       var price = chosenPrice(plan);
       var featured = plan.id === FEATURED;
@@ -140,7 +238,21 @@
       var btn = el('button', 'mt-4 min-h-11 w-full rounded-lg bg-[#7c3aed] px-3.5 py-2 text-sm font-semibold text-white transition-colors hover:bg-[#6d28d9] disabled:opacity-50');
       btn.type = 'button';
       btn.textContent = price && price.oneTime ? 'Buy now' : 'Subscribe monthly';
-      btn.addEventListener('click', function () { startCheckout(plan, price, btn); });
+      btn.addEventListener('click', function () {
+        if (!price) return;
+        if (featured && EMBED_WIDE) {
+          // The featured card already pays in place — take the buyer to its form.
+          var shell = c.querySelector('.hkpay');
+          if (shell) { try { shell.scrollIntoView({ behavior: 'smooth', block: 'center' }); } catch (e) {} return; }
+        }
+        // Flip this card in place to our embedded station (owner 2026-12-05).
+        flipCardToPay(c, plan, price);
+      });
+      // Warm Stripe.js + the session on hover/focus so the form mounts instantly.
+      if (!(featured && EMBED_WIDE)) {
+        btn.addEventListener('pointerenter', function () { prefetchCard(plan, price); }, { passive: true });
+        btn.addEventListener('focus', function () { prefetchCard(plan, price); });
+      }
       c.appendChild(btn);
 
       if (featured && price && EMBED_WIDE) {
@@ -195,8 +307,28 @@
     }
 
     var _checkout = null;
+    var _checkoutShelf = null;
+    var _checkoutBtn = null;
+    var _checkoutBtnClass = null;
 
-    async function mountEmbedded(plan, price, shelf, fallbackBtn) {
+    // Release the one embedded instance Stripe allows per page. The shell being
+    // replaced (keepShelf) is left in place; any other stale shell is removed and
+    // its fallback button's original classes restored, so that card is untouched.
+    function destroyEmbed(keepShelf) {
+      if (_checkout) { try { _checkout.destroy(); } catch (e) {} _checkout = null; }
+      if (_checkoutShelf && _checkoutShelf !== keepShelf && _checkoutShelf.parentNode) {
+        try { _checkoutShelf.remove(); } catch (e) {}
+        if (_checkoutBtn && _checkoutBtnClass != null) {
+          try { _checkoutBtn.className = _checkoutBtnClass; } catch (e) {}
+        }
+      }
+      _checkoutShelf = null;
+      _checkoutBtn = null;
+      _checkoutBtnClass = null;
+    }
+
+    async function mountEmbedded(plan, price, shelf, fallbackBtn, preset) {
+      var btnOriginalClass = fallbackBtn ? fallbackBtn.className : null;
       var amount = money(price.amount) + (price.billingCycle === 'yearly' ? '/yr' : '/mo');
       shelf.className = 'mt-3 w-full hkpay';
       shelf.innerHTML =
@@ -223,26 +355,32 @@
       if (termsEl) termsEl.textContent = 'renews ' + cycleWord(price) + ' · cancel anytime';
 
       try {
-        var token = authToken();
-        var res = await fetch(API + '/api/stripe/checkout', {
-          method: 'POST',
-          headers: Object.assign({ 'Content-Type': 'application/json' }, token ? { 'x-api-key': token } : {}),
-          body: JSON.stringify({
-            priceId: price.priceId || price.id,
-            planId: plan.id,
-            billingCycle: price.billingCycle,
-            embedded: true,
-            seats: 1,
-            returnTo: '/',
-          }),
-        });
-        var data = await res.json().catch(function () { return {}; });
-        if (!res.ok || !data.clientSecret || !data.publishableKey) {
-          throw new Error(data.error || 'embedded checkout unavailable');
+        var data = preset;
+        if (!data) {
+          var token = authToken();
+          var res = await fetch(API + '/api/stripe/checkout', {
+            method: 'POST',
+            headers: Object.assign({ 'Content-Type': 'application/json' }, token ? { 'x-api-key': token } : {}),
+            body: JSON.stringify({
+              priceId: price.priceId || price.id,
+              planId: plan.id,
+              billingCycle: price.billingCycle,
+              embedded: true,
+              seats: 1,
+              returnTo: '/',
+            }),
+          });
+          data = await res.json().catch(function () { return {}; });
+          if (!res.ok || !data.clientSecret || !data.publishableKey) {
+            throw new Error(data.error || 'embedded checkout unavailable');
+          }
         }
         var Stripe = await loadStripeJs();
-        // Exactly one embedded instance per page — destroy any prior one first.
-        if (_checkout) { try { _checkout.destroy(); } catch (e) {} _checkout = null; }
+        // Exactly one embedded instance per page — destroy any prior one first,
+        // including one mounted by the marketplace grid on this same page (a
+        // different module with its own bookkeeping, so the handover is global).
+        if (window.__hkEmbedTakeover) { try { window.__hkEmbedTakeover(); } catch (e) {} }
+        destroyEmbed(shelf);
         // An embedded session does not redirect on its own, so finish the exact
         // handshake every hosted card uses. The real session id comes from the
         // event (else the one this page already holds) — never a template
@@ -257,18 +395,37 @@
           },
         });
         _checkout = checkout;
+        _checkoutShelf = shelf;
+        _checkoutBtn = fallbackBtn || null;
+        _checkoutBtnClass = btnOriginalClass;
+        // Back clicked while Stripe was booting: never mount into a detached shell.
+        if (!shelf.isConnected) { try { checkout.destroy(); } catch (e) {} _checkout = null; _checkoutShelf = null; return true; }
         formEl.textContent = '';
         formEl.classList.add('hkpay-form-ready');
         checkout.mount(formEl);
+        // Publish the single live instance so another grid on this page can take
+        // it over instead of colliding with Stripe's one-instance rule.
+        window.__hkEmbedTakeover = function () {
+          try { checkout.destroy(); } catch (e) {}
+          try { if (shelf.parentNode) shelf.remove(); } catch (e) {}
+        };
         // While the form is mounted, the fallback reads as the secondary path.
         if (fallbackBtn) {
           fallbackBtn.classList.remove('bg-[#7c3aed]', 'hover:bg-[#6d28d9]', 'text-white');
           fallbackBtn.classList.add('border', 'border-[#7c3aed]/60', 'bg-transparent', 'text-[#c084fc]', 'hover:bg-[#7c3aed]/10');
         }
+        return true;
       } catch (e) {
         // Fallback-first: with no embed the card behaves exactly like the others.
-        if (shelf.parentNode) shelf.remove();
+        if (shelf.closest && shelf.closest('.hk-flip-panel')) {
+          // Inside the flip station: keep the buyer there with the hosted button.
+          shelf.className = 'mt-2 w-full hkpay';
+          shelf.innerHTML = '<div class="hkpay-fail">Secure payment could not load here. Use “Open secure checkout” below.</div>';
+        } else if (shelf.parentNode) {
+          shelf.remove();
+        }
         if (fallbackBtn) fallbackBtn.textContent = 'Subscribe monthly';
+        return false;
       }
     }
 

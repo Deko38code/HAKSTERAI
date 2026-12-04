@@ -605,7 +605,7 @@ import Layout from '../layouts/Layout.astro';
       _hkCheckoutBtnClass = null;
     }
 
-    async function mountEmbedded(plan, price, shelf, fallbackBtn, seats) {
+    async function mountEmbedded(plan, price, shelf, fallbackBtn, seats, preset) {
       const priceKey = price.priceId || price.id;
       // Remember the button's classes before the fallback styling below touches
       // them, so destroying this shell can restore the card exactly.
@@ -658,21 +658,28 @@ import Layout from '../layouts/Layout.astro';
       if (termsEl) termsEl.textContent = terms;
 
       try {
-        const res = await fetch(API + '/api/stripe/checkout', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            priceId: priceKey,
-            planId: plan.id,
-            billingCycle: price.billingCycle,
-            seats: seatCount,
-            embedded: true,
-            returnTo: '/plans',
-          }),
-        });
-        const data = await res.json().catch(function () { return {}; });
-        if (!res.ok || !data.clientSecret || !data.publishableKey) {
-          throw new Error(data.error || 'embedded checkout unavailable');
+        // A prefetched/cached session skips the round trip, so a card that was
+        // hovered mounts its form the instant it is selected (owner 2026-12-05:
+        // "switch fast for quick checkout"). A cache miss makes the exact
+        // request this function has always made — nothing else changes.
+        let data = preset;
+        if (!data) {
+          const res = await fetch(API + '/api/stripe/checkout', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              priceId: priceKey,
+              planId: plan.id,
+              billingCycle: price.billingCycle,
+              seats: seatCount,
+              embedded: true,
+              returnTo: '/plans',
+            }),
+          });
+          data = await res.json().catch(function () { return {}; });
+          if (!res.ok || !data.clientSecret || !data.publishableKey) {
+            throw new Error(data.error || 'embedded checkout unavailable');
+          }
         }
         const Stripe = await loadStripeJs();
         // Stripe.js allows exactly ONE embedded Checkout instance per page, and
@@ -706,6 +713,9 @@ import Layout from '../layouts/Layout.astro';
         _hkCheckoutShelf = shelf;
         _hkCheckoutBtn = fallbackBtn || null;
         _hkCheckoutBtnClass = btnOriginalClass;
+        // The buyer may have clicked Back while Stripe was still booting; never
+        // mount into a detached shell, and never leave a live instance behind.
+        if (!shelf.isConnected) { try { checkout.destroy(); } catch (_) {} _hkCheckout = null; _hkCheckoutShelf = null; return true; }
         formEl.textContent = '';
         formEl.classList.add('hkpay-form-ready');
         checkout.mount(formEl);
@@ -722,10 +732,157 @@ import Layout from '../layouts/Layout.astro';
           fallbackBtn.classList.remove('bg-[#7c3aed]', 'hover:bg-[#6d28d9]', 'text-white');
           fallbackBtn.classList.add('border', 'border-[#7c3aed]/60', 'bg-transparent', 'text-[#c084fc]', 'hover:bg-[#7c3aed]/10');
         }
+        return true;
       } catch (err) {
         // Fallback-first: the card behaves exactly like every other card.
-        shelf.remove();
+        if (shelf.closest && shelf.closest('.hk-flip-panel')) {
+          // Inside the flip station: keep the buyer where they are and point at
+          // the hosted button below — never unflip or redirect on their behalf.
+          shelf.className = 'mt-2 w-full hkpay';
+          shelf.innerHTML = '<div class="hkpay-fail">Secure payment could not load here. Use “Open secure checkout” below.</div>';
+        } else {
+          shelf.remove();
+        }
         if (fallbackBtn) fallbackBtn.classList.remove('hidden');
+        return false;
+      }
+    }
+
+    // ── Quick pay: the selected card flips to our embedded station ──────────
+    // Owner 2026-12-05: "all price cards and embedded pay cards switch fast for
+    // quick checkout as soon as plans are selected … each card flip when
+    // selected to pay with our embedded pay station". Additive only (§49, §56):
+    // the card's markup, price, rings and Subscribe button are untouched — the
+    // flip hides the front face and shows our own .hkpay shell inside the same
+    // card, with a Back control that restores it exactly. The floating panel and
+    // the featured card's inline form keep working as before; this only adds a
+    // faster in-card path.
+    let _flipped = null;
+    const _sessCache = Object.create(null);
+
+    function sessKey(priceKey, seats) { return String(priceKey) + '|' + String(seats); }
+
+    // Fetch, or reuse, an embedded session. Cached per price+seats so flipping
+    // back to a card is instant; a hit older than 20 min is refreshed so an
+    // expired secret can never dead-end a buyer.
+    async function getSession(plan, price, seats) {
+      const key = sessKey(price.priceId || price.id, seats);
+      const hit = _sessCache[key];
+      if (hit && (Date.now() - hit.at) < 20 * 60 * 1000) return hit;
+      async function ask() {
+        const res = await fetch(API + '/api/stripe/checkout', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            priceId: price.priceId || price.id,
+            planId: plan.id,
+            billingCycle: price.billingCycle,
+            seats: seats,
+            embedded: true,
+            returnTo: '/plans',
+          }),
+        });
+        const d = await res.json().catch(function () { return {}; });
+        if (!res.ok || !d.clientSecret || !d.publishableKey) throw new Error(d.error || 'embedded checkout unavailable');
+        return { clientSecret: d.clientSecret, publishableKey: d.publishableKey, sessionId: d.sessionId || '', at: Date.now() };
+      }
+      let out;
+      try { out = await ask(); } catch (_) { delete _sessCache[key]; out = await ask(); }
+      _sessCache[key] = out;
+      return out;
+    }
+
+    // Warm Stripe.js + the session before the click so the form mounts at once.
+    // Bounded: the promise and the session are cached, so hovering the grid
+    // cannot hammer the server with repeat requests.
+    function prefetchCard(plan, price, seats) {
+      const n = Math.max(1, Math.round(Number(seats) || 1));
+      try { loadStripeJs().catch(function () {}); } catch (_) {}
+      try { getSession(plan, price, n).catch(function () {}); } catch (_) {}
+    }
+
+    function unflipCard() {
+      const st = _flipped;
+      if (!st) return;
+      _flipped = null;
+      // Release the embedded instance this card held; the panel (and its shelf)
+      // are removed below, so nothing is left mounted behind the card.
+      destroyHkCheckout(null);
+      try {
+        st.card.classList.remove('hk-flipped', 'hk-flipping');
+        st.card.style.transition = '';
+        st.card.style.transform = '';
+      } catch (_) {}
+      if (st.panel && st.panel.parentNode) { try { st.panel.remove(); } catch (_) {} }
+    }
+
+    async function flipCardToPay(card, plan, price, seatsIn) {
+      if (!card || !plan || !price) return;
+      const seats = Math.max(1, Math.round(Number(seatsIn) || 1));
+      if (_flipped && _flipped.card === card) return; // already open
+      if (_flipped) unflipCard();                     // one flip at a time
+
+      const panel = document.createElement('div');
+      panel.className = 'hk-flip-panel';
+
+      const back = document.createElement('button');
+      back.type = 'button';
+      back.className = 'min-h-9 w-fit rounded-lg border border-[#1e1e2e] px-3 py-1.5 text-[11px] font-semibold text-[#94a3b8] hover:border-[#7c3aed]/60 transition-colors';
+      back.textContent = '← Back to plan';
+      back.addEventListener('click', unflipCard);
+
+      // The shell is populated with the same "Preparing…" state mountEmbedded()
+      // uses, so the flipped face looks right from the first frame — then
+      // mountEmbedded() fills in the live Stripe form.
+      const shelf = document.createElement('div');
+      shelf.className = 'mt-2 w-full hkpay';
+      shelf.innerHTML = '<div class="hkpay-form"><span class="hkpay-loading">Preparing secure payment…</span></div>';
+
+      // Visible fallback: the same hosted Subscribe the card already offers, so
+      // a blocked iframe never leaves the flipped card without a way to pay (§56).
+      const fb = document.createElement('button');
+      fb.type = 'button';
+      fb.className = 'mt-1 min-h-11 w-full rounded-lg border border-[#7c3aed]/60 px-3 py-2 text-xs font-semibold text-[#c084fc] hover:bg-[#7c3aed]/10 transition-colors';
+      fb.textContent = 'Open secure checkout ↗';
+      fb.addEventListener('click', function () {
+        startCheckout(price.priceId || price.id, plan.id, fb, seats);
+      });
+
+      panel.appendChild(back);
+      panel.appendChild(shelf);
+      panel.appendChild(fb);
+      _flipped = { card: card, panel: panel };
+
+      // Start the session fetch and the flip together, so the network wait
+      // overlaps the ~130 ms animation instead of following it.
+      const sessionP = getSession(plan, price, seats).catch(function () { return null; });
+
+      card.appendChild(panel);
+      const reduce = (function () { try { return window.matchMedia('(prefers-reduced-motion: reduce)').matches; } catch (_) { return false; } })();
+      if (reduce) {
+        card.classList.add('hk-flipped');
+      } else {
+        card.classList.add('hk-flipping');
+        card.style.transform = 'scaleX(0.05)';
+        await new Promise(function (r) { setTimeout(r, 130); });
+        if (!_flipped || _flipped.card !== card) return; // superseded mid-flip
+        card.classList.add('hk-flipped');
+        card.classList.remove('hk-flipping');
+        card.style.transition = 'transform .14s ease-out';
+        card.style.transform = 'scaleX(1)';
+        setTimeout(function () {
+          if (_flipped && _flipped.card === card) { card.style.transition = ''; card.style.transform = ''; }
+        }, 170);
+      }
+
+      const preset = await sessionP;
+      if (!_flipped || _flipped.card !== card) return;
+      const ok = await mountEmbedded(plan, price, shelf, fb, seats, preset);
+      if (!ok && _flipped && _flipped.card === card) {
+        // The embedded form could not build. Stay in the station: it already
+        // shows the failure notice and the hosted "Open secure checkout" button,
+        // so the buyer chooses the next step instead of being redirected.
+        void 0;
       }
     }
 
@@ -839,8 +996,18 @@ import Layout from '../layouts/Layout.astro';
               const shell = card.querySelector('.hkpay');
               if (shell) { try { shell.scrollIntoView({ behavior: 'smooth', block: 'center' }); } catch (_) {} return; }
             }
-            openLivePanel(plan, p, seats);
+            // Flip this card in place to our embedded station (owner 2026-12-05).
+            // Falls back to the floating panel only if the form cannot build.
+            flipCardToPay(card, plan, p, seats);
           });
+          // Warm Stripe.js + the checkout session on hover/focus so the form
+          // mounts instantly on click. The featured card already has its inline
+          // form, so it needs no prefetch.
+          if (!(featured && featureEmbedWide)) {
+            const warm = function () { prefetchCard(plan, p, seatInput ? Number(seatInput.value) : 1); };
+            btn.addEventListener('pointerenter', warm, { passive: true });
+            btn.addEventListener('focus', warm);
+          }
           row.appendChild(btn);
           // Floating live-checkout panel opener (owner 2026-11-30). Additive:
           // the Subscribe button above is untouched and still redirects to the

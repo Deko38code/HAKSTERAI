@@ -145,6 +145,17 @@ html::-webkit-scrollbar-corner { background: #14141d; }
   font-size: 11px;
   color: #94a3b8;
 }
+/* Shown inside the flip station when Stripe's form cannot build there. The
+   hosted button below it is the way forward, so this message points at it
+   rather than redirecting the buyer on their own behalf. */
+.hkpay-fail {
+  padding: 14px 12px;
+  font-size: 11.5px;
+  line-height: 1.5;
+  color: #fca5a5;
+  background: rgba(239, 68, 68, 0.06);
+  border-top: 1px solid rgba(239, 68, 68, 0.2);
+}
 .hkpay-foot {
   padding: 8px 12px 10px;
   border-top: 1px solid rgba(124, 58, 237, 0.15);
@@ -156,6 +167,21 @@ html::-webkit-scrollbar-corner { background: #14141d; }
 @media (max-width: 480px) {
   .hkpay-head, .hkpay-sum, .hkpay-foot { padding-left: 10px; padding-right: 10px; }
   .hkpay-sum-price { font-size: 13px; }
+}
+
+/* ── Quick pay: a selected card flips to the embedded station (2026-12-05) ─────
+   Additive only (§49, §56). The card's own markup, price, rings and Subscribe
+   button are untouched; selecting a paid card hides its front face and shows
+   the .hkpay shell inside the same card, with a Back control that restores it.
+   The flip is a quick scaleX swap (no 3D, so no parent perspective needed). */
+.hk-flipping { transition: transform .12s ease-in; will-change: transform; }
+.hk-flip-panel { display: flex; flex-direction: column; gap: 8px; animation: hk-flip-in .16s ease-out; }
+.hk-flipped > .hk-flip-panel { display: flex; }
+.hk-flipped > *:not(.hk-flip-panel) { display: none !important; }
+@keyframes hk-flip-in { from { opacity: 0; transform: scaleX(.6); } to { opacity: 1; transform: scaleX(1); } }
+@media (prefers-reduced-motion: reduce) {
+  .hk-flipping { transition: none; }
+  .hk-flip-panel { animation: none; }
 }
 
 /* ── Floating live checkout panel (owner 2026-11-30) ──────────────────────────

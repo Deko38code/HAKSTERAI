@@ -156,6 +156,239 @@
       }
     }
 
+    // ── Embedded station + quick flip (owner 2026-12-05) ───────────────────
+    // Every payable row can pay in place: selected, the card flips to our own
+    // .hkpay shell with Stripe's embedded form inside it, using the same single
+    // instance per page Stripe allows. Additive only (§49, §56) — the hosted
+    // startCheckout() above stays the fallback, so a blocked iframe never leaves
+    // a buyer without a way to pay.
+    function loadStripeJs() {
+      if (!window.__haksterStripeJs) {
+        window.__haksterStripeJs = new Promise((resolve, reject) => {
+          if (window.Stripe) return resolve(window.Stripe);
+          const s = document.createElement('script');
+          s.src = 'https://js.stripe.com/v3/';
+          s.async = true;
+          s.onload = () => { window.Stripe ? resolve(window.Stripe) : reject(new Error('Stripe.js unavailable')); };
+          s.onerror = () => reject(new Error('Stripe.js blocked'));
+          document.head.appendChild(s);
+        });
+      }
+      return window.__haksterStripeJs;
+    }
+
+    let _checkout = null;
+    let _checkoutShelf = null;
+
+    function destroyEmbed(keepShelf) {
+      if (_checkout) { try { _checkout.destroy(); } catch (e) {} _checkout = null; }
+      if (_checkoutShelf && _checkoutShelf !== keepShelf && _checkoutShelf.parentNode) {
+        try { _checkoutShelf.remove(); } catch (e) {}
+      }
+      _checkoutShelf = null;
+    }
+
+    async function mountEmbedded(plan, price, shelf, fallbackBtn, seats, preset) {
+      const seatCount = Math.max(1, Math.round(Number(seats) || 1));
+      const shownAmount = (price.perSeat && seatCount > 1) ? price.amount * seatCount : price.amount;
+      const amount = money(shownAmount) + priceSuffix(price);
+      const seatTerms = (price.perSeat && seatCount > 1) ? ' · ' + seatCount + ' seats' : '';
+      const terms = (price.oneTime || price.billingCycle === 'one_time')
+        ? 'one-time charge · never renews' + seatTerms
+        : 'renews ' + (price.billingCycle === 'yearly' ? 'yearly' : 'monthly') + ' · cancel anytime' + seatTerms;
+
+      shelf.className = 'mt-2 w-full hkpay';
+      shelf.innerHTML =
+        '<div class="hkpay-head">' +
+          '<span class="hkpay-brand">👻 HaksterAI</span>' +
+          '<span class="hkpay-lock">🔒 Secure checkout</span>' +
+        '</div>' +
+        '<div class="hkpay-sum">' +
+          '<div class="hkpay-sum-row">' +
+            '<span class="hkpay-sum-name"></span>' +
+            '<span class="hkpay-sum-price"></span>' +
+          '</div>' +
+          '<div class="hkpay-sum-terms"></div>' +
+        '</div>' +
+        '<div class="hkpay-form"><span class="hkpay-loading">Preparing secure payment…</span></div>' +
+        '<div class="hkpay-foot">Card details are entered on, and processed by, Stripe — HaksterAI never sees your card number. Receipt by email.</div>';
+
+      const nameEl = shelf.querySelector('.hkpay-sum-name');
+      const priceEl = shelf.querySelector('.hkpay-sum-price');
+      const termsEl = shelf.querySelector('.hkpay-sum-terms');
+      const formEl = shelf.querySelector('.hkpay-form');
+      if (nameEl) nameEl.textContent = plan.name || plan.id;
+      if (priceEl) priceEl.textContent = amount;
+      if (termsEl) termsEl.textContent = terms;
+
+      try {
+        let data = preset;
+        if (!data) {
+          const token = authToken();
+          const res = await fetch(API + '/api/stripe/checkout', {
+            method: 'POST',
+            headers: Object.assign({ 'Content-Type': 'application/json' }, token ? { 'x-api-key': token } : {}),
+            body: JSON.stringify({
+              priceId: price.priceId || price.id, planId: plan.id,
+              billingCycle: price.billingCycle, seats: seatCount, embedded: true, returnTo: '/',
+            }),
+          });
+          data = await res.json().catch(() => ({}));
+          if (!res.ok || !data.clientSecret || !data.publishableKey) {
+            throw new Error(data.error || 'embedded checkout unavailable');
+          }
+        }
+        const Stripe = await loadStripeJs();
+        // Stripe.js allows ONE embedded instance per page; the pricing grid above
+        // keeps its own bookkeeping, so hand over through the page-level record.
+        if (window.__hkEmbedTakeover) { try { window.__hkEmbedTakeover(); } catch (e) {} }
+        destroyEmbed(shelf);
+        const checkout = await Stripe(data.publishableKey).initEmbeddedCheckout({
+          clientSecret: data.clientSecret,
+          onComplete: (event) => {
+            const sid = String((event && event.sessionId) || data.sessionId || '');
+            const q = 'checkout=success&plan=' + encodeURIComponent(plan.id || '') +
+              (sid ? '&session_id=' + encodeURIComponent(sid) : '');
+            window.location.href = '/plans/?' + q;
+          },
+        });
+        // Back clicked while Stripe was booting: never mount into a detached shell.
+        if (!shelf.isConnected) { try { checkout.destroy(); } catch (e) {} return true; }
+        _checkout = checkout;
+        _checkoutShelf = shelf;
+        formEl.textContent = '';
+        formEl.classList.add('hkpay-form-ready');
+        checkout.mount(formEl);
+        // Publish the single live instance so any other grid can take it over.
+        window.__hkEmbedTakeover = function () {
+          try { checkout.destroy(); } catch (e) {}
+          try { if (shelf.parentNode) shelf.remove(); } catch (e) {}
+        };
+        if (fallbackBtn) {
+          fallbackBtn.classList.remove('bg-[#7c3aed]', 'hover:bg-[#6d28d9]', 'text-white');
+          fallbackBtn.classList.add('border', 'border-[#7c3aed]/60', 'bg-transparent', 'text-[#c084fc]', 'hover:bg-[#7c3aed]/10');
+        }
+        return true;
+      } catch (e) {
+        if (shelf.closest && shelf.closest('.hk-flip-panel')) {
+          shelf.className = 'mt-2 w-full hkpay';
+          shelf.innerHTML = '<div class="hkpay-fail">Secure payment could not load here. Use “Open secure checkout” below.</div>';
+        } else if (shelf.parentNode) {
+          shelf.remove();
+        }
+        return false;
+      }
+    }
+
+    let _flipped = null;
+    const _sessCache = {};
+
+    async function getSession(plan, price, seats) {
+      const key = (price.priceId || price.id) + '|' + seats;
+      const hit = _sessCache[key];
+      if (hit && (Date.now() - hit.at) < 20 * 60 * 1000) return hit;
+      const ask = async () => {
+        const token = authToken();
+        const res = await fetch(API + '/api/stripe/checkout', {
+          method: 'POST',
+          headers: Object.assign({ 'Content-Type': 'application/json' }, token ? { 'x-api-key': token } : {}),
+          body: JSON.stringify({
+            priceId: price.priceId || price.id, planId: plan.id,
+            billingCycle: price.billingCycle, seats: seats, embedded: true, returnTo: '/',
+          }),
+        });
+        const d = await res.json().catch(() => ({}));
+        if (!res.ok || !d.clientSecret || !d.publishableKey) throw new Error(d.error || 'embedded checkout unavailable');
+        return { clientSecret: d.clientSecret, publishableKey: d.publishableKey, sessionId: d.sessionId || '', at: Date.now() };
+      };
+      let out;
+      try { out = await ask(); } catch (e) { delete _sessCache[key]; out = await ask(); }
+      _sessCache[key] = out;
+      return out;
+    }
+
+    function prefetchCard(plan, price, seats) {
+      const n = Math.max(1, Math.round(Number(seats) || 1));
+      try { loadStripeJs().catch(() => {}); } catch (e) {}
+      try { getSession(plan, price, n).catch(() => {}); } catch (e) {}
+    }
+
+    function unflipCard() {
+      if (!_flipped) return;
+      const st = _flipped; _flipped = null;
+      destroyEmbed(null);
+      try {
+        st.card.classList.remove('hk-flipped', 'hk-flipping');
+        st.card.style.transition = ''; st.card.style.transform = '';
+      } catch (e) {}
+      if (st.panel && st.panel.parentNode) { try { st.panel.remove(); } catch (e) {} }
+    }
+
+    async function flipCardToPay(card, plan, price, seatsIn) {
+      if (!card || !plan || !price) return;
+      const seats = Math.max(1, Math.round(Number(seatsIn) || 1));
+      if (_flipped && _flipped.card === card) return;
+      if (_flipped) unflipCard();
+
+      const panel = document.createElement('div');
+      panel.className = 'hk-flip-panel';
+
+      const back = document.createElement('button');
+      back.type = 'button';
+      back.className = 'min-h-9 w-fit rounded-lg border border-[#1e1e2e] px-3 py-1.5 text-[11px] font-semibold text-[#94a3b8] hover:border-[#7c3aed]/60 transition-colors';
+      back.textContent = '← Back to plan';
+      back.addEventListener('click', unflipCard);
+
+      const shelf = document.createElement('div');
+      shelf.className = 'mt-2 w-full hkpay';
+      shelf.innerHTML = '<div class="hkpay-form"><span class="hkpay-loading">Preparing secure payment…</span></div>';
+
+      const fbNote = document.createElement('p');
+      fbNote.className = 'text-[11px] text-[#64748b] min-h-[1em]';
+      fbNote.setAttribute('role', 'status');
+      const fb = document.createElement('button');
+      fb.type = 'button';
+      fb.className = 'mt-1 min-h-11 w-full rounded-lg border border-[#7c3aed]/60 px-3 py-2 text-xs font-semibold text-[#c084fc] hover:bg-[#7c3aed]/10 transition-colors';
+      fb.textContent = 'Open secure checkout ↗';
+      fb.addEventListener('click', function () {
+        startCheckout(price.priceId || price.id, plan.id, fb, fbNote, seats);
+      });
+
+      panel.appendChild(back);
+      panel.appendChild(shelf);
+      panel.appendChild(fb);
+      panel.appendChild(fbNote);
+      _flipped = { card: card, panel: panel };
+
+      const sessionP = getSession(plan, price, seats).catch(() => null);
+
+      card.appendChild(panel);
+      const reduce = (function () { try { return window.matchMedia('(prefers-reduced-motion: reduce)').matches; } catch (e) { return false; } })();
+      if (reduce) {
+        card.classList.add('hk-flipped');
+      } else {
+        card.classList.add('hk-flipping');
+        card.style.transform = 'scaleX(0.05)';
+        await new Promise((r) => setTimeout(r, 130));
+        if (!_flipped || _flipped.card !== card) return;
+        card.classList.add('hk-flipped');
+        card.classList.remove('hk-flipping');
+        card.style.transition = 'transform .14s ease-out';
+        card.style.transform = 'scaleX(1)';
+        setTimeout(function () {
+          if (_flipped && _flipped.card === card) { card.style.transition = ''; card.style.transform = ''; }
+        }, 170);
+      }
+
+      const preset = await sessionP;
+      if (!_flipped || _flipped.card !== card) return;
+      const ok = await mountEmbedded(plan, price, shelf, fb, seats, preset);
+      if (!ok && _flipped && _flipped.card === card) {
+        // Stay put: the station shows the notice and the hosted button below.
+        void 0;
+      }
+    }
+
     function planCard(plan) {
       const card = document.createElement('div');
       const isOffer = (plan.prices || []).some((p) => p.introAmount);
@@ -224,10 +457,12 @@
           const note = document.createElement('p');
           note.className = 'text-[11px] text-[#64748b] min-h-[1em]';
           note.setAttribute('role', 'status');
-          btn.addEventListener('click', () => {
-            const seats = seatInput ? Math.max(1, Math.min(100, Math.round(Number(seatInput.value) || 1))) : 1;
-            startCheckout(p.priceId || p.id, plan.id, btn, note, seats);
-          });
+          const seatsNow = () => seatInput ? Math.max(1, Math.min(100, Math.round(Number(seatInput.value) || 1))) : 1;
+          // Select = pay in place. The card flips to our embedded station; the
+          // hosted button inside it (and startCheckout on any failure) still works.
+          btn.addEventListener('click', () => { flipCardToPay(card, plan, p, seatsNow()); });
+          btn.addEventListener('pointerenter', () => prefetchCard(plan, p, seatsNow()));
+          btn.addEventListener('focus', () => prefetchCard(plan, p, seatsNow()));
           row.appendChild(btn);
           priceBox.appendChild(row);
           if (p.introLabel || p.introAmount) {
