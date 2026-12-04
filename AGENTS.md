@@ -1357,3 +1357,100 @@ before calling it done:
    work SSD `/mnt/parrot-work-ssd`, and orphaned verification temp is cleaned once proven unreferenced;
    no mount, service or owner dotfile is changed (§0, §2.6, §2.9).
 7. Nothing here moves a model, route, provider order, rate, plan or allowance (§19.3, §22.4, §26).
+
+---
+
+## Section 61 Added — Pre-Cutoff Work Joins The Payoff Balance (2026-12-05)
+
+_Appended 2026-12-05 at the owner's direction ("so any work we do before jan 1st gets added to payoff
+balance and months confirm add rule"). Nothing above this line was rewritten, reordered or removed — an
+appended entry, exactly as §35–§60 were, and it mirrors `CLAUDE.md` §61. Backup taken and hash-verified
+identical before the append: `AGENTS.md.bak-20261204T205038Z`; master-rulebook backup
+`CLAUDE.md.bak-20261204T205038Z`._
+
+`/home/ghost/CLAUDE.md` is now **§1–§61**. §61 is **"Work Done Before January 1st Joins The Payoff Balance,
+And The Months Follow It"** — §58's job basis amended for pre-cutoff work:
+
+1. **One cutoff, a literal.** `PAYOFF_WORK_CUTOFF = '2027-01-01'` in Junkalot's
+   `src/app/api/admin/invoices/route.ts` and `src/app/api/internal/payoff-summary/route.ts`. Work dated
+   before it joins the payoff balance instead of staying a separate job bill.
+2. **Work paid to date stays $2,000.00** — `OWNER_CONFIRMED_PAID_WORK = 2000` with
+   `totalPaid = max(2000, marked paid)`; folding work into the payoff never inflates it.
+3. **The months are confirmed from the balance.** `payoffBalance = max(0, build payoff remaining − monthly
+   credited) + workAddedToPayoff`; `months = ceil(payoffBalance / 249)`; the count and finish month are
+   stated from that figure, not carried over.
+4. **Drafts never enter it, nothing is counted twice.** Only `sent` and `recorded` rows join; a paid row was
+   already deducted from the build payoff; another client's row never enters (§16).
+5. **Verified on the served route** — the live `/api/internal/payoff-summary` must report the expected
+   `workAddedToPayoff`, `payoffBalance`, `totalPaymentMonths` and finish month, the build must be live on its
+   port and the public door, and an anonymous call must still be `403` (§13, §47.3, §50.1).
+6. **Billing only, never profit** (§30, §36, §52); no model, route, provider order, rate, plan or allowance
+   moves (§19.3, §22.4, §26).
+
+Verified 2026-12-05: build `mQVTQWuZ7XUQZ9rOKutX7` live on `:5006` and `https://junkalot.co`; the bridge-key
+call reports `workAddedToPayoff 2295`, `payoffBalance 15421.99`, `totalPaymentMonths 62`,
+`estimatedPayoffMonth "February 2032"`, `403` anonymously; no client active at either check
+(`scripts/client-activity.mjs`, 2026-12-04T20:48:06Z / 20:50:23Z).
+
+---
+
+## 62. The Booking Flow Is Frozen — We Fix It, We Never Change It (2026-12-05)
+
+_Appended 2026-12-05 at the owner's direction ("add rule to never change booking flow cause client had 1st
+booking other day we only improve fix never change"). Nothing above this line was rewritten, reordered or
+removed — an appended entry, exactly as §35–§61 were. Backups taken and hash-verified identical before the
+append: `/home/ghost/CLAUDE.md.bak-20261204T220620Z` (165,049 B, sha256 `728afcf3…`),
+`/home/ghost/haksterAi/AGENTS.md.bak-20261204T220620Z` (105,824 B, sha256 `8f115a16…`),
+`/home/ghost/AGENTS.md.bak-20261204T220620Z` (95,097 B, sha256 `1670b9b6…`)._
+
+`/home/ghost/CLAUDE.md` is now **§1–§62**. §62 is **"The Booking Flow Is Frozen — We Fix It, We Never
+Change It"**. Her first real booking came through this flow on 2026-12-04, so from that moment it is a
+contract with a paying client, not a draft form.
+
+1. **The flow itself does not change.** The booking form's fields, labels, required/optional rules, the
+   service/pricing estimate, the post-booking survey questions, the confirmation the customer sees, and the
+   order submit → save → alert → estimate → confirmation stay exactly as they are on the live build. No
+   field is added, renamed, reordered or made required; no endpoint, payload or response shape changes; no
+   redirect or confirmation copy changes.
+
+2. **Fix and improve around it, additively.** A defect is fixed in place, and work that makes the flow more
+   reliable or more useful is added beside it — a preserved transcript copy, logging, an admin view, a
+   retry, a performance or error-handling fix — provided the customer does exactly what she did before and
+   the row that is written keeps the same shape.
+
+3. **The copy is never a second source of truth.** A transcript, backup or log is an append-only side
+   record. The database row is still written first and is still the working copy; the flow must succeed
+   even when the copy fails — the write sits in a `try/catch` and never returns an error to the customer or
+   changes the response.
+
+4. **A real change is the owner's decision, named.** If a fix genuinely cannot be made without changing
+   what the customer does or what is stored, stop and report the exact field, step or contract that would
+   change and why, and wait for the owner to authorise that specific change. "It would be cleaner", "it is
+   only a small reorder" and "it saves a step" are not authorisation (§15, §49.1).
+
+5. **Verify the shape is unchanged, not just the diff.** Any change touching the booking path is checked on
+   the served build: the form's fields and required flags render identically, `POST /api/booking` accepts
+   the same payload and answers the same shape, the survey questions are the same, and the confirmation
+   step is the same. Measured on the real surface, not read off a diff (§13, §50.1).
+
+6. **Every booking and every survey answer leaves a readable copy.** `insertBooking` — the one choke point
+   both website and contact-form bookings pass — writes `data/transcripts/booking-<id>.md` and appends
+   `data/transcripts/submissions.jsonl`; the alert outcome, the AI estimate and every status change join
+   that booking's timeline; a survey answer joins the same file, and a second answer the one-per-booking
+   rule does not record is kept too (marked as the second). The owner's admin serves it as plain text behind
+   the existing owner check. `data/transcripts/` is gitignored, the directory is 0700 and the files 0600, so
+   no customer PII reaches git, a build artifact or the public site (§9, §23, §31).
+
+7. **Applies to every client site we serve** that has a booking or intake flow (§16): a new client's flow
+   is frozen the moment it takes a real booking. Nothing here moves a model, route, provider order, rate,
+   plan or allowance (§19.3, §22.4, §26).
+
+Verified at adoption, 2026-12-05: `scripts/transcript-probe.mjs` **11/11**; `/api/bookings?view=transcript`
+answers **403** anonymously (the owner check runs before the transcript branch); the change is purely
+additive — commit `c92cae6` adds one `try/catch` after the alert, one after the booking notice, hooks in
+`updateBookingStatus` / `updateBookingEstimate`, a survey-side copy, the transcript route and two admin
+links — no field, validation rule, payload or confirmation changed; all **22** existing bookings were
+backfilled through the app's own module (`readBookingTranscript`), **22/22** readable, **22** events logged,
+files 0600. The transcript build `JZnD9MgLhd-F8XmC_3i5z` is staged and verified and held by the client guard
+(`susanschlamp53@gmail.com`, last seen 2026-12-04T21:07:18Z) — it applies itself in the first quiet window
+and is reported as held until it does (§32, §33, §37).
