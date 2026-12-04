@@ -256,8 +256,8 @@ function printStatus() {
   console.log(`  keys       ${present}/${KEYS.length}  ${ks.map((k) => `${k.name} ${k.present ? '✓' : '·'}`).join('  ')}  (names only, never values)`);
   if (present < KEYS.length) {
     console.log('\n  add the pair with the hidden prompt, one at a time — never through chat:');
-    console.log('    ~/bin/secret-add ALPACA_API_KEY');
-    console.log('    ~/bin/secret-add ALPACA_API_SECRET');
+    console.log('    in the CLI:  /secret ALPACA_API_KEY   then   /secret ALPACA_API_SECRET');
+    console.log('    or a shell:  ~/bin/secret-add ALPACA_API_KEY   (needs a real terminal)');
     console.log('\n  both come from the Alpaca dashboard → Paper Trading → API Keys (free, instant).');
     console.log('  then:  node scripts/alpaca-paper.cjs --roundtrip BTC --notional 50 --yes\n');
     return 0;
