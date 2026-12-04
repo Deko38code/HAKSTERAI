@@ -124,6 +124,7 @@ function tokenSeries(rows) {
         ? (r.accounts.find((a) => /vault/i.test(a.label || '')) || {}).token
         : null,
       address: r.address || null,
+      label: r.label || null,
     });
   }
   return s.sort((a, b) => a.t - b.t);
@@ -256,15 +257,31 @@ function run(opts = {}) {
   const majors = coinSeries(coinRows);
   const now = new Date().toISOString();
 
-  const tf = tk.length ? features(tk, 24) : null;
-  if (tf) tf.symbol = 'KIMCHI'; // memecoin lane, symbol from the token itself
+  // One meme lane per WATCHED TOKEN, not one lane for the whole file. The sentinel now records
+  // several tokens (docs/trading/watchlist-expansion-spec.md); reading the file as a single
+  // series would interleave six price paths and mislabel every row as KIMCHI.
+  const tkByMint = new Map();
+  for (const p of tk) {
+    if (!p.address) continue;
+    if (!tkByMint.has(p.address)) tkByMint.set(p.address, []);
+    tkByMint.get(p.address).push(p);
+  }
   const concByMint = {};
   for (const [mint, c] of Object.entries(holders)) concByMint[mint] = c;
-  const conc = tf && tf.address ? concByMint[tf.address] : null;
 
   const candidates = [];
   const preBlocked = [];
-  if (tf) candidates.push({ sym: 'KIMCHI', kind: 'meme', f: tf, conc });
+  const memeLanes = [];
+  for (const [mint, series] of tkByMint) {
+    const f = features(series, 24);
+    if (!f) continue;
+    const label = series[series.length - 1].label || mint.slice(0, 6);
+    f.symbol = label;
+    const conc = concByMint[mint] || null;
+    memeLanes.push({ sym: label, mint, f, conc });
+    candidates.push({ sym: label, kind: 'meme', f, conc });
+  }
+  const tf = memeLanes.length === 1 ? memeLanes[0].f : null; // kept for the single-token views below
 
   // collapse a duplicate id onto the series with more history
   const canonical = new Map();
@@ -367,8 +384,10 @@ function run(opts = {}) {
 
   const result = {
     at: now, policy: { perTradeUsd: pol.perTradeUsd, maxOpen: pol.maxOpen, dailyLossUsd: pol.dailyLossUsd, holderCapTop1Pct: pol.holderCapTop1Pct },
-    universe: { meme: tf ? 1 : 0, majors: majors.size, tokenPoints: tk.length, coinPoints: coinRows.length },
-    concentration: conc ? { top1Pct: conc.top1Pct, top10Pct: conc.top10Pct, top1PctExPool: conc.top1PctExPool } : null,
+    universe: { meme: memeLanes.length, majors: majors.size, tokenPoints: tk.length, coinPoints: coinRows.length },
+    concentration: memeLanes.length
+      ? Object.fromEntries(memeLanes.map((l) => [l.sym, l.conc ? { top1Pct: l.conc.top1Pct, top10Pct: l.conc.top10Pct, top1PctExPool: l.conc.top1PctExPool } : null]))
+      : null,
     fills, opened, blocked, marks,
     realizedUsd: state.realizedUsd, closed: state.closed, wins: state.wins,
     openCount: Object.keys(state.open).length, lossBreached,
@@ -388,8 +407,11 @@ function report(r) {
   const t = [];
   t.push(`Paper pass ${r.at} — ${r.openCount} open · realized $${r.realizedUsd.toFixed(2)} · ${r.closed} closed / ${r.wins} won`);
   t.push(`Universe: ${r.universe.majors} majors (${r.universe.coinPoints} cycles) · meme ${r.universe.meme} (${r.universe.tokenPoints} cycles)`);
-  if (r.concentration) t.push(`KIMCHI holders: top-1 ${r.concentration.top1Pct}% (ex-LP ${r.concentration.top1PctExPool}%) · top-10 ${r.concentration.top10Pct}%`);
-  else t.push('KIMCHI holders: unknown');
+  if (r.concentration) {
+    for (const [sym, c] of Object.entries(r.concentration)) {
+      t.push(c ? `${sym} holders: top-1 ${c.top1Pct}% (ex-LP ${c.top1PctExPool}%) · top-10 ${c.top10Pct}%` : `${sym} holders: unknown`);
+    }
+  }
   if (r.fills.length) {
     t.push('');
     t.push('Fills');
