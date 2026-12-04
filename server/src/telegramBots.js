@@ -141,6 +141,24 @@ function persistAssistantTurn(sessionId, content) {
 // the message actually needs tools, or when the fast call fails.
 const BOT_FAST_PROVIDER = process.env.BOT_FAST_PROVIDER || 'deepseek';
 const BOT_FAST_MODEL = process.env.BOT_FAST_MODEL || 'deepseek-v4.1-flash:cloud';
+// Model for the fleet's agent lane. The lane used to send hakster-config.json
+// verbatim, and that file still carries a GLM default (glm-5.3-flash:cloud) — not
+// the owner's locked config (CLAUDE.md §22/§35: deepseek-v4.1-flash:cloud on the
+// 127.0.0.1:11434 relay). Same policy as resolveTerminalModel() in index.js: a
+// deliberate non-GLM pick is honoured verbatim, while GLM or empty is the stale
+// default and resolves through modelDefaults to the owner's Ollama 'claude'
+// integration — the exact model/provider this box's Claude Code session runs on.
+// Read-only: it reads the resolver's answer and never writes a config file.
+function botAgentModel(configured) {
+  const cfgModel = String(configured || '').trim();
+  if (cfgModel && !/^glm/i.test(cfgModel)) return cfgModel;
+  try {
+    const pick = require('./modelDefaults').resolveStartupModel('');
+    return String((pick && pick.model) || '').trim() || BOT_FAST_MODEL;
+  } catch (_) {
+    return BOT_FAST_MODEL;
+  }
+}
 const TOOLISH = /\b(build|deploy|scan|install|patch|fix|run|execute|test|search|look ?up|research|open|create|write|edit|delete|remove|backup|restore|restart|start|stop|pm2|sql|database|git|commit|push|file|folder|path|code|script|error|log|debug|trace|config|api|webhook|domain|dns|stripe|email|telegram|bot|agent|memory|skill|screenshot|crawl|scrape)\b/i;
 function isQuickChat(prompt) {
   const text = String(prompt || '').trim();
@@ -187,7 +205,7 @@ function runAgent(prompt, sessionId, allowFast = true, apiKey = null) {
   }
 
   // Smart router: pick cheapest model for this task
-  let model = cfg.model || process.env.DEFAULT_MODEL || 'hp-1000:latest';
+  let model = botAgentModel(cfg.model || process.env.DEFAULT_MODEL || '');
   let provider = cfg.provider || process.env.DEFAULT_PROVIDER || 'ollama';
   if (_smartRouter) {
     const backend = _smartRouter.route({ message: prompt });
