@@ -454,6 +454,11 @@ const ROLES = {
   TELEGRAM_BOT_TOKEN_6: { name: 'system health',   job: 'system health reporter',       username: null, bot: null, chatIds: new Set() },
   TELEGRAM_BOT_TOKEN_7: { name: 'security',        job: 'read-only security posture + audit', username: null, bot: null, chatIds: new Set() },
   TELEGRAM_BOT_TOKEN_8: { name: 'domains',         job: 'marketplace domain desk (registry checks + name ideas)', username: null, bot: null, chatIds: new Set() },
+  // Trade desk (2026-12-05, owner: "bot telegram to know when to buy sell trade
+  // at right times always"). Added as a new slot — no existing bot is removed or
+  // repurposed (§55). If no token is set for _9 the alert falls back to the live
+  // coder/health bot, so signals reach the owner from day one.
+  TELEGRAM_BOT_TOKEN_9: { name: 'trade signals',   job: 'buy/sell/trade signal desk (majors + KIMCHI + memecoin winners)', username: null, bot: null, chatIds: new Set() },
 };
 
 const CHAT_IDS_FILE = path.join(ENV_ROOT, 'data', 'telegram_chat_ids.json');
@@ -1537,6 +1542,25 @@ module.exports = {
   // Every confirmed payment is reported here. Money events must never be silent:
   // the owner reads this chat to reconcile Stripe against the local ledger.
   sendPaymentAlert: (text) => alertToRole('TELEGRAM_BOT_TOKEN_2', `💰 *Payment received*\n\n${text}`, { parse_mode: 'Markdown' }),
+  /**
+   * Trade signals reach the owner through the dedicated desk bot when one is
+   * configured (TELEGRAM_BOT_TOKEN_9), otherwise through a live fleet bot. The
+   * fallback is deliberate: a signal with no delivery is a signal the owner
+   * never saw, and "no bot /start'd" must not look like a quiet market.
+   */
+  sendTradeSignal: async (text) => {
+    const chain = ['TELEGRAM_BOT_TOKEN_9', 'TELEGRAM_BOT_TOKEN_2', 'TELEGRAM_BOT_TOKEN_6'];
+    for (const key of chain) {
+      if (!ROLES[key] || !ROLES[key].bot) continue;
+      let sent = false;
+      try { sent = await sendToRole(key, text, { disable_web_page_preview: true }); } catch { sent = false; }
+      if (sent) {
+        try { require('./notifySms').mirrorOwner(text).catch(() => {}); } catch { /* sms optional */ }
+        return { ok: true, via: key, delivered: true };   // sendToRole answers a boolean, not a count
+      }
+    }
+    return { ok: false, error: 'no bot had a usable chat (a bot must be /start-ed by the owner)' };
+  },
   sendReconResult: (target, text) => alertToRole('TELEGRAM_BOT_TOKEN_3', `🔍 *Recon: ${target}*\n\n\`\`\`\n${text}\n\`\`\``, { parse_mode: 'Markdown' }),
   // Admin device enrollment: the passkey approval code goes to Deke's phone and
   // is never returned to the browser that asked for it.

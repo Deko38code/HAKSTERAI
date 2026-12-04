@@ -279,6 +279,12 @@ const computeNodes = require('./computeNodes');
 // our platform"). Read-only public data; it never restarts anything (§37, §45).
 const kimchiBot = require('./kimchiBot');
 const coinBots = require('./coinBots');
+// tradeAlerts — the Telegram trade desk (owner, 2026-12-05: "add bot telegram to
+// know when to buy sell trade at right times always"). Signal-only: it reads the
+// series kimchiBot/coinBots/winner-watch already recorded, computes a verdict with
+// measured entry/stop/target, and pushes a change to Telegram. No order path, no
+// key, no network fetch of its own (§10, §13, §16).
+const tradeAlerts = require('./tradeAlerts');
 const winnerWatch = require('./winnerWatchScheduler');
 // adBots — real ad posting for our own business on real platforms (Telegram
 // today; Meta Page + Instagram when their tokens are present). No simulation:
@@ -5366,6 +5372,23 @@ try {
 app.get('/api/tracker/coins', (_req, res) => {
   try { res.json(coinBots.status()); }
   catch (err) { res.status(500).json({ error: 'coin bots status unavailable', detail: err && err.message }); }
+});
+
+// Trade desk board + signal history. Owner-only (§34): it names positions the
+// owner may take, so it is never a public payload. Read-only — the pass that
+// computes it runs on its own 5-min timer and this route never triggers one.
+app.get('/api/admin/trade-signals', requireOwnerForbidden, (req, res) => {
+  try {
+    const wantBoard = String(req.query.board || '') === '1';
+    res.json({
+      status: tradeAlerts.status(),
+      health: tradeAlerts.health(),
+      signals: tradeAlerts.signals(Number(req.query.limit) || 40),
+      ...(wantBoard ? { board: tradeAlerts.buildBoard() } : {}),
+    });
+  } catch (err) {
+    res.status(500).json({ error: 'trade signals unavailable', detail: err && err.message });
+  }
 });
 app.get('/api/tracker/coins/alerts', (req, res) => {
   try { res.json({ alerts: coinBots.alerts(Number(req.query.limit) || 40) }); }
@@ -17226,6 +17249,17 @@ function startServer(delay = 2000) {
       if (ww && ww.running) console.log('  ✓ Winner-watch scheduled (candidate record, 30-min pass)');
     } catch (e) {
       console.warn('  ⚠ Winner-watch failed to start:', e.message);
+    }
+
+    // Trade desk — a 5-min pass that reads the series the sentinels above already
+    // wrote and pushes a BUY/SELL/TRIM change to Telegram with measured levels
+    // (HK_TRADE_ALERTS=off disables). Signal-only: no order path, no key, no
+    // network call of its own, and it never restarts anything (§37, §45).
+    try {
+      const ta = tradeAlerts.start({ intervalMs: 5 * 60 * 1000 });
+      if (ta && ta.running) console.log('  ✓ Trade desk scheduled (signal-only, 5-min pass)');
+    } catch (e) {
+      console.warn('  ⚠ Trade desk failed to start:', e.message);
     }
 
     // adBots scheduler — OFF until the owner enables it via POST
