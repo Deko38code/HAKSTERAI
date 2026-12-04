@@ -5432,6 +5432,49 @@ app.post('/api/admin/btc/quantum/keys', requireOwnerForbidden, (_req, res) => {
   try { res.json({ ok: true, status: btcQuantum.ensureKeys() }); }
   catch (err) { res.status(500).json({ error: 'quantum key provisioning failed', detail: err && err.message }); }
 });
+
+// ── Qubit layer for the BTC stack (owner, 2026-12-05)
+// "add quantum to our btc infrastructure — qbit". Unlike the crypto half above,
+// this runs actual qubits: a statevector simulator executing Shor's period
+// finding and Grover's search, and the secp256k1 Q-Day resource model. The
+// published logical-qubit/gate counts are cited; the physical-qubit figure is
+// an explicitly stated surface-code assumption, never a measured machine.
+// Owner-only: readiness folds in our real balances and address shapes (§34).
+const btcQubit = require('./btcQubit');
+app.get('/api/admin/btc/qubit', requireOwnerForbidden, async (req, res) => {
+  try {
+    const offline = String(req.query.offline || '') === '1';
+    const limit = Math.max(1, Math.min(20, Number(req.query.limit) || 10));
+    const sources = btcQuantum.auditSources();
+    const addresses = sources.addresses.slice(0, limit);
+    const audit = await btcQuantum.auditAddresses({ addresses, offline });
+    res.json({
+      generatedAt: new Date().toISOString(),
+      simulator: btcQubit.simulatorInfo(),
+      resourceModel: btcQubit.surfaceCodeModel(),
+      protection: btcQubit.PROTECTION_FACT,
+      qday: btcQubit.qdayReadiness(audit),
+      audit: { audited: audit.audited, unmeasured: audit.unmeasured, atRiskBtc: audit.atRiskBtc },
+      docs: 'docs/btc-qubit.md',
+    });
+  } catch (err) { res.status(500).json({ error: 'qubit status unavailable', detail: err && err.message }); }
+});
+app.post('/api/admin/btc/qubit/run', requireOwnerForbidden, (req, res) => {
+  // A genuine quantum run, bounded so a request can never hold the box:
+  // Shor N ≤ 255 (≤ 20 qubits), Grover ≤ 14 qubits.
+  try {
+    const body = req.body && typeof req.body === 'object' ? req.body : {};
+    const algorithm = String(body.algorithm || 'shor').toLowerCase();
+    const seed = Number.isFinite(Number(body.seed)) ? Number(body.seed) : undefined;
+    if (algorithm === 'grover') {
+      return res.json({ algorithm, result: btcQubit.runGrover({ bits: body.bits, target: body.target, seed }) });
+    }
+    if (algorithm === 'shor') {
+      return res.json({ algorithm, result: btcQubit.runShor({ N: body.N, a: body.a, seed }) });
+    }
+    return res.status(400).json({ error: 'algorithm must be "shor" or "grover"' });
+  } catch (err) { return res.status(400).json({ error: 'quantum run rejected', detail: err && err.message }); }
+});
 app.get('/api/btc/plans', (_req, res) => {
   try {
     const st = btcPayments.status();
