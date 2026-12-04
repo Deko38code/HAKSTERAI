@@ -90,7 +90,31 @@ const haksterBuildId = typeof __HAKSTER_BUILD_ID__ !== 'undefined' ? __HAKSTER_B
       const dressFrameNav = () => {
         try {
           const doc = botFrame.contentDocument;
-          if (!doc || doc.getElementById('mf-nav-brand-line')) return;
+          if (!doc) return;
+          // Plans tab added (2026-12-04): the app's own nav row gains one link,
+          // same as the brand line below — additive, target=_top so it leaves
+          // the frame for the site's plans page. Idempotent, so an app re-render
+          // cannot drop it, and it sits right after "Create a bot" so the row
+          // reads Discover · Create a bot · Plans · My Apps.
+          if (!doc.getElementById('mf-nav-plans-link')) {
+            try {
+              const links = doc.querySelector('.nav .nav-links');
+              if (links) {
+                const plans = doc.createElement('a');
+                plans.id = 'mf-nav-plans-link';
+                plans.className = 'nav-link';
+                plans.href = '/plans/';
+                plans.target = '_top';
+                plans.rel = 'noopener';
+                plans.title = 'Plans and pricing — pay in place';
+                plans.textContent = '\uD83D\uDCB3 Plans';
+                const create = links.querySelector('#nav-create-link');
+                if (create && create.parentNode === links) links.insertBefore(plans, create.nextSibling);
+                else links.appendChild(plans);
+              }
+            } catch (e) {}
+          }
+          if (doc.getElementById('mf-nav-brand-line')) return;
           const style = doc.createElement('style');
           style.id = 'mf-nav-brand-line';
           style.textContent = '#phantom-server-applet{display:none !important}'
