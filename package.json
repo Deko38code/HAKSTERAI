@@ -52,7 +52,8 @@
     "trade:paper": "node scripts/trade-paper.cjs",
     "analytics:watch": "node scripts/winner-watch.cjs",
     "typecheck": "tsc --noEmit",
-    "postinstall": "node -e \"try{require('fs').chmodSync(require('path').join(__dirname,'cli','index.js'),0o755)}catch{}\""
+    "postinstall": "node -e \"try{require('fs').chmodSync(require('path').join(__dirname,'cli','index.js'),0o755)}catch{}\"",
+    "analytics:flip": "node scripts/flip-scan.cjs"
   },
   "dependencies": {
     "@ai-sdk/anthropic": "^4.0.78",

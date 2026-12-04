@@ -58,6 +58,10 @@ const DERIVATIVE = new Set([
 const STABLE = new Set(['tether', 'usd-coin', 'usds', 'ethena-usde']);
 
 const HOUR = 3600e3;
+// Real exit cost, measured 2026-12-04: a meme round trip on KIMCHI cost 1.427% all-in
+// (0.2% Jupiter fee + 1.65% price impact); majors exit through a taker at 0.60%. A sell only
+// books profit after this is paid, so a marginal move is recorded honestly rather than as a win.
+const EXIT_COST_PCT = { meme: 0.72, major: 0.60 };
 const median = (a) => {
   if (!a.length) return null;
   const s = [...a].sort((x, y) => x - y);
@@ -290,13 +294,16 @@ function run(opts = {}) {
     if (!c) continue;
     const ex = exitFor(pos, c.f, pol);
     if (!ex.close) continue;
-    const pnlUsd = pos.sizeUsd * (ex.pnlPct / 100);
+    const costPct = EXIT_COST_PCT[pos.kind] ?? EXIT_COST_PCT.major;
+    const netPct = ex.pnlPct - costPct;
+    const pnlUsd = pos.sizeUsd * (netPct / 100);
     state.realizedUsd += pnlUsd;
     state.closed += 1;
     if (pnlUsd > 0) state.wins += 1;
     fills.push({
       at: now, sym, side: 'sell', kind: pos.kind, priceUsd: c.f.price,
-      sizeUsd: pos.sizeUsd * (1 + ex.pnlPct / 100), pnlUsd, pnlPct: ex.pnlPct,
+      sizeUsd: pos.sizeUsd * (1 + ex.pnlPct / 100), pnlUsd, pnlPct: netPct,
+      grossPct: ex.pnlPct, costPct,
       reason: ex.why, entryAt: pos.entryAt, entryPrice: pos.entryPrice,
     });
     delete state.open[sym];
