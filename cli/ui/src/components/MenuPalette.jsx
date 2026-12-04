@@ -29,6 +29,7 @@ export const MENU_ITEMS = [
   { cmd: '/update', label: 'Update', detail: 'check · downloads in-session · applies on restart' },
   { cmd: '/settings', label: 'Settings', detail: 'every CLI setting · change it in place' },
   { cmd: '/danger', label: 'Approval password', detail: 'set the password dangerous commands ask for · typed hidden' },
+  { cmd: '/secret', label: 'API keys', detail: 'paste a key into ~/.secrets.env · name shown, value hidden' },
   { cmd: '/graphics', label: 'Kitty graphics', detail: 'real logo image in kitty/Ghostty/WezTerm · report or on/off' },
   { cmd: '/clear', label: 'Clear transcript', detail: 'start the conversation over' },
   { cmd: '/help', label: 'Help', detail: 'keys and commands' },

@@ -8,6 +8,8 @@ import AdRailSlot from './components/DockAd.jsx';
 import ApprovalPrompt from './components/ApprovalPrompt.jsx';
 import DangerPasswordPrompt from './components/DangerPasswordPrompt.jsx';
 import { clearDangerPassword, dangerPasswordState, setDangerPassword } from './utils/danger-password.js';
+import SecretPrompt from './components/SecretPrompt.jsx';
+import { secretsState, setSecret } from './utils/secrets.js';
 import Composer from './components/Composer.jsx';
 import GridLayout from './components/GridLayout.jsx';
 import GridPanel, { Cell, Meter, Spark } from './components/GridPanel.jsx';
@@ -303,6 +305,10 @@ export default function App({ version = '0.1.0' }) {
   // `/danger set` — the masked entry for the approval password dangerous
   // commands ask for. Closed until asked for; it owns the keyboard while open.
   const [dangerSetup, setDangerSetup] = useState(false);
+  // `/secret` — the masked entry for an API key, written to ~/.secrets.env in
+  // the same format `~/bin/secret-add` uses. `null` closed, `{ name }` open
+  // (an empty name starts at the field, a name skips straight to the value).
+  const [secretSetup, setSecretSetup] = useState(null);
   // The Lab views: our live scripts (with the OMP snapshot compare window) and
   // the sub-agent squad. Both are read from real state — the checkout and the
   // server's own /api/agent/mcp-status.
@@ -1017,13 +1023,42 @@ export default function App({ version = '0.1.0' }) {
         showNotice(`◆ password set · ${s.length} chars · from ${s.source === 'env' ? 'HAKSTER_DANGER_PASSWORD' : '~/.hakster/config.json'} · /danger to change · /danger clear to remove · /danger status`);
         return;
       }
+      case '/secret': {
+        // Pasting an API key from inside the CLI instead of a second terminal.
+        // `~/bin/secret-add` prompts with hidden input through a real TTY, so it
+        // cannot be used from a dashboard shell at all ("no terminal on stdin").
+        // This window is the same intake: same file (~/.secrets.env), same
+        // format, same 600, same refusal to overwrite an existing name without
+        // asking. `/secret list` shows names only — never a value (§9, §23).
+        // Owner, 2026-12-04: "just build in our cli a prompt to show for our keys
+        // secrets etc".
+        const a = String(arg || '').trim();
+        if (!a) { setView('chat'); setSecretSetup({ name: '' }); return; }
+        // Exact-match the two report words so `/secret LIST` is still a name —
+        // env names are uppercase by convention, these are not.
+        if (a === 'list') {
+          const s = secretsState();
+          showNotice(s.count
+            ? `◆ secrets — ${s.count} name(s) in ${s.file} (values hidden): ${s.names.join(', ')}`
+            : `◆ secrets — no names in ${s.file} yet · /secret opens the window`);
+          return;
+        }
+        if (a === 'status') {
+          const s = secretsState();
+          showNotice(`◆ secrets — ${s.count} name(s) · ${s.file} · mode ${s.mode || 'not created yet'} · /secret NAME to add or replace`);
+          return;
+        }
+        setView('chat');
+        setSecretSetup({ name: a });
+        return;
+      }
       case '/clear':
         agent.clear();
         setSteerQueue([]);
         showNotice('transcript cleared · steer queue emptied');
         return;
       case '/help':
-        showNotice('keys: tab focus · shift+tab auto mode · pgup/pgdn scroll · ^P catalog · h handoff · d dashboard · v monitor · m models · s scripts · g squad · u usage · c clear · q quit · esc stop — commands: /menu /model /auto /graphics /mcp /handoff /ports /attach /dashboard /monitor /scripts /squad /usage /debug /status /update /settings /danger /recap /quickskill /clear /quit');
+        showNotice('keys: tab focus · shift+tab auto mode · pgup/pgdn scroll · ^P catalog · h handoff · d dashboard · v monitor · m models · s scripts · g squad · u usage · c clear · q quit · esc stop — commands: /menu /model /auto /graphics /mcp /handoff /ports /attach /dashboard /monitor /scripts /squad /usage /debug /status /update /settings /danger /secret /recap /quickskill /clear /quit');
         return;
       case '/recap': {
         // The idle recap row carries an id (`#a3f9k2`) because every run's
@@ -1392,6 +1427,25 @@ export default function App({ version = '0.1.0' }) {
       : `◆ approval password saved (${String(value || '').length} chars) — dangerous and sudo commands will ask for it`);
   }, [showNotice]);
 
+  // Save an API key the owner typed into the masked field. The value goes into
+  // ~/.secrets.env (mode 600) and is never echoed back — the notice carries the
+  // masked prefix and the length only (§9, §23). `replace: true` is deliberate:
+  // the window already stopped at its own confirm step when the name existed,
+  // so reaching here means the owner pressed enter on that question.
+  const saveSecret = useCallback((name, value) => {
+    const r = setSecret(name, value, { replace: true });
+    setSecretSetup(null);
+    if (!r.ok) {
+      showNotice(r.reason === 'invalid-name'
+        ? '◆ not saved — a name must be letters, digits and underscore'
+        : r.reason === 'empty'
+          ? '◆ not saved — the value was empty'
+          : `◆ not saved — ${r.detail || r.reason}`);
+      return;
+    }
+    showNotice(`◆ ${r.replaced ? 'replaced' : 'saved'} ${name} → ${r.file}  ${r.mask}  mode 600`);
+  }, [showNotice]);
+
   const cycleFocus = useCallback(() => {
     setFocus((f) => (f === 'composer' ? 'ad' : 'composer'));
   }, []);
@@ -1436,7 +1490,7 @@ export default function App({ version = '0.1.0' }) {
     // The approval-password entry owns every key while it is open, exactly as
     // the approval gate does. The field is masked because DangerPasswordPrompt
     // reads the keys itself; nothing here ever sees the value.
-    if (dangerSetup) return;
+    if (dangerSetup || secretSetup) return;
 
     // The /menu popout owns the keyboard while it is open; esc closes it
     // without running anything, enter runs the highlighted command.
@@ -2810,6 +2864,17 @@ export default function App({ version = '0.1.0' }) {
               </box>
             ) : null}
 
+            {secretSetup ? (
+              <box style={{ flexShrink: 0 }}>
+                <SecretPrompt
+                  width={mainW}
+                  initialName={secretSetup.name || ''}
+                  onSave={saveSecret}
+                  onCancel={() => { setSecretSetup(null); showNotice('◆ cancelled — nothing changed'); }}
+                />
+              </box>
+            ) : null}
+
             {notice ? (
               <box style={{ flexShrink: 0, width: mainW }}>
                 {/* One row, always — a long /ports or /help notice is clipped
@@ -2864,7 +2929,7 @@ export default function App({ version = '0.1.0' }) {
                   value={draft}
                   onChange={setDraft}
                   onSubmit={submit}
-                  focused={focus === 'composer' && !approving && !dangerSetup}
+                  focused={focus === 'composer' && !approving && !dangerSetup && !secretSetup}
                   // The old `⟪ composer ⟫` tag under the bar now sits on the
                   // hint row instead, because the owner put the auto-mode dial
                   // in that slot (2026-11-25).
