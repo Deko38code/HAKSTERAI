@@ -5399,6 +5399,39 @@ app.get('/api/btc/status', (_req, res) => {
   try { res.json(btcPayments.status()); }
   catch (err) { res.status(500).json({ error: 'btc status unavailable', detail: err && err.message }); }
 });
+
+// ── Post-quantum layer for the BTC stack (owner, 2026-12-05)
+// FIPS 203 ML-KEM-768 + FIPS 204 ML-DSA-65, native to Node 24, plus an exposure
+// audit of our real receive addresses. Owner-only: a public payload must never
+// name our addresses, balances or keys (§34). Read-only except the key
+// provisioning route, which only writes data/quantum-keys (mode 600).
+const btcQuantum = require('./btcQuantum');
+app.get('/api/admin/btc/quantum', requireOwnerForbidden, async (req, res) => {
+  try {
+    const offline = String(req.query.offline || '') === '1';
+    const limit = Math.max(1, Math.min(20, Number(req.query.limit) || 10));
+    const sources = btcQuantum.auditSources();
+    const addresses = sources.addresses.slice(0, limit);
+    const audit = await btcQuantum.auditAddresses({ addresses, offline });
+    res.json({
+      generatedAt: new Date().toISOString(),
+      network: offline ? 'offline' : (process.env.BTC_ONCHAIN_API || 'https://mempool.space/api'),
+      invoices: sources.invoices,
+      wallet: sources.wallet,
+      auditedAddresses: addresses.length,
+      totalAddresses: sources.addresses.length,
+      audit,
+      readiness: btcQuantum.readiness(audit),
+      recommendations: btcQuantum.recommendations(audit),
+      capabilities: btcQuantum.available(),
+      keys: btcQuantum.status().keys,
+    });
+  } catch (err) { res.status(500).json({ error: 'quantum audit unavailable', detail: err && err.message }); }
+});
+app.post('/api/admin/btc/quantum/keys', requireOwnerForbidden, (_req, res) => {
+  try { res.json({ ok: true, status: btcQuantum.ensureKeys() }); }
+  catch (err) { res.status(500).json({ error: 'quantum key provisioning failed', detail: err && err.message }); }
+});
 app.get('/api/btc/plans', (_req, res) => {
   try {
     const st = btcPayments.status();
