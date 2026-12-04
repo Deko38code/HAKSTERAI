@@ -50,3 +50,51 @@ has the tree (Node 24.14.0) but no key files — each box provisions its own unl
 to copy `server/data/quantum-keys/` across.
 
 **Downtime:** none. **Deletions:** none.
+
+---
+
+## 2026-12-05 — BTC infrastructure: the qubit layer (real quantum simulator)
+
+**time_utc:** 2026-12-04T18:24:21Z → 2026-12-04T18:25:54Z
+**minutes:** 2
+**timeBasis:** first file write (`scripts/btc-qubit.cjs` mtime) → last verified action (standby
+`:3581` answering 403 on both new routes, banks verified equal at 689 entries), spanning commit
+`8453ed7`. The design, the IQFT convention hunt and the RNG fix happened inside that window; no
+unstamped earlier work is claimed.
+
+**Item:** Added the qubit half of our Bitcoin quantum work — the crypto half already existed.
+- `server/src/btcQubit.js` — exact statevector simulator (cap 20 qubits), H/X/Y/Z/S/T/phase, CNOT,
+  CZ, SWAP, controlled phase, splitmix32-seeded measurement. Runs **Shor end to end** (H layer →
+  modular-exponentiation oracle as a unitary permutation → inverse-QFT gate circuit → measurement →
+  continued fractions → gcd): 15→3×5, 21→3×7, 35→5×7, 77→7×11. Runs **Grover** at every bit size
+  3–12. Reports a shared factor as `classical-gcd`, and a probabilistic miss as `ok:false` with the
+  period and the reason — never a fabricated factor.
+- `server/src/btcQubit.js` — secp256k1 resource model: published logical counts (Roetteler et al.
+  2017: 2,330 logical qubits, 1.26×10¹¹ Toffoli) with the surface-code factor labelled an
+  **assumption**, runtime `null` unless a gate time is supplied. Q-Day readiness folded from the
+  measured address audit: EXPOSED / UNMEASURED / WATCH / BASELINE. Stated protection fact: Bitcoin
+  mainnet has **no active post-quantum signature scheme** (P2QRH/BIP-360 is a proposal).
+- `server/src/index.js` — `GET /api/admin/btc/qubit`, `POST /api/admin/btc/qubit/run`, both
+  `requireOwnerForbidden` (403 for anyone not the owner; no public payload names a balance).
+- `scripts/btc-qubit.cjs` — operator CLI: `status | model | shor | grover | qday [--offline]`.
+- `server/__smoke__/btc-qubit-probe.mjs` — **44/44** pass (Bell, X, H·Z·H, T phase, norm, qubit cap,
+  IQFT circuit vs. the ideal unitary at t=2…6, Shor factorisations + honest miss + bounds +
+  determinism, Grover across bit sizes, model arithmetic/labels/runtime-null, every Q-Day verdict).
+- `docs/btc-qubit.md` — what runs vs. what is only a model.
+
+**Two real defects found by the probe, not assumed:** the first inverse-QFT circuit differed from
+the ideal unitary by ~0.4–0.5 (fixed to the convention that matches at 2.36e-16), and xorshift32's
+first output for small seeds sat at ≈0.0026 so Grover sampled the distribution tail (fixed by
+switching to splitmix32).
+
+**Verified:** probe 44/44; prior quantum-key probe 41/41 still green; `node --check` clean;
+post-commit hook pushed `8453ed7` and completed the §41 sync (`banks: both boxes verified equal
+(689 entries)`, standby door 200 on `http://10.0.0.210:3581`); standby runs server build
+`2026-12-04T18:25:21`, `stale:false`, `pending:0`, and answers **403** (route present, gated) on
+both new endpoints.
+
+**Pending:** the primary keeps its running code until its next natural restart (§45) — both new
+routes there are pending, `pending: 9`, `holdReason: live request open`, `cliAttached: true`. No
+restart was forced.
+
+**Downtime:** none. **Deletions:** none.
