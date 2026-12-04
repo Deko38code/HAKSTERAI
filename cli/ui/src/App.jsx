@@ -1991,10 +1991,21 @@ export default function App({ version = '0.1.0' }) {
   const meterCpu = host && host.cpuPct != null ? `${host.cpuPct}%` : '\u2014';
   const meterRam = host && host.memPct != null ? `${host.memPct}%` : '\u2014';
   const heatFg = (v) => (v == null ? 'gray' : v > 85 ? 'red' : v > 60 ? 'yellow' : 'green');
+  // ONE classification drives both the cpu reading's colour and the badge, so
+  // they can never contradict each other (owner, 2026-12-05: "when not hot it be
+  // green and says cpu hot — fix in sync correctly"). Before this the number was
+  // coloured from cpuPct alone while the badge could be called hot by the load
+  // ratio, so a 50 % box showed a green "cpu 50%" beside a red "⚠ CPU HOT".
+  const cpuFlagLevel = cpuStateLevel && cpuStateLevel !== 'unknown'
+    ? cpuStateLevel
+    : cpuLevel(host, null);
+  const cpuFg = cpuFlagLevel === 'hot' ? 'red'
+    : cpuFlagLevel === 'busy' ? 'yellow'
+      : cpuFlagLevel === 'light' ? 'green' : 'gray';
   const meterFg = {
     smart: barColor('smart', meterScore),
     pts: barColor('points', meterPts),
-    cpu: heatFg(host && host.cpuPct),
+    cpu: cpuFg,
     ram: heatFg(host && host.memPct),
   };
   // ⬆ Update on the top line (owner, 2026-11-24: "in our tui cli up top with cpu
@@ -2113,11 +2124,9 @@ export default function App({ version = '0.1.0' }) {
   // read next to the numbers it describes (owner, 2026-11-30: "add cpu warning
   // alarm to know when to fix high loads cpu etc or when to work light"). The
   // confirmed level from useCpuAlarm leads; the direct reading fills the first
-  // render before the hook has confirmed anything. ok/unknown draw nothing \u2014
-  // a header that always shouts is a header nobody reads.
-  const cpuFlag = cpuBadge(
-    cpuStateLevel && cpuStateLevel !== 'unknown' ? cpuStateLevel : cpuLevel(host, null),
-  );
+  // render before the hook has confirmed anything. Only a machine with no
+  // reading at all draws nothing; a measured box always shows its real state.
+  const cpuFlag = cpuBadge(cpuFlagLevel);
   const cpuFlagParts = cpuFlag ? [{ t: `  ${cpuFlag.text}`, fg: cpuFlag.fg, bold: cpuFlag.bold }] : [];
   // The terse form (percentages only) spends its last cells on the flag only
   // while hot \u2014 that is the one state worth it. busy/light live on the richer

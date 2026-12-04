@@ -7,7 +7,7 @@
  * One reading drives both the level and the flag, and they can never disagree
  * because both are computed here from the same numbers:
  *
- *   cpuLevel()     one of hot / busy / light / ok / unknown — the headline
+ *   cpuLevel()     one of hot / busy / light / unknown — the headline
  *   cpuBadge()     the short flag the header row carries (⚠ CPU HOT / ◔ busy /
  *                  ✓ light), so the state is visible at a glance while working
  *
@@ -29,24 +29,31 @@
  * null and only the CPU percentage is judged.
  *
  * Hysteresis + confirmation keep it from crying wolf: entering hot takes a
- * higher reading than leaving it (85 % / 1.0× cores in, 65 % / 0.8× out), and
+ * higher reading than leaving it (85 % / 2.0× cores in, 65 % / 1.6× out), and
  * the hook that drives this module requires the state to hold for more than one
  * sample before the badge changes (`confirmSamples`), so a one-second spike is
  * smoothed away instead of flapping the header.
+ *
+ * There are exactly three states, and the header gives the cpu reading the SAME
+ * colour (owner, 2026-12-05: "when not hot it be green and [not say] cpu hot —
+ * fix in sync correctly"). A fourth neutral "ok" band is deliberately gone: it
+ * let a green number sit beside a red badge. A box below the busy line is green
+ * and says so; only a saturated box is red.
  */
 
 export const CPU_ALARM = Object.freeze({
   // Enter hot at these readings; leave hot only below the *cool* ones.
   hotPct: 85,
   coolPct: 65,
-  hotLoadRatio: 1.0,   // load1 / cores
-  coolLoadRatio: 0.8,
+  // The load line is a real queue, not "one runnable task per core": a desktop
+  // running a browser, the CLI and an editor sits near 1.0× cores while it is
+  // perfectly fine, so hot starts at TWO queued tasks per core (owner,
+  // 2026-12-05: a 50 % box with load 5.8 on 4 cores was flagged red).
+  hotLoadRatio: 2.0,   // load1 / cores
+  coolLoadRatio: 1.6,
   // Busy is a warning colour in the header, never a transcript alarm.
-  busyPct: 60,
-  busyLoadRatio: 0.7,
-  // Light means "clear to work": low CPU and a low load share, both true.
-  lightPct: 30,
-  lightLoadRatio: 0.5,
+  busyPct: 70,
+  busyLoadRatio: 1.5,
   // Consecutive samples a new state must hold before the badge changes.
   confirmSamples: 2,
   // The minimum gap the header will honour when the level changes — kept so a
@@ -81,12 +88,13 @@ export function cpuLevel(host, prevLevel = null) {
   if (cpu == null && ratio == null) return 'unknown';
   if (isHot(host, prevLevel)) return 'hot';
   if ((cpu != null && cpu >= CPU_ALARM.busyPct) || (ratio != null && ratio >= CPU_ALARM.busyLoadRatio)) return 'busy';
-  if ((cpu == null || cpu <= CPU_ALARM.lightPct) && (ratio == null || ratio <= CPU_ALARM.lightLoadRatio)) return 'light';
-  return 'ok';
+  // Everything under the busy line is light. No neutral fourth band exists,
+  // because a band with no badge is what let the reading and the flag disagree.
+  return 'light';
 }
 
-/** The short flag the header row carries. `null` for ok/unknown — a header that
- *  always shouts is a header nobody reads. */
+/** The short flag the header row carries. `null` only for a machine that had no
+ *  reading at all — a box that was measured always gets a truthful colour. */
 export function cpuBadge(level) {
   switch (level) {
     case 'hot':

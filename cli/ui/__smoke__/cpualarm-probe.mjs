@@ -81,7 +81,7 @@ async function frame(cols, rows) {
 const STATES = [
   // [label, busyShare, load1, expected flag, forbidden flags]
   ['hot', 0.95, 5.2, 'CPU HOT', ['✓ light', '◔ busy']],
-  ['busy', 0.68, 1.2, '◔ busy', ['CPU HOT', '✓ light']],
+  ['busy', 0.78, 1.2, '◔ busy', ['CPU HOT', '✓ light']],
   ['light', 0.05, 0.2, '✓ light', ['CPU HOT', '◔ busy']],
 ];
 
@@ -122,7 +122,9 @@ async function silenceRun() {
   await setup.flush();
   await settle(900);                       // light, confirmed
   state.busyShare = 0.97;                  // now hot, and stays hot
-  state.load1 = 6.1;
+  // A REAL queue for this box's core count (2.5 per core), so the alarm does
+  // not depend on which machine the probe happens to run on.
+  state.load1 = (os.cpus().length || 4) * 2.5;
   await settle(3500);                      // two confirm ticks + render
   const hotFrame = setup.captureCharFrame().split('\n').map(strip).join('\n');
   state.busyShare = 0.04;                  // cool back down

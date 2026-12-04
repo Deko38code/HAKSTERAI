@@ -8837,15 +8837,16 @@ var CPU_ALARM = Object.freeze({
   // Enter hot at these readings; leave hot only below the *cool* ones.
   hotPct: 85,
   coolPct: 65,
-  hotLoadRatio: 1,
+  // The load line is a real queue, not "one runnable task per core": a desktop
+  // running a browser, the CLI and an editor sits near 1.0× cores while it is
+  // perfectly fine, so hot starts at TWO queued tasks per core (owner,
+  // 2026-12-05: a 50 % box with load 5.8 on 4 cores was flagged red).
+  hotLoadRatio: 2,
   // load1 / cores
-  coolLoadRatio: 0.8,
+  coolLoadRatio: 1.6,
   // Busy is a warning colour in the header, never a transcript alarm.
-  busyPct: 60,
-  busyLoadRatio: 0.7,
-  // Light means "clear to work": low CPU and a low load share, both true.
-  lightPct: 30,
-  lightLoadRatio: 0.5,
+  busyPct: 70,
+  busyLoadRatio: 1.5,
   // Consecutive samples a new state must hold before the badge changes.
   confirmSamples: 2,
   // The minimum gap the header will honour when the level changes — kept so a
@@ -8874,8 +8875,7 @@ function cpuLevel(host, prevLevel = null) {
   if (cpu == null && ratio == null) return "unknown";
   if (isHot(host, prevLevel)) return "hot";
   if (cpu != null && cpu >= CPU_ALARM.busyPct || ratio != null && ratio >= CPU_ALARM.busyLoadRatio) return "busy";
-  if ((cpu == null || cpu <= CPU_ALARM.lightPct) && (ratio == null || ratio <= CPU_ALARM.lightLoadRatio)) return "light";
-  return "ok";
+  return "light";
 }
 function cpuBadge(level) {
   switch (level) {
@@ -10397,10 +10397,12 @@ function App({ version = "0.1.0" }) {
   const meterCpu = host && host.cpuPct != null ? `${host.cpuPct}%` : "\u2014";
   const meterRam = host && host.memPct != null ? `${host.memPct}%` : "\u2014";
   const heatFg = (v) => v == null ? "gray" : v > 85 ? "red" : v > 60 ? "yellow" : "green";
+  const cpuFlagLevel = cpuStateLevel && cpuStateLevel !== "unknown" ? cpuStateLevel : cpuLevel(host, null);
+  const cpuFg = cpuFlagLevel === "hot" ? "red" : cpuFlagLevel === "busy" ? "yellow" : cpuFlagLevel === "light" ? "green" : "gray";
   const meterFg = {
     smart: barColor("smart", meterScore),
     pts: barColor("points", meterPts),
-    cpu: heatFg(host && host.cpuPct),
+    cpu: cpuFg,
     ram: heatFg(host && host.memPct)
   };
   const updateInstalled = !!(update && !update.applied && update.status === "installed" && update.version);
@@ -10458,9 +10460,7 @@ function App({ version = "0.1.0" }) {
     { t: `  \u2726 ${meterPts}p`, fg: meterFg.pts },
     { t: meterPtsArrow, fg: meterPtsArrowFg }
   ];
-  const cpuFlag = cpuBadge(
-    cpuStateLevel && cpuStateLevel !== "unknown" ? cpuStateLevel : cpuLevel(host, null)
-  );
+  const cpuFlag = cpuBadge(cpuFlagLevel);
   const cpuFlagParts = cpuFlag ? [{ t: `  ${cpuFlag.text}`, fg: cpuFlag.fg, bold: cpuFlag.bold }] : [];
   const cpuFlagTerse = cpuFlag && cpuFlag.fg === "red" ? [{ t: `  ${cpuFlag.text}`, fg: cpuFlag.fg, bold: true }] : [];
   const baseMeterVariants = [

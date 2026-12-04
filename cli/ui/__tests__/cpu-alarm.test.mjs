@@ -40,16 +40,30 @@ const host = (cpuPct, load1, cores = 4) => ({ cpuPct, load1, cores });
 test('an idle box reads light; a busy one is busy; a loaded one is hot', () => {
   assert.equal(cpuLevel(host(5, 0.2)), 'light');
   assert.equal(cpuLevel(host(0, 0.05)), 'light');
-  assert.equal(cpuLevel(host(65, 0.9)), 'busy');
+  assert.equal(cpuLevel(host(75, 1.6)), 'busy');
   assert.equal(cpuLevel(host(90, 0.5)), 'hot');
 });
 
-test('load alone can make it hot — iowait is real load', () => {
-  // Idle CPU, but 4.5 runnable/uninterruptible tasks on 4 cores.
-  assert.equal(cpuLevel(host(12, 4.5)), 'hot');
-  assert.equal(isHot(host(12, 4.5)), true);
+test('a half-busy desktop is NOT hot and never says CPU HOT', () => {
+  // The exact reading that provoked the fix (owner, 2026-12-05): 4 cores,
+  // cpu 50 %, load 5.81 — a browser, the CLI and an editor running. It was
+  // flagged ⚠ CPU HOT while the cpu number beside it was green.
+  const reading = host(50, 5.81);
+  assert.equal(isHot(reading), false);
+  assert.equal(cpuLevel(reading), 'light');
+  assert.equal(cpuBadge(cpuLevel(reading)).text, '✓ light');
+  assert.equal(cpuBadge(cpuLevel(reading)).fg, 'green');
+});
+
+test('load alone can make it hot, but only a real queue does', () => {
+  // Near-idle CPU and TWO queued tasks per core: that is saturation, not a
+  // desktop doing three things at once.
+  assert.equal(cpuLevel(host(12, 8.4)), 'hot');
+  assert.equal(isHot(host(12, 8.4)), true);
   // Same load on 16 cores is not hot.
-  assert.equal(isHot(host(12, 4.5, 16)), false);
+  assert.equal(isHot(host(12, 8.4, 16)), false);
+  // One runnable task per core is a working box, not an alarm.
+  assert.equal(isHot(host(12, 4.0)), false);
 });
 
 test('hysteresis: once hot it stays hot until it is really cool', () => {
@@ -58,9 +72,9 @@ test('hysteresis: once hot it stays hot until it is really cool', () => {
   // 70 % is below the 85 % entry but above the 65 % exit.
   assert.equal(cpuLevel(host(70, 0.4), 'hot'), 'hot');
   assert.equal(cpuLevel(host(70, 0.4), null), 'busy');
-  // Below the exit thresholds it is out.
-  assert.equal(cpuLevel(host(60, 0.4), 'hot'), 'busy');
-  assert.equal(cpuLevel(host(60, 0.4), null), 'busy');
+  // Below the exit thresholds it is out — and a comfortable box is green.
+  assert.equal(cpuLevel(host(60, 0.4), 'hot'), 'light');
+  assert.equal(cpuLevel(host(60, 0.4), null), 'light');
 });
 
 test('a machine with no reading is unknown, never zero', () => {
@@ -68,14 +82,17 @@ test('a machine with no reading is unknown, never zero', () => {
   assert.equal(cpuLevel({}), 'unknown');
   assert.equal(cpuLevel({ cpuPct: null, load1: null, cores: 4 }), 'unknown');
   assert.equal(cpuBadge('unknown'), null);
-  assert.equal(cpuBadge('ok'), null);
+  // There is no neutral band any more: every measured state is badged, so the
+  // reading and the badge are always the same colour.
+  assert.equal(cpuLevel(host(45, 0.4)), 'light');
+  assert.equal(cpuBadge(cpuLevel(host(45, 0.4))).fg, 'green');
 });
 
 test('Windows: no real load average — the CPU percentage decides alone', () => {
   // useHostStats reports load1 null on win32, not a fabricated 0.
   assert.equal(cpuLevel({ cpuPct: 95, load1: null, cores: 8 }), 'hot');
   assert.equal(cpuLevel({ cpuPct: 10, load1: null, cores: 8 }), 'light');
-  assert.equal(cpuLevel({ cpuPct: 45, load1: null, cores: 8 }), 'ok');
+  assert.equal(cpuLevel({ cpuPct: 45, load1: null, cores: 8 }), 'light');
 });
 
 test('the badge is short, coloured, and only for a real state', () => {
@@ -118,4 +135,14 @@ test('App.jsx wires the flag beside cpu/ram and the hook to the header', () => {
   assert.match(appSrc, /const cpuFlag = cpuBadge\(/);
   assert.match(appSrc, /\.\.\.cpuFlagParts,/);
   assert.match(appSrc, /\.\.\.cpuFlagTerse,/);
+});
+
+test('the badge and the cpu reading share ONE classification', () => {
+  // The number, its bar and the flag are coloured from the confirmed level, so
+  // a green reading can never sit beside a red CPU HOT (owner, 2026-12-05).
+  assert.match(appSrc, /const cpuFlagLevel = cpuStateLevel/);
+  assert.match(appSrc, /const cpuFlag = cpuBadge\(cpuFlagLevel\);/);
+  assert.match(appSrc, /cpu: cpuFg,/);
+  // The colour of the reading is derived from the level, not from cpuPct alone.
+  assert.doesNotMatch(appSrc, /cpu: heatFg\(host && host\.cpuPct\)/);
 });
