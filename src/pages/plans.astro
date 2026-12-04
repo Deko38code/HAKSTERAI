@@ -125,6 +125,11 @@ import Layout from '../layouts/Layout.astro';
     // destroyHkCheckout(); see mountEmbedded().
     let _hkCheckout = null;
     let _hkCheckoutShelf = null;
+    // The button whose secondary/fallback styling mountEmbedded() applied, plus
+    // its original class string, so tearing that shell down puts the card back
+    // exactly as it looked before (owner: never change the cards' looks).
+    let _hkCheckoutBtn = null;
+    let _hkCheckoutBtnClass = null;
     // Whether Bitcoin is payable is decided by the server's own provider config,
     // so the ₿ buttons appear only when a payment can actually be created.
     const btcReady = fetch(API + '/api/btc/status', { cache: 'no-store' })
@@ -589,12 +594,22 @@ import Layout from '../layouts/Layout.astro';
       if (_hkCheckout) { try { _hkCheckout.destroy(); } catch (_) {} _hkCheckout = null; }
       if (_hkCheckoutShelf && _hkCheckoutShelf !== keepShelf && _hkCheckoutShelf.parentNode) {
         try { _hkCheckoutShelf.remove(); } catch (_) {}
+        // The shell being removed took this card's pay button with it — put the
+        // button's original classes back so the card looks untouched.
+        if (_hkCheckoutBtn && _hkCheckoutBtnClass != null) {
+          try { _hkCheckoutBtn.className = _hkCheckoutBtnClass; } catch (_) {}
+        }
       }
       _hkCheckoutShelf = null;
+      _hkCheckoutBtn = null;
+      _hkCheckoutBtnClass = null;
     }
 
-    async function mountEmbedded(plan, price, shelf, fallbackBtn) {
+    async function mountEmbedded(plan, price, shelf, fallbackBtn, seats) {
       const priceKey = price.priceId || price.id;
+      // Remember the button's classes before the fallback styling below touches
+      // them, so destroying this shell can restore the card exactly.
+      const btnOriginalClass = fallbackBtn ? fallbackBtn.className : null;
 
       // ── Our checkout shell ─────────────────────────────────────────────────
       // Owner 2026-11-30: "make the embedded system ours but run our stripe".
@@ -604,12 +619,17 @@ import Layout from '../layouts/Layout.astro';
       // because a page that implied otherwise would be false advertising.
       // When we build our own processor, only the fetch below changes: the
       // shell, the summary and the mount target stay exactly as they are.
+      // Seats are per member: when the buyer picked more than one, the summary
+      // shows what is actually charged (seats x unit price) and names the count.
+      const seatCount = Math.max(1, Math.round(Number(seats) || 1));
+      const shownAmount = (price.perSeat && seatCount > 1) ? price.amount * seatCount : price.amount;
       const amount = price.oneTime
-        ? money(price.amount)
-        : money(price.amount) + perCycle(price.billingCycle);
+        ? money(shownAmount)
+        : money(shownAmount) + perCycle(price.billingCycle);
+      const seatTerms = (price.perSeat && seatCount > 1) ? ' · ' + seatCount + ' seats' : '';
       const terms = price.oneTime
-        ? 'one-time charge · never renews'
-        : 'renews ' + (price.billingCycle === 'yearly' ? 'yearly' : 'monthly') + ' · cancel anytime';
+        ? 'one-time charge · never renews' + seatTerms
+        : 'renews ' + (price.billingCycle === 'yearly' ? 'yearly' : 'monthly') + ' · cancel anytime' + seatTerms;
 
       shelf.className = 'mt-2 w-full hkpay';
       shelf.innerHTML =
@@ -645,6 +665,7 @@ import Layout from '../layouts/Layout.astro';
             priceId: priceKey,
             planId: plan.id,
             billingCycle: price.billingCycle,
+            seats: seatCount,
             embedded: true,
             returnTo: '/plans',
           }),
@@ -683,6 +704,8 @@ import Layout from '../layouts/Layout.astro';
         });
         _hkCheckout = checkout;
         _hkCheckoutShelf = shelf;
+        _hkCheckoutBtn = fallbackBtn || null;
+        _hkCheckoutBtnClass = btnOriginalClass;
         formEl.textContent = '';
         formEl.classList.add('hkpay-form-ready');
         checkout.mount(formEl);
@@ -795,9 +818,28 @@ import Layout from '../layouts/Layout.astro';
           const cycleLabel = p.billingCycle === 'yearly' ? 'Subscribe yearly' : 'Subscribe monthly';
           btn.textContent = p.oneTime ? 'Buy now' : p.perSeat ? 'Add seats' : cycleLabel;
           const priceKey = p.priceId || p.id;
+          // Every payable card pays on the page (owner 2026-12-04: "all cards …
+          // embedded pay cards … without redirecting to stripe"). A click opens
+          // our own embedded Stripe checkout in the floating panel — the same
+          // .hkpay shell the featured card mounts — so no card sends the buyer
+          // to the hosted Stripe page. The featured card on a wide screen keeps
+          // its inline form and this button stays its hosted fallback; every
+          // other card, phones included, uses the panel. If Stripe.js is blocked
+          // the panel's own fallback still offers the hosted page, so nothing
+          // dead-ends. The cards' markup and styling are untouched.
+          const inlineEmbedded = featured && featureEmbedWide;
           btn.addEventListener('click', function () {
             const seats = seatInput ? Math.max(1, Math.min(100, Math.round(Number(seatInput.value) || 1))) : 1;
-            startCheckout(priceKey, plan.id, btn, seats);
+            if (inlineEmbedded) {
+              // The featured card already has the embedded form mounted in the
+              // card, so this button takes the buyer to it instead of sending
+              // anyone to the hosted Stripe page. If it never mounted (Stripe.js
+              // blocked), fall through to the panel, whose own fallback is the
+              // only last-resort hosted link on the page.
+              const shell = card.querySelector('.hkpay');
+              if (shell) { try { shell.scrollIntoView({ behavior: 'smooth', block: 'center' }); } catch (_) {} return; }
+            }
+            openLivePanel(plan, p, seats);
           });
           row.appendChild(btn);
           // Floating live-checkout panel opener (owner 2026-11-30). Additive:
@@ -1053,7 +1095,7 @@ import Layout from '../layouts/Layout.astro';
 
       const f = { root: root, head: head, titleEl: title, urlEl: urlEl, select: select,
         shelf: shelf, fallback: fallback, body: body, snapBtn: snapBtn, snapOut: snapOut,
-        plan: null, price: null };
+        plan: null, price: null, seats: 1 };
 
       closeBtn.addEventListener('click', function () { closeLivePanel(); });
       copyBtn.addEventListener('click', function () {
@@ -1075,7 +1117,7 @@ import Layout from '../layouts/Layout.astro';
       snapBtn.addEventListener('click', function () { snapLivePanel(f); });
       fallback.addEventListener('click', function () {
         if (!f.plan || !f.price) return;
-        startCheckout(f.price.priceId || f.price.id, f.plan.id, fallback, 1);
+        startCheckout(f.price.priceId || f.price.id, f.plan.id, fallback, f.seats || 1);
       });
       makeDraggable(root, head);
       makeResizable(root, resize);
@@ -1099,12 +1141,13 @@ import Layout from '../layouts/Layout.astro';
       });
     }
 
-    function openLivePanel(plan, price) {
+    function openLivePanel(plan, price, seats) {
       if (!plan || !price) return;
       if (!_hkfloat) _hkfloat = buildFloat();
       const f = _hkfloat;
       f.plan = plan;
       f.price = price;
+      f.seats = Math.max(1, Math.round(Number(seats) || 1));
       f.titleEl.textContent = '👻 ' + ((plan && plan.name) || 'Live checkout');
       f.urlEl.textContent = liveUrl();
       f.urlEl.title = liveUrl();
@@ -1118,7 +1161,7 @@ import Layout from '../layouts/Layout.astro';
       f.shelf.textContent = '';
       f.root.hidden = false;
       f.root.setAttribute('aria-hidden', 'false');
-      mountEmbedded(plan, price, f.shelf, f.fallback);
+      mountEmbedded(plan, price, f.shelf, f.fallback, f.seats);
       try { f.body.scrollTop = 0; } catch (_) {}
     }
 
