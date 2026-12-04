@@ -146,6 +146,20 @@ import Layout from '../layouts/Layout.astro';
         </div>
       </section>
 
+      <!-- Tracker Desk — paid tools & insight (owner 2026-12-05: "no free but
+           give deals trading secrets"). Served only to an account whose plan
+           carries the tracker; a signed-out or free visitor sees the lock and
+           the upgrade path, never the content. -->
+      <section class="mt-8" id="desk-wrap">
+        <div class="flex flex-wrap items-baseline justify-between gap-2 mb-3">
+          <h2 class="text-base font-semibold flex items-center gap-2">🔐 Tracker Desk <span class="text-xs font-normal text-[#64748b]">paid plans only — the rules, the secrets, the deals</span></h2>
+          <span id="desk-plan" class="text-[11px] text-[#64748b]"></span>
+        </div>
+        <div id="desk-body" class="rounded-2xl border border-[#1e1e2e] bg-[#111118] p-4 sm:p-5">
+          <p class="text-sm text-[#94a3b8]">Loading…</p>
+        </div>
+      </section>
+
       <p class="mt-8 text-xs text-[#64748b] max-w-2xl">
         The bot runs on the HaksterAI platform on its own cycle and writes only its own append-only history.
         A value it could not read this cycle is shown as “—” — never a guess. Watchlist changes need a signed-in
@@ -844,7 +858,61 @@ import Layout from '../layouts/Layout.astro';
       });
     })();
 
-    loadStatus(); loadAlerts(); loadMarket(); loadCoins(); loadBots(); loadPlans(); calcValue(); claimTrackerCheckout();
+
+    // ---- Tracker Desk (paid tools & insight; no free tier) ---------------
+    function deskEsc(v){ return String(v==null?'':v).replace(/[&<>"']/g, function(c){ return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]; }); }
+    function deskLocked(status, data) {
+      var body = document.getElementById('desk-body');
+      var planEl = document.getElementById('desk-plan');
+      if (planEl) planEl.textContent = '';
+      var msg = (data && data.error) ? deskEsc(data.error) : 'Tracker Desk is included with a Tracker plan.';
+      var reason = (data && data.reason) ? deskEsc(data.reason) : '';
+      body.innerHTML =
+        '<div class="flex flex-wrap items-center gap-3">' +
+          '<span class="text-2xl">🔒</span>' +
+          '<div class="min-w-0 flex-1"><div class="text-sm font-semibold text-[#e2e8f0]">Tracker Desk — paid plans only</div>' +
+          '<div class="mt-0.5 text-[12px] text-[#94a3b8]">' + msg + (reason ? ' (' + reason + ')' : '') + '</div></div>' +
+          '<a href="#plans-wrap" class="rounded-lg border border-[#00ff41]/40 bg-[#00ff41]/[0.06] px-3 py-1.5 text-xs font-semibold text-[#00ff41] hover:bg-[#00ff41]/[0.12] transition-colors">Choose a Tracker plan →</a>' +
+        '</div>' +
+        '<p class="mt-3 text-[11px] text-[#64748b]">There is no free tier for the bot tools. A Tracker plan unlocks the rule set, the trading notes and any current deal.</p>';
+    }
+    function deskList(title, icon, items, empty) {
+      var head = '<div class="text-xs font-semibold text-[#e2e8f0] flex items-center gap-1.5 mb-2">' + icon + ' ' + title + '</div>';
+      if (!items || !items.length) return '<div class="rounded-xl border border-[#1e1e2e] bg-[#0d0d13] p-3">' + head + '<div class="text-[12px] text-[#64748b]">' + empty + '</div></div>';
+      var rows = items.map(function(it){
+        return '<div class="rounded-lg border border-[#1e1e2e] bg-[#0d0d13] p-2.5">' +
+          '<div class="text-[12px] font-semibold text-[#e2e8f0]">' + deskEsc(it.title || it.name || '') + '</div>' +
+          (it.body || it.detail ? '<div class="mt-0.5 text-[12px] text-[#94a3b8] leading-relaxed">' + deskEsc(it.body || it.detail) + '</div>' : '') +
+          (it.code ? '<div class="mt-1 inline-block rounded border border-[#00ff41]/40 bg-[#00ff41]/[0.06] px-2 py-0.5 font-mono text-[11px] text-[#00ff41]">' + deskEsc(it.code) + '</div>' : '') +
+          (it.until ? '<span class="ml-2 text-[11px] text-[#64748b]">until ' + deskEsc(it.until) + '</span>' : '') +
+        '</div>';
+      }).join('');
+      return '<div>' + head + '<div class="grid gap-2 sm:grid-cols-2">' + rows + '</div></div>';
+    }
+    function deskRender(d) {
+      var body = document.getElementById('desk-body');
+      var planEl = document.getElementById('desk-plan');
+      if (planEl) planEl.textContent = d && d.plan ? ('your plan: ' + d.plan) : '';
+      var method = (d && d.method) || [];
+      var pub = (d && d.published) || { secrets: 0, deals: 0 };
+      body.innerHTML =
+        deskList('How the sentinel decides', '🧠', method.map(function(m){ return { title: (m.icon ? m.icon + ' ' : '') + m.title, body: m.detail }; }), 'No rules published.') +
+        '<div class="mt-4">' + deskList('Trading notes', '🗝️', (d && d.secrets) || [], pub.secrets ? 'No notes published yet.' : 'No trading notes published yet — the owner adds these.') + '</div>' +
+        '<div class="mt-4">' + deskList('Deals', '🎁', (d && d.deals) || [], pub.deals ? 'No deal published yet.' : 'No active deal right now — check back.') + '</div>' +
+        '<p class="mt-3 text-[11px] text-[#64748b]">' + deskEsc((d && d.note) || '') + '</p>';
+    }
+    function loadDesk() {
+      var body = document.getElementById('desk-body');
+      if (!body) return;
+      var t = tierAuthToken();
+      if (!t) { deskLocked(401, { error: 'Sign in to open the Tracker Desk.', reason: 'no account' }); return; }
+      fetch(API + '/api/tracker/desk', { headers: { 'x-api-key': t }, cache: 'no-store' })
+        .then(function(r){ return r.json().then(function(d){ return { ok: r.ok, status: r.status, d: d }; }).catch(function(){ return { ok: r.ok, status: r.status, d: null }; }); })
+        .then(function(res){ if (!res.ok) { deskLocked(res.status, res.d); return; } deskRender(res.d || {}); })
+        .catch(function(){ body.innerHTML = '<p class="text-sm text-[#fca5a5]">Tracker Desk could not load. Reload in a moment.</p>'; });
+    }
+
+    loadStatus(); loadAlerts(); loadMarket(); loadCoins(); loadBots(); loadPlans(); loadDesk(); calcValue(); claimTrackerCheckout();
     setInterval(function () { loadStatus(); loadAlerts(); loadMarket(); loadCoins(); loadBots(); }, 60000);
   </script>
 </Layout>

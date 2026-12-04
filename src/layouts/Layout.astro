@@ -178,7 +178,7 @@ const haksterBuildId = typeof __HAKSTER_BUILD_ID__ !== 'undefined' ? __HAKSTER_B
             </div>
           </div>
           <a href="/miniforge/" class="nav-link px-3 py-1.5 rounded-full text-sm font-semibold text-[#94a3b8] hover:text-[#e2e8f0] hover:bg-[#7c3aed]/20 transition-all flex items-center gap-1.5" title="Open Chat"><span>💬</span> Chat</a>
-          <a href="/plans/" class="nav-link px-3 py-1.5 rounded-full text-sm font-semibold text-[#94a3b8] hover:text-[#e2e8f0] hover:bg-[#7c3aed]/20 transition-all flex items-center gap-1.5" title="Plans and pricing — pay in place"><span>💳</span> Plans</a>
+          <a href="/plans/" id="nav-plans-btn" class="nav-link px-3 py-1.5 rounded-full text-sm font-semibold text-[#94a3b8] hover:text-[#e2e8f0] hover:bg-[#7c3aed]/20 transition-all flex items-center gap-1.5" title="Plans and pricing — pay in place"><span>💳</span> <span id="nav-plans-label">Plans</span></a>
         </div>
 
         <!-- Desktop CTA + user badge + GitHub -->
@@ -266,7 +266,7 @@ const haksterBuildId = typeof __HAKSTER_BUILD_ID__ !== 'undefined' ? __HAKSTER_B
           </div>
         </div>
         <a href="/miniforge/" class="mobile-nav-link text-sm font-medium text-[#64748b] hover:text-[#e2e8f0] transition-colors py-2 border-b border-[#1e1e2e] flex items-center gap-2" title="Open Chat"><span>💬</span> Chat</a>
-        <a href="/plans/" class="mobile-nav-link text-sm font-medium text-[#64748b] hover:text-[#e2e8f0] transition-colors py-2 border-b border-[#1e1e2e] flex items-center gap-2" title="Plans and pricing — pay in place"><span>💳</span> Plans</a>
+        <a href="/plans/" id="mobile-plans-btn" class="mobile-nav-link text-sm font-medium text-[#64748b] hover:text-[#e2e8f0] transition-colors py-2 border-b border-[#1e1e2e] flex items-center gap-2" title="Plans and pricing — pay in place"><span>💳</span> <span id="mobile-plans-label">Plans</span></a>
         <!-- Mobile user badge + logout -->
         <div id="mobile-user-section" class="hidden pt-3">
           <div class="flex items-center gap-2.5 px-1 pb-3 border-b border-[#1e1e2e]">
@@ -3032,6 +3032,21 @@ const haksterBuildId = typeof __HAKSTER_BUILD_ID__ !== 'undefined' ? __HAKSTER_B
           var planId = String(currentUser.plan || '').toLowerCase();
           var planLabel = planId ? planId.replace(/[_-]+/g, ' ').replace(/\b\w/g, function (c) { return c.toUpperCase(); }) : '';
           var upgradable = planId === 'free' || planId === 'lite';
+
+          // Plans button: once the account is on a paid plan it stops saying
+          // "Plans" and names the plan the account is subscribed to (owner
+          // 2026-12-05). The catalogue id is preferred over the coarse label so
+          // a Tracker plan reads as "Tracker Pro", not its accountPlan. Free
+          // accounts keep the plain "Plans" label and the unchanged look.
+          var catId = String(currentUser.catalogPlan || '').toLowerCase();
+          var paidPlanId = catId || planId;
+          var paidLabel = paidPlanId ? paidPlanId.replace(/[_-]+/g, ' ').replace(/\b\w/g, function (c) { return c.toUpperCase(); }) : '';
+          var onPaidPlan = !!paidPlanId && paidPlanId !== 'free';
+          var plansText = onPaidPlan ? paidLabel : 'Plans';
+          var plansLabelEl = document.getElementById('nav-plans-label');
+          if (plansLabelEl) { plansLabelEl.textContent = plansText; plansLabelEl.title = onPaidPlan ? ('You are subscribed to ' + paidLabel) : 'Plans and pricing'; }
+          var mPlansLabelEl = document.getElementById('mobile-plans-label');
+          if (mPlansLabelEl) mPlansLabelEl.textContent = plansText;
           var navChip = document.getElementById('nav-plan-chip');
           if (navChip) {
             if (planLabel) {

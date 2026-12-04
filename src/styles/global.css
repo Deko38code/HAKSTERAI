@@ -124,12 +124,19 @@ html::-webkit-scrollbar-corner { background: #14141d; }
   display: flex;
   align-items: center;
   justify-content: space-between;
+  flex-wrap: wrap;
   gap: 8px;
   padding: 10px 12px;
   border-bottom: 1px solid rgba(124, 58, 237, 0.25);
   background: rgba(10, 10, 15, 0.65);
 }
-.hkpay-brand { font-size: 12px; font-weight: 800; letter-spacing: .04em; color: #e2e8f0; }
+/* Owner 2026-12-05: the hero logo sits top-left of the pay station head and the
+   ghost moves to the right end, beside the secure-checkout lock. Additive only —
+   the head's colours, padding and border are untouched (§49, §56). */
+.hkpay-brand { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; font-weight: 800; letter-spacing: .04em; color: #e2e8f0; }
+.hkpay-logo { width: 18px; height: 18px; border-radius: 5px; object-fit: contain; flex: none; }
+.hkpay-end { display: inline-flex; align-items: center; gap: 6px; }
+.hkpay-ghost { font-size: 13px; line-height: 1; }
 .hkpay-lock { font-size: 10px; font-weight: 600; color: #00ff41; white-space: nowrap; }
 .hkpay-sum { padding: 10px 12px 6px; }
 .hkpay-sum-row { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }

@@ -5335,6 +5335,26 @@ app.delete('/api/tracker/watch/:address', requireSignedIn, requireTrackerEntitle
   catch (err) { res.status(400).json({ error: err && err.message }); }
 });
 
+// ── Tracker Desk — the paid side of the KIMCHI bots (owner 2026-12-05: "all kim
+// chi bot trading tools have plans no free but give deals trading secrets").
+// Gated by the same requireTrackerEntitlement the write routes use, so there is
+// NO free path to the tools or the insight — a $0 tier unlocks nothing. The
+// method list is read from the bot's own thresholds; secrets and deals come from
+// the owner's data files and are never invented (§10, §13, §19.4).
+try {
+  const trackerDesk = require('./trackerDesk');
+  app.get('/api/tracker/desk', requireTrackerEntitlement, (req, res) => {
+    try {
+      let planLabel = req.user && req.user.plan;
+      try {
+        const st = accessGuard.paidState(req.user && req.user.id);
+        if (st && (st.catalogPlan || st.plan)) planLabel = st.catalogPlan || st.plan;
+      } catch (_) { /* label only */ }
+      res.json(trackerDesk.desk(planLabel));
+    } catch (err) { res.status(500).json({ error: 'tracker desk unavailable' }); }
+  });
+} catch (e) { console.warn('  ⚠ tracker desk route failed to mount:', e.message); }
+
 // ── Top-coin bots — price/momentum sentinels for the majors (owner 2026-11-30:
 // "build bitcoin bots for top coins"). One CoinGecko markets call per cycle
 // covers every coin; reads are public so /tracker works for anyone, and the
@@ -12193,7 +12213,9 @@ app.post('/api/stripe/checkout', async (req, res) => {
     res.json({ url: session.url, sessionId: session.id });
   } catch (err) {
     console.error('[stripe] checkout error:', err.message);
-    res.status(500).json({ error: 'Failed to create checkout session', details: err.message });
+    // The provider's own error text can carry a masked key fragment, so the buyer
+    // gets a fixed message and the detail stays in the server log (§9, §23, §31).
+    res.status(500).json({ error: 'Failed to create checkout session. Please try again or use the secure-checkout button.' });
   }
 });
 
@@ -12316,7 +12338,7 @@ app.post('/api/stripe/portal', async (req, res) => {
   res.json({ url: session.url });
   } catch (err) {
   console.error('[stripe] portal error:', err.message);
-  res.status(500).json({ error: 'Failed to create portal session', details: err.message });
+  res.status(500).json({ error: 'Failed to create portal session. Please try again.' });
   }
 });
 
@@ -12582,7 +12604,7 @@ app.get('/api/stripe/subscription', async (req, res) => {
     });
   } catch (err) {
     console.error('[stripe] subscription detail error:', err.message);
-    res.status(500).json({ error: 'Failed to fetch subscription', details: err.message });
+    res.status(500).json({ error: 'Failed to fetch subscription. Please try again.' });
   }
 });
 
@@ -13292,6 +13314,18 @@ app.get('/api/auth/me', (req, res) => {
       is_owner: isOwnerUser(user),
       hakterm_access: haktermAccessAllowed(user),
       plan: user.plan,
+      // The plan the account actually subscribed to (owner 2026-12-05: the
+      // Plans button shows the subscribed plan). users.plan holds a coarse
+      // accountPlan, so the catalogue id comes from the verified subscription
+      // row and falls back to the label. It is the account's own plan — no
+      // admin, provider or price data rides along (§25, §34).
+      catalogPlan: (() => {
+        try {
+          const st = accessGuard.paidState(user.id);
+          if (st && st.catalogPlan) return st.catalogPlan;
+        } catch (_) { /* no subscription row */ }
+        return user.plan || 'free';
+      })(),
       status: user.status,
       referralCode,
       tokenBalance: user.token_balance || 0,
