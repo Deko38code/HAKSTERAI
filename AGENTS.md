@@ -1454,3 +1454,62 @@ backfilled through the app's own module (`readBookingTranscript`), **22/22** rea
 files 0600. The transcript build `JZnD9MgLhd-F8XmC_3i5z` is staged and verified and held by the client guard
 (`susanschlamp53@gmail.com`, last seen 2026-12-04T21:07:18Z) — it applies itself in the first quiet window
 and is reported as held until it does (§32, §33, §37).
+
+---
+
+## 63. A Queued Build Clears The Gate — The Widget Never Stays Open On Queueing (2026-12-05)
+
+_Appended 2026-12-05 at the owner's direction ("need to apply update to junkalot so widget closes";
+"always make sure it clears gate so wont stay open on quieng"). Nothing above this line was rewritten,
+reordered or removed — an appended entry, exactly as §35–§62 were._
+
+`/home/ghost/CLAUDE.md` is now **§1–§63**. §63 is **"A Queued Build Clears The Gate — The Widget Never
+Stays Open On Queueing"**. It is §33 applied to the update widget: a hold is reported as a hold, and a
+hold is never dressed up as a handoff in progress.
+
+**Why: the widget read a record, not a handoff.** On 2026-12-04 Junkalot's update applet stayed open on a
+build that was only queued. Two defects combined. First, `readUpdateState()` treated any
+`data/apply-update.json` entry for the pending build as a handoff that had run, including a cancelled
+attempt (`attempts: 0`) and one left behind by a held apply, so the applet sat at `answering` 85 % for as
+long as the hold lasted. Second, the **live** admin route (`/api/admin/apply-update`) recorded the attempt
+*before* its client gate, so every poll from an open admin tab that was correctly held left a record on
+disk with no handoff behind it — and burned the three-attempt budget that the guard needs to apply the
+queue at all.
+
+1. **A held apply consumes no attempt.** The client gate runs before the attempt is written on both apply
+   paths (§32.3, §33.5). A record on disk therefore means an attempt that was meant to hand off, never a
+   poll that was refused.
+
+2. **`attempts: 0` is a cancellation, not a handoff.** A cancelled attempt reads as the truthful hold
+   (`ready`), never as `handoff` or `answering`.
+
+3. **A handoff older than the handoff window is not in flight.** A real handoff exits within a second and
+   systemd boots the process on the new distDir, so that build stops being pending almost immediately.
+   Anything that has sat longer than `HANDOFF_WINDOW_MS` (90 s) is reported as `ready` — "queued; its last
+   handoff attempt did not land and it applies in the next quiet window" — never as `answering`.
+
+4. **`answering` is not a resting state.** A build is `ready` (queued), `handoff` (≤ 90 s, genuinely in
+   flight), or `done` (the served build is the build that was pushed). No other build state may hold the
+   applet open. A percentage is a stage, never a timer (§10).
+
+5. **Verified by record state, not by eye.** The reader is proven against five fabricated record states in
+   an isolated tree (no record, `attempts: 0`, fresh attempt, 200 s, 20 min) and only the fresh one may
+   read `handoff`. The reading is taken from the compiled module, on the same source that was staged
+   (§13, §50.1).
+
+6. **The gate itself is measured.** `activeClients()` is exercised against the live session log before any
+   claim about who is active; the server process's own `cwd` is confirmed with `/proc/<pid>/cwd`, because a
+   gate that reads the wrong file is worse than no gate.
+
+7. **Nothing else moves, and nothing is restarted.** No model, route, provider order, rate, plan or
+   allowance changes (§19.3, §22.4, §26); the client's server is not bounced for a display fix (§37), and
+   the queue lands by itself in the first quiet window (§32, §33).
+
+Verified at adoption, 2026-12-04T22:33Z: the reader returned `ready 10` for no record, `ready 10` for
+`attempts: 0`, `handoff 30` for a 10 s attempt, `ready 10` for 200 s and `ready 10` for 20 min — no case
+can display `answering`; `npx tsc --noEmit` exit 0; three builds staged through the widget today, the newest
+`N9D9TlGV9kFmCEb_F_B4W` (dir `.next-junkalot-queue-clears-gate-20261204T223033Z`) carrying both the route
+gate-before-write and this reader; live `/api/version` read `ready 10` with that build queued and stayed
+there through a 40 s re-check; the guarded handoff is unchanged (pid 656675, systemd `junkalot.service`, up
+since 21:04:54Z; her 2 h idle window from 21:07:18Z ends 23:07:18Z). Commit `34374ba` on Parrot
+(`Deko38code/junkalot`, not pushed).
