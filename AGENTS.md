@@ -1325,3 +1325,35 @@ live on `:5006` and `https://junkalot.co`, `loggedMinutes` in the served chunk, 
 403 anonymous, arithmetic proven against the live ledger, and the first line under the rule records 2
 minutes with its basis. Ledger now 148 rows. No model, route, provider, rate or plan moved (§19.3, §22.4,
 §26).
+
+
+---
+
+## Section 60 Added — Every Session Records Its Work For Invoicing, And Nothing Is Reported Before It Is Checked (2026-12-05)
+
+_Appended 2026-12-05 at the owner's direction ("make sure your recording all this for invoices etc after
+we are done always add a rule"; "always check errors syntax etc"). Nothing above this line was rewritten,
+reordered or removed — an appended entry, exactly as §35–§59 were. Backups taken and hash-verified
+identical before the append: `haksterAi/AGENTS.md.bak-20261204T175634Z` (101184 B, sha256
+`749f20957920…`); master-rulebook backup `CLAUDE.md.bak-20261204T175634Z` (157692 B, sha256
+`45f3e57512b1…`)._
+
+`/home/ghost/CLAUDE.md` is now **§1–§60**. §60 records that every session books its work and checks it
+before calling it done:
+
+1. **Recording is part of finishing** — the item and its measured minutes are written to that project's
+   invoice record before the session reports finished (§20.1, §59.1).
+2. **One record per project, never crossed** — Junkalot → `data/invoice-worklog.jsonl` + the dated `.md`
+   (§20, §59); PhantomIDE client work → its invoice maker and `~/.phantom-invoices.json` (§58); HaksterAI
+   → its own record. Nothing is written into another project's books (§16).
+3. **Measured minutes with a `timeBasis`**, never a guess; no honest window means the minutes are omitted
+   and said to be unmeasured (§59.2).
+4. **Rates stay the owner's** — work done is recorded; no price, total or markup is invented (§19.4,
+   §24).
+5. **Check before you claim** — `node --check` / `bash -n`, `tsc --noEmit` or an inline-script parse, a
+   probe, or the served-surface read, whichever proves *that* change; the reading is shown and an unrun
+   check is reported as unrun (§13, §47.3, §50.1). Errors and syntax are checked on every change.
+6. **Parrot's memory is production** — `/tmp` is RAM-backed, so installs, caches and build temp go to the
+   work SSD `/mnt/parrot-work-ssd`, and orphaned verification temp is cleaned once proven unreferenced;
+   no mount, service or owner dotfile is changed (§0, §2.6, §2.9).
+7. Nothing here moves a model, route, provider order, rate, plan or allowance (§19.3, §22.4, §26).

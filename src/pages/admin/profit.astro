@@ -193,6 +193,13 @@ import Layout from '../../layouts/Layout.astro';
     </section>
 
     <section class="pl-section">
+      <h2>Client desk &middot; her real bookings and traffic — read only from junkalot.co</h2>
+      <div class="pl-card" id="pl-client-desk">
+        <p class="pl-empty">Reading Junkalot&rsquo;s bookings and traffic…</p>
+      </div>
+    </section>
+
+    <section class="pl-section">
       <h2>Lane budget — when Codex is worth the spend</h2>
       <div class="pl-card" id="pl-lane">
         <p class="pl-empty">Working out the break-even from the measured rows…</p>
@@ -676,6 +683,41 @@ import Layout from '../../layouts/Layout.astro';
             '<p class="pl-empty" style="margin-top:10px;">' + esc((cv.terms && cv.terms.rateNote) || '') + ' Read from Junkalot&rsquo;s coach usage file over SSH, read only. This record is never rendered on the Junkalot site — her admin shows savings, not our margin.</p>';
         } else {
           cvEl.innerHTML = '<p class="pl-empty">Junkalot&rsquo;s coach usage file could not be read from Parrot just now, so no value figure is shown rather than an invented one.</p>';
+        }
+
+        // Client desk — her real bookings and real traffic, counted by sqlite3 on
+        // Parrot read-only. Owner ask 2026-12-05: "keep track of clients booking in
+        // our admin". A read that failed says so; it is never shown as a zero.
+        var deskEl = document.getElementById('pl-client-desk');
+        var desk = d.clientDesk;
+        if (deskEl && desk && desk.ok && desk.bookings) {
+          var bk = desk.bookings, tr = desk.traffic || null, nw = desk.newest || null;
+          deskEl.innerHTML =
+            '<h3>Bookings <span class="pl-badge ' + (bk.pending > 0 ? 'off' : 'live') + '">' +
+              (bk.pending > 0 ? bk.pending + ' PENDING' : 'NOTHING PENDING') + '</span></h3>' +
+            row('Total on her books', String(bk.total)) +
+            row('Pending', String(bk.pending) + (bk.oldestPendingAt ? ' · oldest ' + esc(bk.oldestPendingAt) : '')) +
+            row('Today', String(bk.today)) +
+            row('Last 7 days', String(bk.last7d)) +
+            row('Completed', String(bk.completed)) +
+            row('Cancelled', String(bk.cancelled)) +
+            (nw
+              ? '<h3 style="margin-top:12px;">Newest booking</h3>' +
+                row('Ref', esc(nw.invoice_number || '—')) +
+                row('Name', esc(nw.name || '—')) +
+                row('Service', esc(nw.service || '—')) +
+                row('Booked', esc(nw.created_at || '—')) +
+                row('Status', esc(nw.status || '—'))
+              : '') +
+            (tr
+              ? '<h3 style="margin-top:12px;">Traffic</h3>' +
+                row('Page views', String(tr.views)) +
+                row('Views today', String(tr.today) + ' · ' + String(tr.visitorsToday) + ' visitor(s)') +
+                row('Views last 7 days', String(tr.last7d) + ' · ' + String(tr.visitors7d) + ' visitor(s)')
+              : '') +
+            '<p class="pl-empty" style="margin-top:10px;">Counted by sqlite3 against her live databases over SSH, read only — nothing is written into her project. Source: ' + esc(desk.source || 'junkalot.co') + ' · as of ' + esc(desk.generatedAt || '') + '.</p>';
+        } else if (deskEl) {
+          deskEl.innerHTML = '<p class="pl-empty">Her bookings and traffic could not be read from Parrot just now (' + esc((desk && desk.reason) || 'unavailable') + '), so no figure is shown rather than an invented one.</p>';
         }
 
         // Lane budget — measured token size per call, priced against the paid

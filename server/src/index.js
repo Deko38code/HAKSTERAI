@@ -12,6 +12,7 @@ const providerKeys = require('./providerKeys');
 const priceMargin = require('./priceMargin');
 const userProviderKeys = require('./userProviderKeys');
 const providerInstances = require('./providerInstances');
+const clientDesk = require('./clientDesk');
 
 
 const express = require('express');
@@ -14695,6 +14696,12 @@ app.get('/api/admin/profit-live', requireOwner, async (req, res) => {
     // did not come from Junkalot (§26.1).
     const userMeter = computeUserMeter(db, rates, Date.now());
 
+    // The client's own desk: her real bookings and her real traffic, counted on
+    // Parrot read-only and cached for two minutes. A failed read is reported as
+    // failed rather than as a zero, and nothing is written back into her project
+    // (§16, §52). Owner-only, because this route already is.
+    const desk = await clientDesk.read();
+
     res.setHeader('Cache-Control', 'no-store');
     res.setHeader('X-Robots-Tag', 'noindex, nofollow');
     return res.json({
@@ -14735,6 +14742,7 @@ app.get('/api/admin/profit-live', requireOwner, async (req, res) => {
       phantom,
       junkalot,
       junkalotValue,
+      clientDesk: desk,
       userMeter,
       keyLedger,
       priceAudit: buildPriceAudit(db),
