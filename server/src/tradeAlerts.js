@@ -364,6 +364,29 @@ function verdictToken(tok, ind) {
   };
 }
 
+// ---- freshness -----------------------------------------------------------
+// A series that stopped being written is not a market, it is a memory. A standby
+// box, a dead tracker or a restored snapshot would otherwise produce a confident
+// call on hours-old prices, so a stale source yields `unknown` with no levels.
+const MAX_MAJOR_AGE_MS = 20 * 60 * 1000;    // coinBots cycles every 180 s
+const MAX_TOKEN_AGE_MS = 20 * 60 * 1000;    // kimchiBot cycles every 90 s
+const MAX_WINNER_AGE_MS = 3 * 60 * 60 * 1000; // winner-watch passes every 30 min
+
+function ageWords(ms) {
+  if (ms === null) return 'no samples';
+  const m = Math.round(ms / 60000);
+  return m < 90 ? `${m} min` : `${(m / 60).toFixed(1)} h`;
+}
+
+function staleVerdict(v, ageMs, what) {
+  if (v.action === 'unknown') return v;
+  return {
+    ...v, action: 'unknown', score: 0, levels: null,
+    reasons: [`${what} is ${ageWords(ageMs)} old — not a live market`],
+    risks: [],
+  };
+}
+
 // ---- board --------------------------------------------------------------
 function buildBoard() {
   const now = Date.now();
@@ -438,13 +461,37 @@ function buildBoard() {
     }))
     .sort((a, b) => (b.rankScore || -99) - (a.rankScore || -99));
 
+  // Freshness gates: a stale source is reported, never traded.
+  const majorAge = majorsAges(series);
+  if (majorAge === null || majorAge > MAX_MAJOR_AGE_MS) {
+    for (let i = 0; i < majors.length; i++) majors[i] = staleVerdict(majors[i], majorAge, 'the majors series');
+  }
+  let newestTok = 0;
+  for (const row of tokenLines) { const t = Date.parse(row.at); if (Number.isFinite(t) && t > newestTok) newestTok = t; }
+  const tokenAge = newestTok ? now - newestTok : null;
+  if (tokenAge === null || tokenAge > MAX_TOKEN_AGE_MS) {
+    for (let i = 0; i < tokens.length; i++) tokens[i] = staleVerdict(tokens[i], tokenAge, 'the token series');
+  }
+  let newestWinner = 0;
+  for (const w of winnerBy.values()) if (w.t > newestWinner) newestWinner = w.t;
+  const winnerAge = newestWinner ? now - newestWinner : null;
+  const winnersFresh = winnerAge !== null && winnerAge <= MAX_WINNER_AGE_MS;
+  if (!winnersFresh) for (const w of winners) { w.rankable = false; w.stale = true; }
+
   return {
     at: new Date(now).toISOString(),
     sources: {
       majorsCycles: cycles.length,
       tokenRows: tokenLines.length,
       winnerMints: winnerBy.size,
-      majorsSnapAgeMs: majorsAges(series),
+      majorsSnapAgeMs: majorAge,
+      tokenSnapAgeMs: tokenAge,
+      winnerSnapAgeMs: winnerAge,
+      stale: {
+        majors: majorAge === null || majorAge > MAX_MAJOR_AGE_MS,
+        tokens: tokenAge === null || tokenAge > MAX_TOKEN_AGE_MS,
+        winners: !winnersFresh,
+      },
     },
     majors,
     tokens,
@@ -740,6 +787,8 @@ module.exports = {
   // exported for the probe
   _indicators: indicators,
   _verdictMajor: verdictMajor,
+  _staleVerdict: staleVerdict,
+  _ageWords: ageWords,
   _verdictToken: verdictToken,
   _decide: decide,
   setDeliver,

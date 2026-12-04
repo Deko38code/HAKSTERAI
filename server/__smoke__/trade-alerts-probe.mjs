@@ -117,6 +117,14 @@ ok('a new rankable winner is a WATCH, not a buy', dw.length === 1 && dw[0].v.act
 ok('the same winner does not alert twice', t._decide({ 'winner:mint1': { mint: 'mint1' } }, bw, now).length === 0);
 ok('an unrankable candidate never alerts', t._decide({}, { majors: [], tokens: [], winners: [{ mint: 'm2', rankable: false }] }, now).length === 0);
 
+console.log('\nfreshness');
+const freshCall = { ...vu, key: 'coin:f', action: 'BUY', score: 5 };
+const stale = t._staleVerdict(freshCall, 3 * 3600000, 'the majors series');
+ok('a stale source is downgraded to unknown', stale.action === 'unknown', stale.action);
+ok('a stale call carries no levels', stale.levels === null, stale.levels);
+ok('the staleness reason names the age', /3(\.0)? h old/.test(stale.reasons[0]), stale.reasons);
+ok('an unknown verdict is left alone', t._staleVerdict({ ...freshCall, action: 'unknown' }, 999999, 'x').action === 'unknown');
+
 console.log('\nlive data (read-only)');
 const board = t.buildBoard();
 ok('majors series was read', board.sources.majorsCycles > 0, board.sources);

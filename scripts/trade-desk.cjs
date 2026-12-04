@@ -49,7 +49,9 @@ const desk = require(path.join(ROOT, 'server', 'src', 'tradeAlerts.js'));
 
 function printBoard(board) {
   const rows = [];
-  rows.push(`sources: ${board.sources.majorsCycles} major cycles · ${board.sources.tokenRows} token rows · ${board.sources.winnerMints} memecoin mints · snapshot age ${board.sources.majorsSnapAgeMs === null ? '—' : Math.round(board.sources.majorsSnapAgeMs / 1000) + 's'}`);
+  const st = board.sources.stale || {};
+  const staleNote = Object.keys(st).filter((k) => st[k]).join(' + ');
+  rows.push(`sources: ${board.sources.majorsCycles} major cycles · ${board.sources.tokenRows} token rows · ${board.sources.winnerMints} memecoin mints · snapshot age ${board.sources.majorsSnapAgeMs === null ? '—' : Math.round(board.sources.majorsSnapAgeMs / 1000) + 's'}${staleNote ? ` · ⚠ STALE: ${staleNote} (no calls from stale data)` : ''}`);
   const fmt = (v) => {
     const px = v.price ?? v.ind?.last ?? null;
     const lv = v.levels ? ` entry ${v.levels.entry} stop ${v.levels.stop} target ${v.levels.target} (R:R ${v.levels.rr})` : '';
