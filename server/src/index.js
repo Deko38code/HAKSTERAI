@@ -11920,6 +11920,8 @@ app.get('/api/pricing', async (_req, res) => {
 // Public read returns only published items plus the bot's opt-in link; every
 // write is owner-gated and publishing requires the destination to answer 200.
 const marketplace = require('./telegramMarketplace');
+// Free acquisition funnel: public /r/<campaign> redirect + owner /api/admin/funnel.
+require('./funnel').mount(app, { requireOwner });
 app.get('/api/marketplace/catalog', (_req, res) => {
   try {
     res.setHeader('Cache-Control', 'public, max-age=60');

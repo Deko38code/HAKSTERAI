@@ -42,6 +42,7 @@ const entitlements = require('./telegramEntitlements');
 const botFactory = require('./telegramBotFather');
 const guestGate = require('./telegramGuestGate');
 const notifySms = require('./notifySms');
+const funnel = require('./funnel');
 // Shared only in process memory with index.js; this lets Telegram-originated
 // billing requests reach the checkout route without exposing an API credential.
 const internalBillingToken = crypto.randomBytes(32).toString('hex');
@@ -858,6 +859,7 @@ async function handleMessage(roleKey, msg) {
   // ── Marketplace consent: a chat only receives offers after it opts in ──
   // Deep link https://t.me/<bot>?start=upsell_yes arrives as "/start upsell_yes".
   if (/^\/?start\s+upsell_yes\b/i.test(text)) {
+    try { funnel.recordEvent({ type: 'consent', campaign: 'direct', source: 'bot-deeplink', visitor: String(chatId) }); } catch (e) { console.error('[funnel] consent:', e.message); }
     marketplace.recordConsent(chatId, 'bot-deeplink');
     return bot.sendMessage(chatId, '✅ You are on the list for HaksterAI offers. Reply /stop any time to stop them.');
   }
@@ -871,6 +873,32 @@ async function handleMessage(roleKey, msg) {
       if (handled) return;
     } catch (e) {
       return bot.sendMessage(chatId, `Marketplace command failed: ${e.message}`);
+    }
+  }
+
+  // ── Front door: a stranger pressing START — or arriving on a campaign deep
+  //    link t.me/<bot>?start=c_<campaign> — gets a real welcome and is counted.
+  //    Placed after the specific /start handlers above (rmt_, upsell_yes) so
+  //    those keep precedence. Records attribution only; never bills (§19, §25).
+  {
+    const startMatch = text.match(/^\/start(?:@\w+)?(?:\s+([\s\S]*))?$/i);
+    if (startMatch) {
+      const payload = (startMatch[1] || '').trim();
+      const campMatch = payload.match(/^c[_:]([a-z0-9_-]+)/i);
+      const campaign = campMatch ? campMatch[1] : 'direct';
+      try {
+        funnel.recordEvent({ type: 'tg_start', campaign, source: roleKey, visitor: String(chatId) });
+      } catch (e) { console.error('[funnel] tg_start:', e.message); }
+      const appUrl = process.env.MARKETPLACE_APP_URL || 'https://haksterai.com/marketplace/';
+      const kb = { inline_keyboard: [
+        [{ text: '\ud83d\uded2 Open Marketplace', web_app: { url: appUrl } }],
+        [{ text: '\ud83d\udcb3 See plans', url: 'https://haksterai.com/plans' }],
+      ] };
+      const hello = '\ud83d\udc4b Welcome to HaksterAI.\n\n' +
+        'I build apps, run AI agents, and ship live sites — then hand you the keys.\n\n' +
+        'Pick a door below, or type /ask <your question> to talk to me.';
+      try { return await bot.sendMessage(chatId, hello, { reply_markup: kb }); }
+      catch { return bot.sendMessage(chatId, hello); }
     }
   }
 
