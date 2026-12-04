@@ -51,6 +51,8 @@
     "analytics:paths": "node scripts/winner-paths.cjs",
     "trade:paper": "node scripts/trade-paper.cjs",
     "trade:live": "node scripts/trade-live.cjs",
+    "trade:alpaca": "node scripts/alpaca-paper.cjs",
+    "probe:alpaca": "node server/__smoke__/alpaca-paper-probe.mjs",
     "analytics:watch": "node scripts/winner-watch.cjs",
     "typecheck": "tsc --noEmit",
     "postinstall": "node -e \"try{require('fs').chmodSync(require('path').join(__dirname,'cli','index.js'),0o755)}catch{}\"",
