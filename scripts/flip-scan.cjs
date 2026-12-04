@@ -20,6 +20,9 @@
 
 const fs = require('fs');
 const path = require('path');
+// The venue layer: every exchange we can reach, not just Coinbase/Kraken. USDT pairs are
+// normalised to USD inside it, so a USDT-vs-USD comparison cannot invent a fake spread.
+const venues = require('./venues.cjs');
 
 const ROOT = path.resolve(__dirname, '..');
 const KB = path.join(ROOT, 'server', 'data', 'kimchi-bot');
@@ -40,6 +43,7 @@ const LAMPORTS = 1e9;
 
 const nowIso = () => new Date().toISOString();
 const r2 = (v) => (Number.isFinite(v) ? Math.round(v * 100) / 100 : null);
+const r4 = (v) => (Number.isFinite(v) ? Math.round(v * 1e4) / 1e4 : null);
 
 function readTokenRows() {
   try {
@@ -103,6 +107,55 @@ async function venueSpread() {
       verdict = both > EDGE_MARGIN_PCT ? 'WORTH-IT' : 'not-worth-it';
     }
     out.push({ sym: p.sym, coinbase: cb, kraken: kr, netSpreadPct: bestPct, feesPct: r2((FEE.coinbase + FEE.kraken) * 100), verdict });
+  }
+  return out;
+}
+
+// ---- 3b. cross-venue best execution (all venues) ----------------------------------------
+
+// The two-venue spread above is the narrow question. This is the wide one: for each major, read
+// the live book on EVERY venue that lists it, normalise USDT to USD, and rank by the net bid a
+// SELL would actually receive after that venue's own taker fee. `spreadPct` is the difference
+// between the best and the worst venue, which is what choosing a venue is worth at this size.
+async function crossVenue(syms = ['BTC', 'ETH', 'SOL', 'XRP', 'ADA', 'AVAX', 'LINK', 'LTC', 'BCH']) {
+  const out = [];
+  for (const sym of syms) {
+    try {
+      const all = await venues.bookAll(sym);
+
+      // Two different questions, kept apart on purpose:
+      //   venuePremiumPct — how much better the best venue's NET bid is than the worst. This is
+      //     a venue/fee CHOICE, not arbitrage: you only get it by already holding the asset
+      //     there. Moving coins costs a withdrawal fee, so it is never free money.
+      //   arbPct — a true simultaneous cross: buy on one venue's ask, sell on another's bid,
+      //     net of BOTH taker fees. This is the only figure that could be money on the table,
+      //     and it is measured across every venue that lists the asset.
+      let arb = null;
+      for (const buy of all.books) {
+        for (const sell of all.books) {
+          if (buy.venue === sell.venue) continue;
+          const gross = (sell.bidUsd / buy.askUsd - 1) * 100;
+          const net = gross - (buy.feePct + sell.feePct);
+          if (!arb || net > arb.netPct) {
+            arb = { buyVenue: buy.venue, sellVenue: sell.venue, grossPct: r4(gross), netPct: r4(net) };
+          }
+        }
+      }
+
+      out.push({
+        sym,
+        venues: all.books.length,
+        best: all.best ? { venue: all.best.venue, quote: all.best.quote, bid: all.best.bid, netBidUsd: r4(all.best.netBidUsd), feePct: all.best.feePct } : null,
+        worst: all.worst ? { venue: all.worst.venue, quote: all.worst.quote, bid: all.worst.bid, netBidUsd: r4(all.worst.netBidUsd), feePct: all.worst.feePct } : null,
+        venuePremiumPct: r4(all.venueSpreadPct),
+        arb,
+        worthIt: !!(arb && arb.netPct > EDGE_MARGIN_PCT),
+        errors: all.errors,
+      });
+    } catch (e) {
+      out.push({ sym, error: e.message });
+    }
+    await sleep(120);
   }
   return out;
 }
@@ -171,6 +224,7 @@ function main() {
     const result = { at: nowIso(), sizeSol, venues: [], flip: null, sells: [], errors: [] };
 
     try { result.venues = await venueSpread(); } catch (e) { result.errors.push('venues: ' + e.message); }
+    try { result.crossVenue = await crossVenue(); } catch (e) { result.errors.push('crossVenue: ' + e.message); }
 
     if (mint) {
       try { result.flip = { mint, ...(await flipCost(mint, sizeSol)) }; }
@@ -180,7 +234,7 @@ function main() {
     }
 
     result.sells = await sellWorthIt(state);
-    result.anyEdge = result.venues.some((v) => v.verdict === 'WORTH-IT');
+    result.anyEdge = result.venues.some((v) => v.verdict === 'WORTH-IT') || (result.crossVenue || []).some((x) => x.worthIt);
 
     if (!dry) {
       try {
@@ -197,6 +251,16 @@ function main() {
     for (const v of result.venues) {
       if (v.verdict === 'no-data') { console.log(`    ${v.sym.padEnd(4)} no data`); continue; }
       console.log(`    ${v.sym.padEnd(4)} net ${String(v.netSpreadPct).padStart(7)}%  fees ${v.feesPct}%  -> ${v.verdict}`);
+    }
+    if (result.crossVenue && result.crossVenue.length) {
+      console.log('\n  CROSS-VENUE (best place to SELL, and true arb across venues)');
+      for (const c of result.crossVenue) {
+        if (c.error) { console.log(`    ${c.sym.padEnd(4)} — ${c.error}`); continue; }
+        if (!c.best) { console.log(`    ${c.sym.padEnd(4)} no venue answered`); continue; }
+        const arb = c.arb ? `${String(c.arb.netPct).padStart(7)}% (buy ${c.arb.buyVenue} → sell ${c.arb.sellVenue})` : 'n/a';
+        console.log(`    ${c.sym.padEnd(4)} ${String(c.venues).padStart(2)} venues · best sell ${c.best.venue.padEnd(10)} · venue premium ${String(c.venuePremiumPct).padStart(6)}% · arb net ${arb}${c.worthIt ? '  ARB' : ''}`);
+      }
+      console.log('    (venue premium = better to already hold there; arb net = buy one ask / sell another bid, both fees paid)');
     }
     if (result.flip) {
       const f = result.flip;

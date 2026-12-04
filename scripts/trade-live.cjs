@@ -28,6 +28,9 @@
 const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
+// The venue layer: live books from every exchange we can reach, not just Kraken. Marks and
+// exit prices come from the venue that would actually net the most after its own taker fee.
+const venues = require('./venues.cjs');
 
 const ROOT = path.resolve(__dirname, '..');
 const KB = path.join(ROOT, 'server', 'data', 'kimchi-bot');
@@ -168,8 +171,35 @@ async function coinbaseTicker(product) {
   return { venue: 'coinbase', bid, ask, last: Number(j.price), hi24: null, lo24: null, open24: null, vol24: null, rangePos: null, chg24: null };
 }
 
-// Sell into the bid; prefer Kraken (it also carries the 24h features), fall back to Coinbase.
+// Internal coin slug -> the ticker the venue layer keys on.
+const TICKER = {
+  bitcoin: 'BTC', ethereum: 'ETH', solana: 'SOL', ripple: 'XRP', xrp: 'XRP',
+  cardano: 'ADA', polkadot: 'DOT', chainlink: 'LINK', cosmos: 'ATOM', algorand: 'ALGO',
+  tezos: 'XTZ', 'ethereum-classic': 'ETC', litecoin: 'LTC', 'bitcoin-cash': 'BCH',
+  avalanche: 'AVAX', monero: 'XMR',
+};
+
+// Sell into the bid — on the venue that actually nets the most after its own taker fee.
+// Every venue that lists the asset is measured in parallel, USDT quotes are normalised to USD,
+// and the winner's bid is what this position is marked at. Kraken+Coinbase remain the fallback
+// for any asset the venue layer does not cover.
 async function liveMajor(sym) {
+  const tick = TICKER[sym];
+  if (tick && venues.SYMBOLS[tick]) {
+    try {
+      const all = await venues.bookAll(tick);
+      if (all.best) {
+        const b = all.best;
+        return {
+          sym, venue: b.venue, bid: b.bidUsd, ask: b.askUsd, last: b.last,
+          hi24: null, lo24: null, vol24: b.vol24, chg24: b.chg24, rangePos: b.rangePos,
+          netBidUsd: b.netBidUsd, exitFeePct: b.feePct, venueCount: all.books.length,
+          venueSpreadPct: all.venueSpreadPct,
+        };
+      }
+      // No venue answered through the layer — fall through to the legacy single-venue path.
+    } catch { /* fall through */ }
+  }
   const v = VENUE[sym];
   if (!v) return { sym, error: `no venue listing for "${sym}"` };
   let krakenErr = null;
@@ -211,6 +241,11 @@ function markMajor(pos, live) {
     rangePos: pct(live.rangePos),
     chg24: pct(live.chg24),
     vol24: live.vol24,
+    // Which venue gave this price, what it charged, and how many venues were compared — so a
+    // report can show that "is selling worth it" was answered by the best book available.
+    exitFeePct: pct(live.exitFeePct),
+    venueCount: live.venueCount ?? null,
+    venueSpreadPct: pct(live.venueSpreadPct),
     at: nowIso(),
   };
 }
@@ -328,10 +363,15 @@ async function krakenPrivate(method, params) {
 }
 
 // Every gate that must pass before real money moves. Returns the reason it refused, if any.
-function liveGate(sym, orderUsd, pol, dayNet) {
+// `venue` is the venue the mark chose; it defaults to Kraken so older callers behave the same.
+function liveGate(sym, orderUsd, pol, dayNet, venue = 'kraken') {
   if (process.env.TRADING_MODE !== 'live') return 'TRADING_MODE is not "live" (paper by default)';
-  if (!process.env.KRAKEN_API_KEY || !process.env.KRAKEN_API_SECRET) return 'Kraken API key/secret not present in env';
-  if (!VENUE[sym] || !VENUE[sym].kr) return `no Kraken market for "${sym}"`;
+  const tick = TICKER[sym];
+  if (!tick || !venues.SYMBOLS[tick] || !venues.SYMBOLS[tick][venue]) return `no ${venue} market for "${sym}"`;
+  const meta = venues.VENUE_META[venue];
+  const missing = meta.keys.filter((k) => !process.env[k]);
+  if (missing.length) return `${venue}: missing ${missing.join(' / ')} in env`;
+  if (!venues.PROVEN_ADAPTERS.has(venue)) return `${venue}: adapter unproven — no real call has succeeded yet (§46.4)`;
   if (orderUsd > pol.perTradeUsd * 3) return `order $${orderUsd.toFixed(2)} exceeds 3× per-trade cap`;
   if (dayNet <= -Math.abs(pol.dailyLossUsd)) return `daily loss cap $${pol.dailyLossUsd} reached`;
   return null;
@@ -347,18 +387,16 @@ async function executeSell(sym, pos, m, d, pol, dayNet, allowLive) {
   };
   if (!allowLive) return { ...base, mode: 'paper' };
 
-  const refusal = liveGate(sym, orderUsd, pol, dayNet);
+  // A meme is a Solana DEX trade, never an exchange order — refuse rather than guess.
+  if (pos.kind === 'meme') return { ...base, mode: 'paper', liveRefused: 'memes trade on a Solana DEX (Jupiter), not an exchange order path' };
+
+  const venue = m.venue || 'kraken';
+  const refusal = liveGate(sym, orderUsd, pol, dayNet, venue);
   if (refusal) return { ...base, mode: 'paper', liveRefused: refusal };
 
   try {
-    const v = VENUE[sym];
-    const res = await krakenPrivate('AddOrder', {
-      pair: v.base + 'USD',
-      type: 'sell',
-      ordertype: 'market',
-      volume: String(pos.qty), // base-asset units, market sell
-    });
-    return { ...base, mode: 'live', txid: (res.txid || [])[0] || null };
+    const res = await venues.placeMarketSell(venue, TICKER[sym], pos.qty);
+    return { ...base, mode: 'live', venue: res.venue, txid: res.txid };
   } catch (e) {
     return { ...base, mode: 'paper', liveError: e.message };
   }
@@ -404,7 +442,7 @@ async function run(opts = {}) {
     pos.highWaterPct = Math.max(Number(pos.highWaterPct) || 0, d.netPct ?? Number.NEGATIVE_INFINITY);
     if (pos.highWaterPct === -Infinity) pos.highWaterPct = 0;
 
-    marks.push({ sym, kind: pos.kind, entryPrice: pos.entryPrice, price: m.price ?? null, netPct: d.netPct, netUsd: d.netUsd, peakPct: pos.highWaterPct, venue: m.venue || null, error: m.error || null });
+    marks.push({ sym, kind: pos.kind, entryPrice: pos.entryPrice, price: m.price ?? null, netPct: d.netPct, netUsd: d.netUsd, peakPct: pos.highWaterPct, venue: m.venue || null, venueCount: m.venueCount ?? null, exitFeePct: m.exitFeePct ?? null, error: m.error || null });
     decisions.push({ sym, action: d.action, why: d.why, netPct: d.netPct, netUsd: d.netUsd });
 
     if (d.action === 'SELL') {
@@ -500,7 +538,8 @@ function print(r, pol) {
     for (const m of r.marks) {
       if (m.error) { t.push(`  ${String(m.sym).padEnd(12)} NO LIVE PRICE — ${m.error}`); continue; }
       const sign = (m.netPct ?? 0) >= 0 ? '+' : '';
-      t.push(`  ${String(m.sym).padEnd(12)} $${Number(m.price).toPrecision(6)} ${m.venue.padEnd(8)} net ${sign}${(m.netPct ?? 0).toFixed(2)}% ($${(m.netUsd ?? 0).toFixed(2)}) · peak ${(m.peakPct ?? 0).toFixed(2)}%`);
+      const ofVenues = m.venueCount ? ` of ${m.venueCount}` : '';
+      t.push(`  ${String(m.sym).padEnd(12)} $${Number(m.price).toPrecision(6)} ${String(m.venue).padEnd(10)}${ofVenues} net ${sign}${(m.netPct ?? 0).toFixed(2)}% ($${(m.netUsd ?? 0).toFixed(2)}) · peak ${(m.peakPct ?? 0).toFixed(2)}%`);
     }
   } else t.push('\nMarks: no open positions');
 
@@ -536,7 +575,7 @@ function print(r, pol) {
   if (rep.capitalNeededUsd !== null) t.push(`  → to close the gap at today's measured edge (${rep.perTurnEdgePct}%/turn): ~$${rep.capitalNeededUsd.toLocaleString()} deployed`);
   else if (rep.note) t.push(`  → ${rep.note}`);
 
-  t.push('\nPaper unless TRADING_MODE=live + Kraken key + --live. No key, no order otherwise.');
+  t.push('\nPaper unless TRADING_MODE=live + that venue\'s key + a proven adapter + --live. No key, no order otherwise.');
   return t.join('\n');
 }
 
