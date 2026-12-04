@@ -5381,11 +5381,14 @@ app.get('/api/tracker/coins', (_req, res) => {
 app.get('/api/admin/trade-signals', requireOwnerForbidden, (req, res) => {
   try {
     const wantBoard = String(req.query.board || '') === '1';
+    // aggr = the analyst conviction slider (2026-12-05, "live stats up down
+    // analyst slider"). Absent = 1 = exactly the board the Telegram desk uses.
+    // It scales the measured score only; risk and freshness gates are untouched.
     res.json({
       status: tradeAlerts.status(),
       health: tradeAlerts.health(),
       signals: tradeAlerts.signals(Number(req.query.limit) || 40),
-      ...(wantBoard ? { board: tradeAlerts.buildBoard() } : {}),
+      ...(wantBoard ? { board: tradeAlerts.boardCached(req.query.aggr) } : {}),
     });
   } catch (err) {
     res.status(500).json({ error: 'trade signals unavailable', detail: err && err.message });
@@ -16036,6 +16039,10 @@ const ADMIN_PAGES = {
   // trading". Owner-only trading terminal — market data, watchlist, live-marked
   // positions, swap quotes. Hidden behind the same owner gate as every page here.
   memecoins: 'admin/memecoins/index.html',
+  // 2026-12-05 (owner): "live stats up down analyst slider etc top notch" — the
+  // trade desk page (breadth, equal-weight index, conviction slider, majors,
+  // tokens, Vegas winner, movers). Owner-only like every page in this map.
+  market: 'admin/market/index.html',
 };
 app.get('/api/admin/page/:page', requireOwner, (req, res) => {
   const page = String(req.params.page || '').toLowerCase();

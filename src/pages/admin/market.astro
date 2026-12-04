@@ -1,0 +1,526 @@
+---
+import Layout from '../../layouts/Layout.astro';
+---
+
+<Layout title="Admin — Trade desk | haksterAi">
+  <style is:global>
+    .td-wrap{max-width:1240px;margin:0 auto;padding:26px max(20px,env(safe-area-inset-left,0px)) 92px;color:#e2e8f0;}
+    .td-head{display:flex;flex-wrap:wrap;align-items:flex-end;justify-content:space-between;gap:12px;margin-bottom:6px;}
+    .td-eyebrow{font:600 10.5px/1 ui-monospace,SFMono-Regular,Menlo,monospace;letter-spacing:.16em;text-transform:uppercase;color:#64748b;margin:0 0 8px;}
+    .td-title{font-size:clamp(23px,4vw,32px);font-weight:800;letter-spacing:-.02em;margin:0;}
+    .td-status{font:500 12px/1.5 ui-monospace,monospace;color:#94a3b8;text-align:right;margin:0;max-width:52ch;}
+    .td-status b{color:#22c55e;font-weight:700;}
+    .td-status.bad b{color:#f43f5e;}
+    .td-note{max-width:78ch;color:#94a3b8;font-size:12.5px;margin:8px 0 20px;line-height:1.6;}
+    .td-sec{margin-top:24px;}
+    .td-sec h2{font-size:12.5px;letter-spacing:.13em;text-transform:uppercase;color:#94a3b8;font-weight:700;margin:0 0 10px;display:flex;flex-wrap:wrap;gap:8px;align-items:baseline;}
+    .td-sec h2 small{font-size:10.5px;letter-spacing:.04em;text-transform:none;color:#64748b;font-weight:500;}
+    .td-hero{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,250px),1fr));gap:11px;}
+    .td-card{background:#111118;border:1px solid #1e1e2e;border-radius:14px;padding:14px;min-width:0;}
+    .td-lab{font:600 10px/1 ui-monospace,monospace;letter-spacing:.12em;text-transform:uppercase;color:#64748b;margin:0 0 9px;}
+    .td-big{font:800 26px/1.05 ui-monospace,monospace;color:#f1f5f9;font-variant-numeric:tabular-nums;overflow-wrap:anywhere;}
+    .td-big.g{color:#4ade80;} .td-big.r{color:#fb7185;} .td-big.a{color:#fbbf24;}
+    .td-sub{font-size:11.5px;color:#94a3b8;margin-top:7px;line-height:1.45;}
+    .spark{width:100%;height:62px;display:block;margin-top:10px;}
+    .td-breadth{display:flex;height:10px;border-radius:6px;overflow:hidden;background:#171722;margin-top:12px;}
+    .td-breadth i{display:block;height:100%;}
+    .td-brow{display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap;font:500 11px/1.5 ui-monospace,monospace;color:#94a3b8;margin-top:7px;}
+    .td-tally{display:grid;grid-template-columns:repeat(auto-fit,minmax(62px,1fr));gap:8px;margin-top:4px;}
+    .td-tally div{background:#0b0b12;border:1px solid #1b1b28;border-radius:9px;padding:9px 8px;text-align:center;min-width:0;}
+    .td-tally b{display:block;font:800 18px/1.1 ui-monospace,monospace;color:#e2e8f0;font-variant-numeric:tabular-nums;}
+    .td-tally span{display:block;font:600 9px/1.3 ui-monospace,monospace;letter-spacing:.1em;text-transform:uppercase;color:#64748b;margin-top:5px;}
+    .td-tally .b b{color:#4ade80;} .td-tally .s b{color:#fb7185;}
+    .td-tally .h b{color:#cbd5e1;} .td-tally .a b{color:#c4b5fd;} .td-tally .u b{color:#64748b;}
+    .td-badge{display:inline-block;font:700 10.5px/1 ui-monospace,monospace;letter-spacing:.06em;padding:5px 7px;border-radius:5px;white-space:nowrap;}
+    .b-buy{background:#052e16;color:#4ade80;border:1px solid #166534;}
+    .b-buy-small{background:#0b2a1a;color:#86efac;border:1px solid #14532d;}
+    .b-hold{background:#1e293b;color:#cbd5e1;border:1px solid #334155;}
+    .b-trim{background:#3b2a05;color:#fbbf24;border:1px solid #78350f;}
+    .b-sell{background:#3b0d12;color:#fb7185;border:1px solid #7f1d1d;}
+    .b-avoid{background:#2e1065;color:#c4b5fd;border:1px solid #4c1d95;}
+    .b-unknown{background:#171722;color:#64748b;border:1px solid #262636;}
+    .td-slider{margin-top:12px;}
+    .td-slider input[type=range]{width:100%;height:34px;margin:0;accent-color:#7c3aed;touch-action:pan-y;}
+    .td-scale{display:flex;justify-content:space-between;gap:8px;font:500 10.5px/1.4 ui-monospace,monospace;color:#64748b;}
+    .td-aggrow{display:flex;flex-wrap:wrap;gap:10px;align-items:baseline;justify-content:space-between;}
+    .td-aggval{font:800 22px/1 ui-monospace,monospace;color:#c4b5fd;font-variant-numeric:tabular-nums;}
+    .td-aggw{font-size:12px;color:#cbd5e1;line-height:1.5;flex:1 1 240px;min-width:0;}
+    .td-delta{font:500 11.5px/1.5 ui-monospace,monospace;color:#94a3b8;margin-top:8px;}
+    .td-rows{display:flex;flex-direction:column;gap:6px;}
+    .td-row{display:flex;flex-wrap:wrap;gap:6px 12px;align-items:center;width:100%;text-align:left;background:#0e0e16;border:1px solid #1b1b28;border-radius:10px;padding:9px 11px;color:inherit;font:inherit;cursor:pointer;min-height:46px;}
+    .td-row:hover{border-color:#3f3f5a;}
+    .td-row:focus-visible{outline:2px solid #7c3aed;outline-offset:2px;}
+    .td-row .sym{flex:1 1 108px;min-width:0;font:700 12.5px/1.3 ui-monospace,monospace;overflow-wrap:anywhere;}
+    .td-row .sym i{display:block;font:500 9.5px/1.3 ui-monospace,monospace;color:#64748b;font-style:normal;letter-spacing:.04em;}
+    .td-row .sc{flex:1 1 92px;min-width:70px;}
+    .td-row .lv{flex:0 0 auto;font:500 10.5px/1.4 ui-monospace,monospace;color:#94a3b8;white-space:nowrap;}
+    .td-row .lv b{color:#64748b;font-weight:600;}
+    .sb{position:relative;height:6px;background:#171722;border-radius:3px;overflow:hidden;}
+    .sb i{position:absolute;top:0;bottom:0;border-radius:3px;}
+    .sb em{position:absolute;top:-2px;bottom:-2px;left:50%;width:1px;background:#334155;}
+    .td-det{display:none;margin:-2px 0 8px;padding:10px 12px;background:#0b0b12;border:1px solid #1b1b28;border-radius:10px;}
+    .td-det[data-open="1"]{display:block;}
+    .td-det ul{margin:0;padding-left:16px;font-size:12px;line-height:1.65;color:#cbd5e1;}
+    .td-det .risk{color:#fda4af;}
+    .td-det .meta{font:500 10.5px/1.5 ui-monospace,monospace;color:#64748b;margin-top:8px;}
+    .td-empty{color:#64748b;font-size:12.5px;margin:0;line-height:1.6;}
+    .td-more{font:600 11px/1 ui-monospace,monospace;color:#94a3b8;background:transparent;border:1px dashed #334155;border-radius:8px;padding:9px 10px;margin-top:8px;cursor:pointer;min-height:40px;}
+    .td-cols{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,260px),1fr));gap:11px;}
+    .mv{display:flex;justify-content:space-between;gap:10px;padding:5px 0;border-bottom:1px solid #171722;font:500 12px/1.4 ui-monospace,monospace;}
+    .mv:last-child{border-bottom:0;}
+    .mv .s{color:#cbd5e1;overflow-wrap:anywhere;}
+    .mv .p{font-variant-numeric:tabular-nums;white-space:nowrap;}
+    .up{color:#4ade80;} .down{color:#fb7185;} .flat{color:#94a3b8;}
+    .td-strip{display:flex;flex-wrap:wrap;gap:6px;margin-top:10px;}
+    .chip{font:600 10px/1 ui-monospace,monospace;letter-spacing:.05em;padding:5px 8px;border-radius:999px;background:#0b0b12;border:1px solid #262636;color:#94a3b8;}
+    .chip.bad{border-color:#7f1d1d;color:#fb7185;}
+    .chip.ok{border-color:#166534;color:#4ade80;}
+    .td-foot{color:#64748b;font-size:11.5px;line-height:1.65;margin-top:26px;border-top:1px solid #1e1e2e;padding-top:12px;}
+    .td-foot a{color:#a5b4fc;}
+    @media (max-width:480px){
+      .td-wrap{padding-left:20px;padding-right:20px;}
+      .td-big{font-size:23px;}
+      .td-row .lv{font-size:10px;}
+    }
+  </style>
+
+  <div class="td-wrap">
+    <header class="td-head">
+      <div>
+        <p class="td-eyebrow">HaksterAI · owner</p>
+        <h1 class="td-title">Trade desk</h1>
+      </div>
+      <p class="td-status" id="td-status">Owner sign-in required.</p>
+    </header>
+
+    <p class="td-note">
+      Every figure is computed from the series this box already records — the majors cycles, the
+      90-second token snapshots and the Vegas winner registry. Nothing is fetched for this page and
+      nothing is estimated: an asset whose series is missing or too short reads <em>not measured</em>
+      instead of showing a made-up call. This is a desk, not an order — nothing here places a trade.
+    </p>
+
+    <section class="td-sec">
+      <div class="td-hero">
+        <div class="td-card">
+          <p class="td-lab">Equal-weight index · our own cycles</p>
+          <div class="td-big" id="td-idx">—</div>
+          <svg class="spark" id="td-spark" viewBox="0 0 100 34" preserveAspectRatio="none" aria-hidden="true"></svg>
+          <div class="td-sub" id="td-idxsub">Waiting for the first read…</div>
+        </div>
+        <div class="td-card">
+          <p class="td-lab">Breadth · 24h on the majors</p>
+          <div class="td-big" id="td-bias">—</div>
+          <div class="td-breadth" id="td-breadth"></div>
+          <div class="td-brow" id="td-brow"><span>—</span></div>
+        </div>
+        <div class="td-card">
+          <p class="td-lab">Analyst tally · every measured asset</p>
+          <div class="td-tally" id="td-tally"></div>
+          <div class="td-sub" id="td-tallysub">Waiting for the first read…</div>
+        </div>
+      </div>
+    </section>
+
+    <section class="td-sec">
+      <h2>Analyst slider <small>conviction — one dial, no hidden knobs</small></h2>
+      <div class="td-card">
+        <div class="td-aggrow">
+          <div class="td-aggval" id="td-aggval">1.00×</div>
+          <div class="td-aggw" id="td-aggw">Neutral — exactly the setting the Telegram desk uses.</div>
+        </div>
+        <div class="td-slider">
+          <input type="range" id="td-aggr" min="0.4" max="3" step="0.05" value="1" aria-label="Analyst conviction multiplier">
+          <div class="td-scale"><span>0.40× cautious</span><span>1.00× neutral</span><span>3.00× conviction</span></div>
+        </div>
+        <div class="td-delta" id="td-delta"></div>
+      </div>
+    </section>
+
+    <section class="td-sec">
+      <h2>Majors <small id="td-majors-meta">—</small></h2>
+      <div class="td-rows" id="td-majors"><p class="td-empty">Waiting for the first read…</p></div>
+    </section>
+
+    <section class="td-sec">
+      <h2>KIMCHI &amp; tracked tokens <small id="td-tokens-meta">—</small></h2>
+      <div class="td-rows" id="td-tokens"><p class="td-empty">Waiting for the first read…</p></div>
+    </section>
+
+    <section class="td-sec">
+      <h2>Vegas memecoin winner <small>winner-watch registry, 30-minute passes</small></h2>
+      <div class="td-card" id="td-winner"><p class="td-empty">Waiting for the first read…</p></div>
+    </section>
+
+    <section class="td-sec">
+      <h2>Movers <small>up / down, measured from the same recorded series</small></h2>
+      <div class="td-cols" id="td-movers"><p class="td-empty">Waiting for the first read…</p></div>
+    </section>
+
+    <section class="td-sec">
+      <h2>Sources</h2>
+      <div class="td-card">
+        <div class="td-strip" id="td-sources"></div>
+        <div class="td-sub" id="td-sources-sub">Waiting for the first read…</div>
+      </div>
+    </section>
+
+    <p class="td-foot">
+      Signal-only: no key is held, no order is placed, no exchange is contacted. Levels are derived from each
+      asset's own measured volatility and the sample window is printed with every call. Risk gates
+      (thin liquidity, whale concentration) and freshness gates (a series that stopped being written)
+      are never moved by the slider. Alerts reach the owner on Telegram from the same engine.
+      Related: <a href="/admin/memecoins">/admin/memecoins</a> · <a href="/admin/live-stats">/admin/live-stats</a>.
+    </p>
+  </div>
+
+  <script>
+    (function () {
+      var token = '';
+      try { token = localStorage.getItem('hakster_google_token') || localStorage.getItem('hakster_api_key') || ''; } catch (e) {}
+      var aggr = 1;
+      var baseTally = null;     // tally at 1.00×, for the "vs neutral" line
+      var lastAt = null;
+      var timer = null;
+      var inflight = false;
+      var pending = false;
+
+      function el(id) { return document.getElementById(id); }
+      function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]; }); }
+      function num(n) { return n == null ? '—' : Number(n).toLocaleString('en-US'); }
+      function money(v) {
+        if (v == null) return '—';
+        var x = Number(v);
+        if (x >= 1000) return '$' + x.toLocaleString('en-US', { maximumFractionDigits: 0 });
+        if (x >= 1) return '$' + x.toFixed(2);
+        return '$' + x.toPrecision(4);
+      }
+      function px(v) {
+        if (v == null) return '—';
+        var x = Number(v);
+        if (x >= 1000) return x.toLocaleString('en-US', { maximumFractionDigits: 0 });
+        if (x >= 1) return x.toFixed(2);
+        return String(x);
+      }
+      function pctS(v, d) {
+        if (v == null || !isFinite(v)) return '<span class="flat">—</span>';
+        var dd = d == null ? 2 : d;
+        var c = v > 0 ? 'up' : v < 0 ? 'down' : 'flat';
+        return '<span class="' + c + '">' + (v > 0 ? '+' : '') + Number(v).toFixed(dd) + '%</span>';
+      }
+      function badge(action) {
+        var k = String(action || 'unknown').toLowerCase();
+        return '<span class="td-badge b-' + esc(k) + '">' + esc(String(action || 'unknown').toUpperCase()) + '</span>';
+      }
+      function scoreBar(score, raw) {
+        var v = Number(score);
+        if (!isFinite(v)) return '<span class="flat" style="font:500 10.5px ui-monospace,monospace">no score</span>';
+        var capped = Math.max(-6, Math.min(6, v));
+        var w = Math.abs(capped) / 6 * 50;
+        var left = capped >= 0 ? 50 : 50 - w;
+        var col = capped > 0 ? '#4ade80' : capped < 0 ? '#fb7185' : '#475569';
+        var title = 'score ' + v.toFixed(2) + (raw != null && raw !== v ? ' (measured ' + Number(raw).toFixed(2) + ')' : '');
+        return '<div class="sb" title="' + esc(title) + '"><i style="left:' + left + '%;width:' + w + '%;background:' + col + '"></i><em></em></div>';
+      }
+      function lv(label, v) { return '<span class="lv"><b>' + label + '</b> ' + px(v) + '</span>'; }
+
+      function rowHtml(v, extra) {
+        var l = v.levels || {};
+        var key = esc(v.key || v.symbol);
+        var sym = '<span class="sym">' + esc(String(v.symbol || '?').toUpperCase()) + '<i>' + esc(v.kind || '') + (extra ? ' · ' + extra : '') + '</i></span>';
+        var chg = '';
+        if (v.chg1h != null || v.chg24 != null) {
+          chg = '<span class="lv">1h ' + pctS(v.chg1h) + ' · 24h ' + pctS(v.chg24) + '</span>';
+        }
+        return '<button class="td-row" type="button" data-k="' + key + '" aria-expanded="false">' +
+          sym + badge(v.action) + '<span class="sc">' + scoreBar(v.score, v.scoreRaw) + '</span>' +
+          chg +
+          (v.levels ? lv('E', l.entry) + lv('S', l.stop) + lv('T', l.target) + '<span class="lv"><b>R:R</b> ' + (l.rr != null ? Number(l.rr).toFixed(2) : '—') + '</span>' : '') +
+          '</button>' +
+          '<div class="td-det" data-for="' + key + '">' +
+            reasonsHtml(v) +
+            '<div class="meta">' + metaLine(v) + '</div>' +
+          '</div>';
+      }
+
+      function reasonsHtml(v) {
+        var out = [];
+        var rs = v.reasons || [];
+        var rk = v.risks || [];
+        if (rs.length) out.push('<ul>' + rs.map(function (r) { return '<li>' + esc(r) + '</li>'; }).join('') + '</ul>');
+        if (rk.length) out.push('<ul>' + rk.map(function (r) { return '<li class="risk">risk · ' + esc(r) + '</li>'; }).join('') + '</ul>');
+        if (!out.length) out.push('<p class="td-empty">No reasons recorded — this asset has no readable series.</p>');
+        return out.join('');
+      }
+
+      function metaLine(v) {
+        var i = v.ind || {};
+        var bits = [];
+        if (i.n != null) bits.push(i.n + ' samples');
+        if (i.windowHours != null) bits.push(Number(i.windowHours).toFixed(1) + 'h window');
+        if (i.rsi != null) bits.push('RSI ' + Number(i.rsi).toFixed(0));
+        if (i.rangePos != null) bits.push('range ' + Math.round(i.rangePos * 100) + '%');
+        if (i.avgMovePct != null) bits.push('avg move ' + Number(i.avgMovePct).toFixed(2) + '%');
+        if (v.price != null) bits.push('price ' + money(v.price));
+        if (v.liq != null) bits.push('liquidity ' + money(v.liq));
+        if (v.scoreRaw != null && v.scoreRaw !== v.score) bits.push('measured score ' + Number(v.scoreRaw).toFixed(2) + ' × ' + aggr.toFixed(2) + ' = ' + Number(v.score).toFixed(2));
+        return bits.join(' · ');
+      }
+
+      // Rows are toggles: the detail holds the evidence, so a call can be audited.
+      function wireRows(container) {
+        container.querySelectorAll('.td-row').forEach(function (btn) {
+          btn.addEventListener('click', function () {
+            var k = btn.getAttribute('data-k');
+            var det = container.querySelector('.td-det[data-for="' + (window.CSS && CSS.escape ? CSS.escape(k) : k) + '"]');
+            if (!det) return;
+            var open = det.getAttribute('data-open') === '1';
+            det.setAttribute('data-open', open ? '0' : '1');
+            btn.setAttribute('aria-expanded', open ? 'false' : 'true');
+          });
+        });
+      }
+
+      function spark(points) {
+        var svg = el('td-spark');
+        if (!points || points.length < 2) { svg.innerHTML = ''; return; }
+        var vs = points.map(function (p) { return Number(p.v); });
+        var min = Math.min.apply(null, vs), max = Math.max.apply(null, vs);
+        var span = (max - min) || 1;
+        var d = points.map(function (p, i) {
+          var x = (i / (points.length - 1)) * 100;
+          var y = 32 - ((Number(p.v) - min) / span) * 30;
+          return (i ? 'L' : 'M') + x.toFixed(2) + ' ' + y.toFixed(2);
+        }).join(' ');
+        var rising = vs[vs.length - 1] >= vs[0];
+        var col = rising ? '#4ade80' : '#fb7185';
+        svg.innerHTML = '<path d="' + d + ' L100 34 L0 34 Z" fill="' + col + '" opacity=".10"></path>' +
+          '<path d="' + d + '" fill="none" stroke="' + col + '" stroke-width="1.2" vector-effect="non-scaling-stroke"></path>';
+      }
+
+      function sourceChip(label, ok, detail) {
+        return '<span class="chip ' + (ok ? 'ok' : 'bad') + '">' + esc(label) + ' · ' + esc(detail) + '</span>';
+      }
+      function ageWords(ms) {
+        if (ms == null) return 'no samples';
+        var m = Math.round(ms / 60000);
+        return m < 90 ? m + ' min' : (m / 60).toFixed(1) + ' h';
+      }
+
+      function render(board) {
+        var mk = board.market || {};
+        var br = mk.breadth || {};
+        var tally = mk.analyst || {};
+
+        // ---- index + sparkline
+        var idx = mk.index || [];
+        if (idx.length >= 2) {
+          var last = idx[idx.length - 1].v;
+          var chg = mk.indexChangePct;
+          el('td-idx').className = 'td-big ' + (chg > 0 ? 'g' : chg < 0 ? 'r' : '');
+          el('td-idx').textContent = Number(last).toFixed(2);
+          el('td-idxsub').innerHTML = (chg == null ? '—' : pctS(chg)) + ' over the recorded window · ' +
+            idx.length + ' cycles · ' + new Date(idx[0].t).toLocaleTimeString() + ' → ' + new Date(idx[idx.length - 1].t).toLocaleTimeString() +
+            ' · 100 = window open';
+          spark(idx);
+        } else {
+          el('td-idx').textContent = '—';
+          el('td-idx').className = 'td-big';
+          el('td-idxsub').textContent = 'Not enough recorded cycles yet to build an index — nothing invented.';
+          spark([]);
+        }
+
+        // ---- breadth
+        if (br.pctUp == null) {
+          el('td-bias').textContent = 'unmeasured';
+          el('td-bias').className = 'td-big';
+          el('td-breadth').innerHTML = '';
+          el('td-brow').innerHTML = '<span>No 24h change recorded on the majors yet.</span>';
+        } else {
+          var bias = String(mk.bias || 'mixed');
+          el('td-bias').textContent = bias;
+          el('td-bias').className = 'td-big ' + (bias === 'bullish' ? 'g' : bias === 'bearish' ? 'r' : 'a');
+          var t = br.total || 1;
+          el('td-breadth').innerHTML =
+            '<i style="width:' + (br.up / t * 100) + '%;background:#22c55e"></i>' +
+            '<i style="width:' + (br.flat / t * 100) + '%;background:#475569"></i>' +
+            '<i style="width:' + (br.down / t * 100) + '%;background:#f43f5e"></i>';
+          el('td-brow').innerHTML =
+            '<span class="up">▲ ' + num(br.up) + ' up</span>' +
+            '<span class="flat">■ ' + num(br.flat) + ' flat</span>' +
+            '<span class="down">▼ ' + num(br.down) + ' down</span>' +
+            '<span>' + Number(br.pctUp).toFixed(1) + '% of ' + num(br.total) + ' higher</span>' +
+            (br.unmeasured ? '<span class="flat">' + num(br.unmeasured) + ' not measured of ' + num(br.universe || br.total + br.unmeasured) + ' tracked</span>' : '');
+        }
+
+        // ---- analyst tally
+        el('td-tally').innerHTML =
+          '<div class="b"><b>' + num(tally.buy) + '</b><span>buy</span></div>' +
+          '<div class="s"><b>' + num(tally.sell) + '</b><span>sell</span></div>' +
+          '<div class="h"><b>' + num(tally.hold) + '</b><span>hold</span></div>' +
+          '<div class="a"><b>' + num(tally.avoid) + '</b><span>avoid</span></div>' +
+          '<div class="u"><b>' + num(tally.unknown) + '</b><span>not measured</span></div>';
+        el('td-tallysub').textContent = (tally.buy || 0) + ' buy vs ' + (tally.sell || 0) + ' sell across ' +
+          ((tally.buy || 0) + (tally.sell || 0) + (tally.hold || 0) + (tally.avoid || 0)) + ' measured assets · ' +
+          (tally.unknown || 0) + ' had no usable series';
+
+        // ---- delta vs neutral (only when the slider is off neutral)
+        if (aggr !== 1 && baseTally) {
+          el('td-delta').innerHTML = 'vs neutral 1.00× — buy ' + baseTally.buy + ' → <b>' + tally.buy + '</b> · sell ' +
+            baseTally.sell + ' → <b>' + tally.sell + '</b> · hold ' + baseTally.hold + ' → <b>' + tally.hold + '</b>' +
+            ' · not measured ' + baseTally.unknown + ' → ' + tally.unknown + ' (gates never move)';
+        } else if (aggr === 1) {
+          el('td-delta').textContent = 'Neutral reading — this is the exact board the Telegram alerts come from.';
+        }
+
+        // ---- majors
+        var majors = board.majors || [];
+        var measured = majors.filter(function (m) { return m.action !== 'unknown'; });
+        var unmeasured = majors.filter(function (m) { return m.action === 'unknown'; });
+        el('td-majors-meta').textContent = measured.length + ' measured · ' + unmeasured.length + ' not measured · sorted by conviction';
+        var box = el('td-majors');
+        if (!measured.length) {
+          box.innerHTML = '<p class="td-empty">No major has a usable series yet. The desk shows nothing rather than a guess.</p>';
+        } else {
+          box.innerHTML = measured.map(function (m) { return rowHtml(m); }).join('');
+          wireRows(box);
+        }
+        if (unmeasured.length) {
+          var more = document.createElement('button');
+          more.className = 'td-more';
+          more.type = 'button';
+          more.textContent = 'Show ' + unmeasured.length + ' not measured';
+          more.addEventListener('click', function () {
+            if (more.getAttribute('data-open') === '1') {
+              box.querySelectorAll('.td-row.extra,.td-det.extra').forEach(function (n) { n.remove(); });
+              more.setAttribute('data-open', '0');
+              more.textContent = 'Show ' + unmeasured.length + ' not measured';
+              return;
+            }
+            var html = unmeasured.map(function (m) { return rowHtml(m); }).join('');
+            var tmp = document.createElement('div');
+            tmp.innerHTML = html;
+            Array.prototype.forEach.call(tmp.children, function (n) { n.classList.add('extra'); box.appendChild(n); });
+            wireRows(box);
+            more.setAttribute('data-open', '1');
+            more.textContent = 'Hide ' + unmeasured.length + ' not measured';
+          });
+          box.appendChild(more);
+        }
+
+        // ---- tokens
+        var tokens = board.tokens || [];
+        el('td-tokens-meta').textContent = tokens.length + ' tracked';
+        var tbox = el('td-tokens');
+        if (!tokens.length) {
+          tbox.innerHTML = '<p class="td-empty">No token snapshots recorded yet.</p>';
+        } else {
+          tbox.innerHTML = tokens.map(function (t) { return rowHtml(t); }).join('');
+          wireRows(tbox);
+        }
+
+        // ---- winner
+        var w = board.movers && board.movers.winner;
+        var wbox = el('td-winner');
+        if (!w) {
+          wbox.innerHTML = '<p class="td-empty">No winner-watch rows recorded yet.</p>';
+        } else {
+          wbox.innerHTML =
+            '<div class="td-aggrow"><div><p class="td-lab">top rankable candidate</p>' +
+            '<div class="td-big">' + esc(String(w.symbol || '?').toUpperCase()) + '</div></div>' +
+            '<div>' + (w.rankable ? '<span class="chip ok">rankable</span>' : '<span class="chip bad">not rankable</span>') +
+            (w.stale ? ' <span class="chip bad">stale source</span>' : '') + '</div></div>' +
+            '<div class="td-brow" style="margin-top:12px">' +
+            '<span>price ' + money(w.price) + '</span>' +
+            '<span>1h ' + pctS(w.chg1) + '</span>' +
+            '<span>24h ' + pctS(w.chg24) + '</span>' +
+            '<span>liquidity ' + money(w.liq) + '</span>' +
+            '<span>rank score ' + (w.rankScore == null ? '—' : Number(w.rankScore).toFixed(2)) + '</span>' +
+            '</div>' +
+            '<div class="td-sub">risk · ' + esc(w.risk || 'unknown') + ' · a rankable candidate needs ≥$50k liquidity and no single-wallet control — the rule is printed so it can be checked.</div>';
+        }
+
+        // ---- movers
+        var mv = board.movers || {};
+        function mvList(title, rows, fmt) {
+          if (!rows || !rows.length) return '<div class="td-card"><p class="td-lab">' + esc(title) + '</p><p class="td-empty">No rows.</p></div>';
+          return '<div class="td-card"><p class="td-lab">' + esc(title) + '</p>' + rows.map(function (r) {
+            var v = r[fmt];
+            return '<div class="mv"><span class="s">' + esc(String(r.symbol || '?').toUpperCase()) + '</span><span class="p">' + pctS(v) + '</span></div>';
+          }).join('') + '</div>';
+        }
+        el('td-movers').innerHTML =
+          mvList('Majors · 1h up', (mv.majors1h || {}).up, 'pct1h') +
+          mvList('Majors · 1h down', (mv.majors1h || {}).down, 'pct1h') +
+          mvList('Majors · 24h up', (mv.majors24h || {}).up, 'pct24') +
+          mvList('Majors · 24h down', (mv.majors24h || {}).down, 'pct24') +
+          mvList('Tokens · 1h up', (mv.tokens || {}).up, 'pct1h') +
+          mvList('Tokens · 1h down', (mv.tokens || {}).down, 'pct1h');
+
+        // ---- sources
+        var s = board.sources || {};
+        var st = s.stale || {};
+        el('td-sources').innerHTML =
+          sourceChip('majors', !st.majors, s.majorsCycles + ' cycles · newest ' + ageWords(s.majorsSnapAgeMs)) +
+          sourceChip('tokens', !st.tokens, s.tokenRows + ' rows · newest ' + ageWords(s.tokenSnapAgeMs)) +
+          sourceChip('winner', !st.winners, s.winnerMints + ' mints · newest ' + ageWords(s.winnerSnapAgeMs));
+        el('td-sources-sub').textContent = st.majors || st.tokens || st.winners
+          ? 'A stale source is reported here and its assets read "not measured" — an old price is never traded.'
+          : 'All three sources are inside their freshness windows.';
+      }
+
+      function aggWords(v) {
+        if (v === 1) return 'Neutral — exactly the setting the Telegram desk uses.';
+        if (v < 1) return 'Cautious — the same evidence has to be stronger before a call leaves HOLD. Fewer buys and fewer sells; risk gates are untouched.';
+        return 'Conviction — acts on the same evidence sooner. More calls clear the thresholds in both directions; thin books and whales still cap at HOLD or AVOID.';
+      }
+
+      async function load() {
+        var status = el('td-status');
+        if (!token) { status.textContent = 'Owner sign-in required.'; return; }
+        if (inflight) { pending = true; return; }
+        inflight = true;
+        if (!lastAt) status.textContent = 'Reading recorded series…';
+        try {
+          var r = await fetch('/api/admin/trade-signals?board=1&aggr=' + encodeURIComponent(aggr), {
+            headers: { 'x-api-key': token }, cache: 'no-store'
+          });
+          if (r.status === 401 || r.status === 403) { status.textContent = 'Owner sign-in required.'; return; }
+          if (r.status === 404) {
+            status.className = 'td-status bad';
+            status.innerHTML = '<b>NOT LIVE</b> · this endpoint is not on the running server yet (restart pending, §45).';
+            return;
+          }
+          var d = await r.json().catch(function () { return {}; });
+          if (!r.ok || !d.board) throw new Error(d.error || ('HTTP ' + r.status));
+          if (aggr === 1) baseTally = (d.board.market || {}).analyst || baseTally;
+          render(d.board);
+          lastAt = new Date(d.board.at || Date.now());
+          status.className = 'td-status';
+          status.innerHTML = '<b>LIVE</b> · ' + lastAt.toLocaleTimeString() + ' · ' + (aggr === 1 ? 'neutral' : aggr.toFixed(2) + '×') + ' · refreshes every 30 s';
+        } catch (e) {
+          var m = String((e && e.message) || 'unknown error');
+          status.className = 'td-status bad';
+          status.textContent = 'Unavailable: ' + m;
+        } finally {
+          inflight = false;
+          if (pending) { pending = false; load(); }
+        }
+      }
+
+      function setAggr(v) {
+        aggr = Math.max(0.4, Math.min(3, Number(v) || 1));
+        el('td-aggval').textContent = aggr.toFixed(2) + '×';
+        el('td-aggw').textContent = aggWords(aggr);
+        clearTimeout(timer);
+        timer = setTimeout(load, 180);
+      }
+
+      el('td-aggr').addEventListener('input', function (e) { setAggr(e.target.value); });
+      el('td-aggr').addEventListener('change', function (e) { setAggr(e.target.value); });
+
+      load();
+      setInterval(function () { if (document.visibilityState === 'visible') load(); }, 30000);
+    })();
+  </script>
+</Layout>

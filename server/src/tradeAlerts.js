@@ -232,10 +232,30 @@ function actionFromScore(score) {
   return 'SELL';
 }
 
+/**
+ * Analyst conviction multiplier (owner, 2026-12-05: "live stats up down analyst
+ * slider"). It scales the MEASURED score only — never a risk, freshness or
+ * safety gate, and never a threshold. aggr 1 reproduces today's call exactly, so
+ * a neutral slider cannot move a verdict; <1 asks for more evidence before a
+ * call leaves HOLD, >1 acts on the same evidence sooner. Clamped so a UI bug
+ * cannot turn the dial into a different engine.
+ */
+const AGGR_MIN = 0.4;
+const AGGR_MAX = 3;
+function normAggr(v) {
+  // The UI sends this in a query string, so a numeric string is the normal case
+  // — parsing it here keeps the route (and any caller) from silently reading 1.
+  const x = typeof v === 'number' && Number.isFinite(v) ? v
+    : typeof v === 'string' && v.trim() !== '' && Number.isFinite(Number(v)) ? Number(v)
+      : null;
+  if (x === null) return 1;
+  return Number(Math.max(AGGR_MIN, Math.min(AGGR_MAX, x)).toFixed(3));
+}
+
 /** A major (BTC/ETH/SOL…): trend + momentum + range + volume. */
-function verdictMajor(coinId, ind, chg24) {
+function verdictMajor(coinId, ind, chg24, aggr) {
   if (!ind || !ind.ok) {
-    return { key: `coin:${coinId}`, symbol: coinId, kind: 'major', action: 'unknown', score: null, reasons: [ind?.reason || 'no series'], levels: null, ind: ind || null };
+    return { key: `coin:${coinId}`, symbol: coinId, kind: 'major', action: 'unknown', score: null, scoreRaw: null, reasons: [ind?.reason || 'no series'], levels: null, ind: ind || null };
   }
   const reasons = [];
   let score = 0;
@@ -267,6 +287,10 @@ function verdictMajor(coinId, ind, chg24) {
     reasons.push(`volume ${ind.volSpike.toFixed(1)}× 20-sample mean`);
   }
 
+  const scoreRaw = score;
+  const a = normAggr(aggr);
+  if (a !== 1) score = score * a;
+
   let action = actionFromScore(score);
   if (n(chg24) !== null && chg24 <= -15 && action !== 'SELL' && action !== 'TRIM') {
     action = 'HOLD';
@@ -276,14 +300,14 @@ function verdictMajor(coinId, ind, chg24) {
   const lv = (action === 'HOLD' || action === 'unknown' || action === 'TRIM' || action === 'AVOID')
     ? null
     : levels(ind.last, ind.avgMovePct, dir);
-  return { key: `coin:${coinId}`, symbol: coinId, kind: 'major', action, score: round(score, 2), reasons, levels: lv, ind };
+  return { key: `coin:${coinId}`, symbol: coinId, kind: 'major', action, score: round(score, 2), scoreRaw: round(scoreRaw, 2), reasons, levels: lv, ind };
 }
 
 /**
  * A KIMCHI-type / memecoin token: flow + risk. Risk gates outrank momentum —
  * a token nobody can exit is never a BUY no matter how green the tape.
  */
-function verdictToken(tok, ind) {
+function verdictToken(tok, ind, aggr) {
   const m = tok.market || {};
   const price = n(m.priceUsd);
   const liq = n(m.totalLiqUsd) ?? n(m.mainLiqUsd);
@@ -336,8 +360,14 @@ function verdictToken(tok, ind) {
     reasons.push(`turnover ${(vol24 / liq).toFixed(1)}× liquidity (hype)`);
   }
 
+  const scoreRaw = score;
+  const a = normAggr(aggr);
+  if (a !== 1) score = score * a;
+
   let action = actionFromScore(score);
-  // Risk gates: cap the upside, never invent a downside.
+  // Risk gates: cap the upside, never invent a downside. Deliberately OUTSIDE
+  // the slider: a thin book or a whale never becomes tradeable because the
+  // operator turned conviction up.
   if (hardRisk) action = 'AVOID';
   else if (softRisk && (action === 'BUY' || action === 'BUY-SMALL')) action = 'HOLD';
   else if (action === 'BUY' && risks.length) action = 'BUY-SMALL';
@@ -356,11 +386,14 @@ function verdictToken(tok, ind) {
     kind: 'token',
     action,
     score: round(score, 2),
+    scoreRaw: round(scoreRaw, 2),
     reasons,
     risks,
     levels: lv,
     price,
     liq,
+    chg1h: n(chg.h1),
+    chg24: n(chg.h24),
     ind: ind || null,
   };
 }
@@ -389,7 +422,13 @@ function staleVerdict(v, ageMs, what) {
 }
 
 // ---- board --------------------------------------------------------------
-function buildBoard() {
+/**
+ * opts.aggr — the analyst conviction multiplier (see normAggr). Omitted or 1
+ * builds exactly the board the Telegram desk uses, so the page and the alerts
+ * never disagree about a neutral setting.
+ */
+function buildBoard(opts = {}) {
+  const aggr = normAggr(opts && opts.aggr);
   const now = Date.now();
   const majors = [];
 
@@ -419,7 +458,7 @@ function buildBoard() {
   }
   for (const [id, s] of series) {
     const ind = indicators(s, MAJOR_WINDOW_N);
-    majors.push(verdictMajor(id, ind, latestChg.get(id)));
+    majors.push(verdictMajor(id, ind, latestChg.get(id), aggr));
   }
   majors.sort((a, b) => Math.abs(b.score || 0) - Math.abs(a.score || 0));
 
@@ -437,7 +476,7 @@ function buildBoard() {
   const tokens = [];
   for (const [addr, tok] of latestTok) {
     const s = (tokSeries.get(addr) || []).sort((a, b) => a.t - b.t);
-    tokens.push(verdictToken(tok, indicators(s, TOKEN_WINDOW_N)));
+    tokens.push(verdictToken(tok, indicators(s, TOKEN_WINDOW_N), aggr));
   }
   tokens.sort((a, b) => Math.abs(b.score || 0) - Math.abs(a.score || 0));
 
@@ -526,8 +565,63 @@ function buildBoard() {
     winner: winners.find((w) => w.rankable) || winners[0] || null,
   };
 
+  // ---- market: breadth, the analyst tally and an equal-weight index --------
+  // Everything below is measured from the same recorded cycles above — no new
+  // fetch, no estimate. A series too short for the window simply contributes
+  // nothing, and an empty reading is reported as null rather than as zero.
+  // Attach the measured 1h / 24h moves to each major FIRST, so breadth is read
+  // from the exact rows the board renders. Reading the series map instead left
+  // a coin with no recorded delta silently out of the count, and a breadth that
+  // did not add up to the board it sat on (2026-12-05: 81 of 96 majors).
+  const moveBy = new Map(majorMoves.map((x) => [x.symbol, x]));
+  for (const m of majors) {
+    const mv = moveBy.get(m.symbol);
+    if (mv) { m.chg1h = mv.pct1h; m.chg24 = mv.pct24; }
+  }
+  let mUp = 0, mDown = 0, mFlat = 0, mNone = 0;
+  for (const m of majors) {
+    const c = m.chg24;
+    if (c == null || !Number.isFinite(c)) { mNone++; continue; }
+    if (c > 0.25) mUp++; else if (c < -0.25) mDown++; else mFlat++;
+  }
+  const breadthTotal = mUp + mDown + mFlat;
+  const pctUp = breadthTotal ? round((mUp / breadthTotal) * 100, 1) : null;
+
+  const tally = { buy: 0, sell: 0, hold: 0, avoid: 0, unknown: 0 };
+  for (const v of majors.concat(tokens)) {
+    if (v.action === 'BUY' || v.action === 'BUY-SMALL') tally.buy++;
+    else if (v.action === 'SELL' || v.action === 'TRIM') tally.sell++;
+    else if (v.action === 'AVOID') tally.avoid++;
+    else if (v.action === 'unknown') tally.unknown++;
+    else tally.hold++;
+  }
+
+  const idxPoints = new Map();   // cycle timestamp -> running mean of normalized prices
+  for (const s of series.values()) {
+    const pts = s.filter((x) => x.p != null && x.p > 0);
+    if (pts.length < 2) continue;
+    const base = pts[0].p;
+    for (const pt of pts) {
+      const cur = idxPoints.get(pt.t) || { sum: 0, n: 0 };
+      cur.sum += (pt.p / base) * 100;
+      cur.n += 1;
+      idxPoints.set(pt.t, cur);
+    }
+  }
+  const index = [...idxPoints.entries()]
+    .sort((a, b) => a[0] - b[0])
+    .map(([t, v]) => ({ t: new Date(t).toISOString(), v: round(v.sum / v.n, 3) }))
+    .slice(-120);
+  const indexChangePct = index.length > 1 && index[0].v
+    ? round(((index[index.length - 1].v - index[0].v) / index[0].v) * 100, 2)
+    : null;
+
+  // Bias is the breadth reading, said in words — never a prediction.
+  const bias = pctUp === null ? 'unmeasured' : pctUp >= 60 ? 'bullish' : pctUp <= 40 ? 'bearish' : 'mixed';
+
   return {
     at: new Date(now).toISOString(),
+    aggr,
     sources: {
       majorsCycles: cycles.length,
       tokenRows: tokenLines.length,
@@ -541,11 +635,38 @@ function buildBoard() {
         winners: !winnersFresh,
       },
     },
+    market: {
+      breadth: {
+        up: mUp, down: mDown, flat: mFlat, total: breadthTotal, pctUp,
+        // The board's own size, so "81 of 96" can be said out loud instead of
+        // a percentage presented as if it covered every tracked coin.
+        universe: majors.length,
+        unmeasured: mNone,
+      },
+      analyst: tally,
+      bias,
+      index,
+      indexChangePct,
+    },
     majors,
     tokens,
     winners,
     movers,
   };
+}
+
+// A slider drag is a burst of reads of the same ~2.6 MB of tails. One short
+// cache per conviction value keeps that off the event loop without ever serving
+// a stale board to a different setting; `cycle()` and the desk still build fresh.
+const _boardCache = new Map();
+const BOARD_CACHE_MS = 4000;
+function boardCached(aggr) {
+  const a = normAggr(aggr);
+  const hit = _boardCache.get(a);
+  if (hit && Date.now() - hit.at < BOARD_CACHE_MS) return hit.board;
+  const board = buildBoard({ aggr: a });
+  _boardCache.set(a, { at: Date.now(), board });
+  return board;
 }
 
 function majorsAges(series) {
@@ -829,6 +950,8 @@ module.exports = {
   stopScheduler,
   cycle,
   buildBoard,
+  boardCached,
+  normAggr,
   status,
   health,
   signals,
