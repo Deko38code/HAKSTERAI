@@ -99,6 +99,11 @@ import Layout from '../../layouts/Layout.astro';
     .mc-chip{display:inline-flex;align-items:center;gap:8px;border:1px solid #23233a;border-radius:999px;padding:6px 12px;background:#0b0b12;font-size:12px;}
     .mc-chip b{font-weight:700;}
     .mc-chip button{background:none;border:0;color:#64748b;cursor:pointer;font-size:14px;line-height:1;padding:2px;}
+    /* verdict dot — the contract reading, visible without opening the token */
+    .mc-chip .dot{width:7px;height:7px;border-radius:50%;flex:0 0 auto;background:#475569;}
+    .mc-chip .dot.danger{background:#ef4444;box-shadow:0 0 6px rgba(239,68,68,.55);}
+    .mc-chip .dot.caution{background:#fbbf24;}
+    .mc-chip .dot.safe{background:#34d399;}
     /* quote */
     .mc-q{display:grid;grid-template-columns:1fr 1fr;gap:10px;}
     .mc-q input,.mc-q select{width:100%;box-sizing:border-box;background:#0b0b12;border:1px solid #2a2a3a;border-radius:9px;color:#e2e8f0;padding:9px 11px;font-size:12.5px;font-family:ui-monospace,monospace;}
@@ -321,12 +326,18 @@ import Layout from '../../layouts/Layout.astro';
     // chart is never mistaken for a safe exit.
     let safetyFor = null;
 
-    function safetyHtml(s) {
-      const v = (s && s.verdict) || 'unknown';
-      const label = v === 'danger' ? 'blocking risk'
+    // The same words on the watchlist chip and in the panel — one helper, so a
+    // verdict can never read two ways on the same screen.
+    function verdictLabel(v) {
+      return v === 'danger' ? 'blocking risk'
         : v === 'caution' ? 'risk flags'
         : v === 'safe' ? 'no blocking risk found'
         : 'unmeasured';
+    }
+
+    function safetyHtml(s) {
+      const v = (s && s.verdict) || 'unknown';
+      const label = verdictLabel(v);
       const items = [];
       (s.blockers || []).forEach((b) => items.push(
         '<li class="block"><b>■ ' + esc(b.label) + '</b>' + (b.detail ? '<span>— ' + esc(b.detail) + '</span>' : '') + '</li>'));
@@ -403,7 +414,13 @@ import Layout from '../../layouts/Layout.astro';
         el.innerHTML = w.map((x) => {
           const live = x.live;
           const ch = live && live.chg ? live.chg.h24 : null;
-          return '<span class="mc-chip"><b>' + esc(x.symbol || '?') + '</b> '
+          // The verdict was measured when the token was watched and is carried on
+          // the row, so a dangerous contract is visible without opening it. A row
+          // watched before this check existed has no verdict and gets no dot —
+          // a blank is honest, a guessed colour is not.
+          const sv = x.safety && x.safety.verdict;
+          const dot = sv ? '<span class="dot ' + esc(sv) + '" title="' + esc(verdictLabel(sv)) + '"></span>' : '';
+          return '<span class="mc-chip">' + dot + '<b>' + esc(x.symbol || '?') + '</b> '
             + (live ? price(live.priceUsd) + ' ' + pct(ch) : '<span class="flat">—</span>')
             + ' <button data-id="' + esc(x.id) + '" title="Remove">✕</button></span>';
         }).join('');
