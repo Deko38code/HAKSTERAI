@@ -5298,7 +5298,7 @@ app.get('/api/tracker/bots', (_req, res) => {
 try { adBots.mountAdBots(app, { requireOwner }); } catch (e) { console.warn('  ⚠ adBots routes failed to mount:', e.message); }
 // metaAgent routes — one campaign across every platform, owner-gated. Paid
 // ads are created PAUSED; activation is its own explicit call (§19.3, §24).
-try { metaAgent.mountMetaAgent(app, { requireOwner }); } catch (e) { console.warn('  ⚠ metaAgent routes failed to mount:', e.message); }
+try { metaAgent.mountMetaAgent(app, { requireOwner, catalog: () => PRICING_CATALOG }); } catch (e) { console.warn('  ⚠ metaAgent routes failed to mount:', e.message); }
 // Memecoin terminal routes — owner-only (requireOwnerForbidden: 403 to every
 // stranger, §34). DexScreener reads, Jupiter quotes, local watch/positions book.
 try { memecoins.mount(app, { requireOwnerForbidden }); } catch (e) { console.warn('  ⚠ memecoins routes failed to mount:', e.message); }
@@ -7449,7 +7449,7 @@ app.post('/api/agent/run', requireSignedIn, requireCliEntitlement, async (req, r
       if (agentModel && String(agentModel).includes(':')) args.push('--model', agentModel);
 
       return new Promise((resolve, reject) => {
-        const child = spawn('claude', args, { cwd: workDir, env: claudeCliEnv() });
+        const child = spawn('claude', args, { cwd: workDir, env: claudeCliEnv(), detached: true });
         child.stdin.write(transcript);
         child.stdin.end();
 
@@ -7491,12 +7491,22 @@ app.post('/api/agent/run', requireSignedIn, requireCliEntitlement, async (req, r
         const AGENT_HARD_TIMEOUT_MS = 2700000;  // 45 min absolute ceiling
         let timedOut = false;
         let timeoutReason = '';
+        // `claude` is a launcher around a node worker, so signalling only the
+        // launcher leaves the worker running — the defect providers.js already
+        // fixed with a process group. `detached: true` above puts the child in
+        // its own group; the negative pid reaches the whole tree, with a plain
+        // child kill as the fallback. This kills a turn's worker, never an
+        // operator's own CLI session (§45).
+        const killChildTree = (signal) => {
+          try { process.kill(-child.pid, signal); }
+          catch { try { child.kill(signal); } catch { /* already gone */ } }
+        };
         const killRun = (reason) => {
           if (timedOut) return;
           timedOut = true;
           timeoutReason = reason;
-          child.kill('SIGTERM');
-          setTimeout(() => { try { child.kill('SIGKILL'); } catch {} }, 5000);
+          killChildTree('SIGTERM');
+          setTimeout(() => { try { killChildTree('SIGKILL'); } catch {} }, 5000);
         };
         let idleTimer = setTimeout(() => killRun(`produced no output for ${AGENT_IDLE_TIMEOUT_MS / 1000}s`), AGENT_IDLE_TIMEOUT_MS);
         const hardTimer = setTimeout(() => killRun(`exceeded the ${AGENT_HARD_TIMEOUT_MS / 60000} min ceiling`), AGENT_HARD_TIMEOUT_MS);
@@ -7505,6 +7515,24 @@ app.post('/api/agent/run', requireSignedIn, requireCliEntitlement, async (req, r
           clearTimeout(idleTimer);
           idleTimer = setTimeout(() => killRun(`produced no output for ${AGENT_IDLE_TIMEOUT_MS / 1000}s`), AGENT_IDLE_TIMEOUT_MS);
         };
+
+        // ── Client disconnect reaps the turn's worker ────────────────────
+        // The TUI abandons a silent run at 5 min (DEFAULT_TIMEOUT_MS) while
+        // this server keeps its child for 10 min idle / 45 min hard, and
+        // admitStreamingRun hands the gate slot back the moment the response
+        // closes. Nothing terminated the child, so every abandoned turn left a
+        // `claude -p` tree (250–650 MB) alive while the next request was
+        // admitted on the freed slot. Repeated turns stacked children until the
+        // box swapped and every later turn timed out (measured 2026-12-05: 6
+        // children, 4.3 GB swap, load/core 7.97, gate pinned to
+        // effectiveMaxConcurrent 1). Nobody will read an answer written after
+        // the response closed, so the worker is killed with the turn.
+        const reapOnClientGone = () => {
+          if (child.exitCode !== null || child.signalCode !== null) return;
+          killRun('client disconnected before the turn finished');
+        };
+        res.on('close', reapOnClientGone);
+        req.on('aborted', reapOnClientGone);
 
         let toolCount = 0;
         let finalText = '';
