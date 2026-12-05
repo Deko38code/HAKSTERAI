@@ -75,8 +75,36 @@ import Layout from '../../layouts/Layout.astro';
     .chip{font:600 10px/1 ui-monospace,monospace;letter-spacing:.05em;padding:5px 8px;border-radius:999px;background:#0b0b12;border:1px solid #262636;color:#94a3b8;}
     .chip.bad{border-color:#7f1d1d;color:#fb7185;}
     .chip.ok{border-color:#166534;color:#4ade80;}
+    .chip.warn{border-color:#92400e;color:#fbbf24;}
     .td-foot{color:#64748b;font-size:11.5px;line-height:1.65;margin-top:26px;border-top:1px solid #1e1e2e;padding-top:12px;}
     .td-foot a{color:#a5b4fc;}
+    /* wallet + live coins (added 2026-12-05) */
+    .tile{position:relative;flex:0 0 auto;width:28px;height:28px;border-radius:9px;overflow:hidden;background:#1b1b28;display:grid;place-items:center;font:700 9.5px/1 ui-monospace,monospace;color:#94a3b8;letter-spacing:.04em;}
+    .tile img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;}
+    .w-top{display:flex;flex-wrap:wrap;gap:8px;align-items:center;}
+    .w-btn{font:600 11.5px/1 ui-monospace,monospace;color:#e2e8f0;background:#151022;border:1px solid #3f3f5a;border-radius:9px;padding:10px 13px;cursor:pointer;min-height:42px;}
+    .w-btn:hover{border-color:#7c3aed;}
+    .w-btn.ghost{background:transparent;color:#94a3b8;}
+    .w-btn:disabled{opacity:.55;cursor:default;}
+    .w-sel{font:600 11.5px/1 ui-monospace,monospace;color:#e2e8f0;background:#0e0e16;border:1px solid #1b1b28;border-radius:9px;padding:10px 11px;min-height:42px;}
+    .w-body{margin-top:12px;}
+    .w-addr{display:flex;flex-wrap:wrap;gap:8px;align-items:center;font:600 12.5px/1.3 ui-monospace,monospace;color:#cbd5e1;overflow-wrap:anywhere;}
+    .w-big{font:700 26px/1.15 ui-monospace,monospace;color:#e2e8f0;font-variant-numeric:tabular-nums;margin:6px 0 2px;}
+    .w-big small{font:600 12px/1 ui-monospace,monospace;color:#64748b;margin-left:6px;}
+    .w-toks{display:grid;gap:6px;margin-top:10px;}
+    .w-tok{display:flex;justify-content:space-between;gap:12px;padding:7px 2px;border-bottom:1px solid #171722;font:500 12px/1.4 ui-monospace,monospace;font-variant-numeric:tabular-nums;}
+    .w-tok:last-child{border-bottom:0;}
+    .w-tok .n{color:#94a3b8;}
+    .w-sub{color:#64748b;font-size:11.5px;line-height:1.6;margin-top:8px;}
+    .lc-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,250px),1fr));gap:8px;}
+    .lc-row{display:flex;gap:9px;align-items:center;width:100%;background:#0e0e16;border:1px solid #1b1b28;border-radius:10px;padding:8px 10px;color:inherit;font:inherit;text-decoration:none;min-height:48px;min-width:0;}
+    .lc-row:hover{border-color:#3f3f5a;}
+    .lc-row .meta{flex:1 1 auto;min-width:0;}
+    .lc-row .s{display:block;font:700 12px/1.25 ui-monospace,monospace;color:#e2e8f0;overflow-wrap:anywhere;}
+    .lc-row .n{display:block;font:500 9.5px/1.3 ui-monospace,monospace;color:#64748b;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
+    .lc-row .p{flex:0 0 auto;text-align:right;font:600 11.5px/1.35 ui-monospace,monospace;font-variant-numeric:tabular-nums;color:#cbd5e1;white-space:nowrap;}
+    .lc-row .p em{display:block;font-style:normal;font-size:10px;}
+    .lc-more{font:600 11px/1 ui-monospace,monospace;color:#94a3b8;background:transparent;border:1px dashed #334155;border-radius:8px;padding:9px 10px;margin-top:8px;cursor:pointer;min-height:40px;}
     @media (max-width:480px){
       .td-wrap{padding-left:20px;padding-right:20px;}
       .td-big{font-size:23px;}
@@ -145,6 +173,23 @@ import Layout from '../../layouts/Layout.astro';
     <section class="td-sec">
       <h2>KIMCHI &amp; tracked tokens <small id="td-tokens-meta">—</small></h2>
       <div class="td-rows" id="td-tokens"><p class="td-empty">Waiting for the first read…</p></div>
+    </section>
+
+    <section class="td-sec">
+      <h2>Wallet · MetaMask <small id="w-meta">read-only · nothing is signed</small></h2>
+      <div class="td-card">
+        <div class="w-top">
+          <button class="w-btn" id="w-connect" type="button">Connect MetaMask</button>
+          <select class="w-sel" id="w-chain" aria-label="Chain"></select>
+          <button class="w-btn ghost" id="w-refresh" type="button">Refresh balances</button>
+        </div>
+        <div class="w-body" id="w-body"></div>
+      </div>
+    </section>
+
+    <section class="td-sec">
+      <h2>Live coins <small id="lc-meta">—</small></h2>
+      <div class="lc-grid" id="lc-grid"><p class="td-empty">Reading every tracked coin…</p></div>
     </section>
 
     <section class="td-sec">
@@ -526,6 +571,304 @@ import Layout from '../../layouts/Layout.astro';
 
       load();
       setInterval(function () { if (document.visibilityState === 'visible') load(); }, 30000);
+    })();
+  </script>
+
+  <script>
+    /* Wallet (MetaMask, read-only) + Live coins board — added 2026-12-05.
+       Balances are read by the server from public RPC; the browser only ever
+       asks MetaMask for the public address and the active chain. Nothing is
+       signed, nothing is sent, no key touches this page. */
+    (function () {
+      var token = '';
+      try { token = localStorage.getItem('hakster_google_token') || localStorage.getItem('hakster_api_key') || ''; } catch (e) {}
+      function $(id) { return document.getElementById(id); }
+      function esc(v) { return String(v == null ? '' : v).replace(/[&<>"']/g, function (c) { return ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]; }); }
+      function money(v) {
+        if (v == null || !isFinite(Number(v))) return '—';
+        var x = Number(v);
+        if (x >= 1000) return '$' + x.toLocaleString('en-US', { maximumFractionDigits: 0 });
+        if (x >= 1) return '$' + x.toFixed(2);
+        if (x <= 0) return '$0';
+        return '$' + x.toPrecision(4);
+      }
+      function pctS(v) {
+        if (v == null || !isFinite(Number(v))) return '<span class="flat">—</span>';
+        var x = Number(v), cls = x > 0 ? 'up' : x < 0 ? 'down' : 'flat';
+        return '<span class="' + cls + '">' + (x > 0 ? '+' : '') + x.toFixed(1) + '%</span>';
+      }
+      function tile(symbol, imageUrl) {
+        var mono = esc(String(symbol || '?').replace(/[^A-Za-z0-9]/g, '').slice(0, 3).toUpperCase() || '?');
+        return '<span class="tile">' + mono + (imageUrl ? '<img src="' + esc(imageUrl) + '" alt="" loading="lazy" referrerpolicy="no-referrer" onerror="this.remove()">' : '') + '</span>';
+      }
+
+      /* ---------- wallet ---------- */
+      var CHAIN_KEYS = ['ethereum', 'base', 'bsc', 'arbitrum', 'polygon'];
+      // Well-known tokens per chain — addresses and decimals were read back from
+      // each contract's own decimals()/symbol() before being written here.
+      var CHAIN_TOKENS = {
+        ethereum: [
+          { address: '0xdac17f958d2ee523a2206206994597c13d831ec7', symbol: 'USDT', decimals: 6 },
+          { address: '0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb48', symbol: 'USDC', decimals: 6 },
+          { address: '0xc02aaa39b223fe8d0a0e5c4f27ead9083c756cc2', symbol: 'WETH', decimals: 18 }
+        ],
+        base: [
+          { address: '0x833589fcd6edb6e08f4c7c32d4f71b54bda02913', symbol: 'USDC', decimals: 6 },
+          { address: '0x4200000000000000000000000000000000000006', symbol: 'WETH', decimals: 18 }
+        ],
+        bsc: [
+          { address: '0x55d398326f99059ff775485246999027b3197955', symbol: 'USDT', decimals: 18 },
+          { address: '0xbb4cdb9cbd36b01bd1cbaebf2de08d9173bc095c', symbol: 'WBNB', decimals: 18 }
+        ],
+        arbitrum: [
+          { address: '0xfd086bc7cd5c481dcc9c85ebe478a1c0b69fcbb9', symbol: 'USDT', decimals: 6 },
+          { address: '0xaf88d065e77c8cc2239327c5edb3a432268e5831', symbol: 'USDC', decimals: 6 },
+          { address: '0x82af49447d8a07e3bd95bd0d56f35241523fbab1', symbol: 'WETH', decimals: 18 }
+        ],
+        polygon: [
+          { address: '0xc2132d05d31c914a87c6611c10748aeb04b58e8f', symbol: 'USDT', decimals: 6 },
+          { address: '0x3c499c542cef5e3811e1192ce70d8cc03d5c3359', symbol: 'USDC', decimals: 6 },
+          { address: '0x0d500b1d8e8ef31e21c99d1db9a6444d3adf1270', symbol: 'WPOL', decimals: 18 }
+        ]
+      };
+      var CHAIN_PARAMS = {
+        ethereum: { chainName: 'Ethereum', rpcUrls: ['https://ethereum-rpc.publicnode.com'], nativeCurrency: { name: 'Ether', symbol: 'ETH', decimals: 18 }, blockExplorerUrls: ['https://etherscan.io'] },
+        base: { chainName: 'Base', rpcUrls: ['https://base-rpc.publicnode.com'], nativeCurrency: { name: 'Ether', symbol: 'ETH', decimals: 18 }, blockExplorerUrls: ['https://basescan.org'] },
+        bsc: { chainName: 'BNB Smart Chain', rpcUrls: ['https://bsc-rpc.publicnode.com'], nativeCurrency: { name: 'BNB', symbol: 'BNB', decimals: 18 }, blockExplorerUrls: ['https://bscscan.com'] },
+        arbitrum: { chainName: 'Arbitrum One', rpcUrls: ['https://arbitrum-one-rpc.publicnode.com'], nativeCurrency: { name: 'Ether', symbol: 'ETH', decimals: 18 }, blockExplorerUrls: ['https://arbiscan.io'] },
+        polygon: { chainName: 'Polygon', rpcUrls: ['https://polygon-bor-rpc.publicnode.com'], nativeCurrency: { name: 'POL', symbol: 'POL', decimals: 18 }, blockExplorerUrls: ['https://polygonscan.com'] }
+      };
+      var HAX = { '0x1': 'ethereum', '0x2105': 'base', '0x38': 'bsc', '0xa4b1': 'arbitrum', '0x89': 'polygon' };
+
+      var walletState = { address: null, chain: 'ethereum', chains: [], note: '' };
+      try {
+        var savedW = JSON.parse(localStorage.getItem('hakster_wallet') || 'null');
+        if (savedW && typeof savedW.address === 'string' && /^0x[0-9a-fA-F]{40}$/.test(savedW.address)) walletState.address = savedW.address;
+        if (savedW && CHAIN_KEYS.indexOf(savedW.chain) >= 0) walletState.chain = savedW.chain;
+      } catch (e) {}
+
+      function saveWallet() {
+        try { localStorage.setItem('hakster_wallet', JSON.stringify({ address: walletState.address, chain: walletState.chain })); } catch (e) {}
+      }
+      function shortAddr(a) { return a ? a.slice(0, 6) + '…' + a.slice(-4) : ''; }
+
+      function renderShell() {
+        var sel = $('w-chain');
+        if (!sel.options.length) {
+          sel.innerHTML = (walletState.chains.length ? walletState.chains : CHAIN_KEYS.map(function (k) { return { key: k, name: k }; }))
+            .map(function (c) { return '<option value="' + esc(c.key) + '">' + esc(c.name) + '</option>'; }).join('');
+        }
+        sel.value = walletState.chain;
+        $('w-connect').textContent = walletState.address ? 'Reconnect' : 'Connect MetaMask';
+      }
+
+      function walletBody(message) {
+        if (!token) { $('w-body').innerHTML = '<p class="td-empty">Owner sign-in required.</p>'; return; }
+        $('w-body').innerHTML = walletState.address
+          ? '<p class="td-empty">Reading balances for ' + esc(shortAddr(walletState.address)) + '…</p>'
+          : '<p class="td-empty">Not connected. Connecting asks MetaMask for the public address only — balances are read by the server from public RPC. Nothing is signed, nothing is sent.</p>' + (message ? '<p class="td-sub">' + esc(message) + '</p>' : '');
+      }
+
+      function renderWallet(d) {
+        var explorer = d.explorer || 'https://etherscan.io';
+        var chg = CHAIN_KEYS.indexOf(walletState.chain) >= 0 ? walletState.chain : 'ethereum';
+        var tokRows = (d.tokens || []).map(function (t) {
+          var val = t.formatted == null ? '<span class="flat">read failed</span>' : Number(t.formatted).toLocaleString('en-US', { maximumFractionDigits: 6 });
+          return '<div class="w-tok"><span class="n">' + esc(t.symbol) + '</span><span>' + val + '</span></div>';
+        }).join('');
+        $('w-body').innerHTML =
+          '<div class="w-addr"><span>' + esc(d.address) + '</span>' +
+          '<button class="w-btn ghost" type="button" id="w-copy">Copy</button>' +
+          '<a class="w-btn ghost" style="text-decoration:none;display:inline-flex;align-items:center" href="' + esc(explorer + '/address/' + d.address) + '" target="_blank" rel="noopener noreferrer">Explorer ↗</a>' +
+          '</div>' +
+          '<p class="w-big">' + esc(Number(d.native.formatted).toLocaleString('en-US', { maximumFractionDigits: 6 })) + '<small>' + esc(d.native.symbol) + ' on ' + esc(d.name) + '</small></p>' +
+          '<div class="w-toks">' + (tokRows || '<p class="td-empty">No token reads for this chain.</p>') + '</div>' +
+          '<p class="w-sub">Read at ' + esc(new Date(d.at || Date.now()).toLocaleTimeString()) + ' · ' + (walletState.note ? esc(walletState.note) + ' · ' : '') +
+          'balances come from public RPC through this server; the owner key never leaves MetaMask because nothing is ever signed here.</p>';
+        var cp = $('w-copy');
+        if (cp) cp.addEventListener('click', function () {
+          var done = function () { cp.textContent = 'Copied'; setTimeout(function () { cp.textContent = 'Copy'; }, 1400); };
+          if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(d.address).then(done, function () {});
+          else {
+            var ta = document.createElement('textarea'); ta.value = d.address; document.body.appendChild(ta); ta.select();
+            try { document.execCommand('copy'); done(); } catch (e) {}
+            ta.remove();
+          }
+        });
+      }
+
+      async function readBalances() {
+        if (!token || !walletState.address) return walletBody();
+        var chain = walletState.chain;
+        var toks = CHAIN_TOKENS[chain] || [];
+        var url = '/api/admin/wallet/balances?chain=' + encodeURIComponent(chain) +
+          '&address=' + encodeURIComponent(walletState.address) +
+          '&tokens=' + encodeURIComponent(JSON.stringify(toks));
+        try {
+          var r = await fetch(url, { headers: { 'x-api-key': token }, cache: 'no-store' });
+          if (r.status === 401 || r.status === 403) { $('w-body').innerHTML = '<p class="td-empty">Owner sign-in required.</p>'; return; }
+          if (r.status === 404) {
+            $('w-body').innerHTML = '<p class="td-empty"><b>NOT LIVE</b> · the wallet routes are not on the running server yet (restart pending, §45). The page reads them the moment they answer.</p>';
+            return;
+          }
+          var d = await r.json().catch(function () { return {}; });
+          if (!r.ok || d.error) throw new Error(d.error || ('HTTP ' + r.status));
+          renderWallet(d);
+        } catch (e) {
+          $('w-body').innerHTML = '<p class="td-empty">Wallet read unavailable: ' + esc(String((e && e.message) || 'unknown error')) + '</p>';
+        }
+      }
+
+      async function ensureChain(chainKey) {
+        var eth = window.ethereum;
+        if (!eth) return;
+        var hex = ({ ethereum: '0x1', base: '0x2105', bsc: '0x38', arbitrum: '0xa4b1', polygon: '0x89' })[chainKey];
+        if (!hex) return;
+        try {
+          await eth.request({ method: 'wallet_switchEthereumChain', params: [{ chainId: hex }] });
+        } catch (e) {
+          if (e && (e.code === 4902 || /unrecognized|not added|Unknown chain/i.test(String(e.message || '')))) {
+            var p = CHAIN_PARAMS[chainKey];
+            if (p) {
+              try {
+                await eth.request({
+                  method: 'wallet_addEthereumChain',
+                  params: [{ chainId: hex, chainName: p.chainName, rpcUrls: p.rpcUrls, nativeCurrency: p.nativeCurrency, blockExplorerUrls: p.blockExplorerUrls }]
+                });
+              } catch (_) { walletState.note = 'the browser wallet did not add ' + chainKey + ' — balances below are still read from public RPC'; }
+            }
+          }
+        }
+      }
+
+      async function connect() {
+        if (!window.ethereum) {
+          $('w-body').innerHTML = '<p class="td-empty">No MetaMask detected in this browser. Install the extension (or open this page in a browser that has it), then press Connect. This page reads the connected account only; it never asks for a private key or a seed phrase.</p>';
+          return;
+        }
+        $('w-connect').disabled = true;
+        try {
+          var accounts = await window.ethereum.request({ method: 'eth_requestAccounts' });
+          if (!accounts || !accounts.length) throw new Error('no account authorised');
+          walletState.address = accounts[0];
+          var cid = await window.ethereum.request({ method: 'eth_chainId' }).catch(function () { return null; });
+          if (cid && HAX[cid]) walletState.chain = HAX[cid];
+          saveWallet();
+          renderShell();
+          walletBody();
+          await ensureChain(walletState.chain);
+          await readBalances();
+        } catch (e) {
+          var m = String((e && e.message) || e || 'unknown error');
+          walletBody(/reject|denied/i.test(m) ? 'MetaMask request was declined.' : m);
+        } finally {
+          $('w-connect').disabled = false;
+        }
+      }
+
+      function wireWallet() {
+        $('w-connect').addEventListener('click', connect);
+        $('w-refresh').addEventListener('click', function () { readBalances(); });
+        $('w-chain').addEventListener('change', async function (e) {
+          walletState.chain = e.target.value;
+          saveWallet();
+          walletBody();
+          await ensureChain(walletState.chain);
+          await readBalances();
+        });
+        if (window.ethereum) {
+          window.ethereum.on && window.ethereum.on('accountsChanged', function (accounts) {
+            walletState.address = (accounts && accounts[0]) || null;
+            saveWallet();
+            renderShell();
+            if (walletState.address) readBalances(); else walletBody('MetaMask is locked or no account is authorised.');
+          });
+          window.ethereum.on && window.ethereum.on('chainChanged', function (cid) {
+            if (HAX[cid]) { walletState.chain = HAX[cid]; saveWallet(); renderShell(); }
+            readBalances();
+          });
+        }
+      }
+
+      async function loadChains() {
+        if (!token) return;
+        try {
+          var r = await fetch('/api/admin/wallet/chains', { headers: { 'x-api-key': token }, cache: 'no-store' });
+          if (!r.ok) return;
+          var d = await r.json().catch(function () { return {}; });
+          if (Array.isArray(d.chains) && d.chains.length) { walletState.chains = d.chains; renderShell(); }
+        } catch (e) {}
+      }
+
+      /* ---------- live coins ---------- */
+      var liveRows = [];
+      var liveShown = 42;
+
+      function chipReason(c) {
+      const d = c.safetyDetail || {};
+      const parts = [];
+      if (d.verdict) parts.push('verdict: ' + d.verdict + (d.score !== null && d.score !== undefined ? ' (' + d.score + ')' : ''));
+      if (d.blockers && d.blockers.length) parts.push('blockers: ' + d.blockers.join(', '));
+      if (d.warnings && d.warnings.length) parts.push('warnings: ' + d.warnings.join(', '));
+      if (d.checkedAt) parts.push('checked ' + d.checkedAt);
+      return parts.length ? parts.join(' · ') : 'contract verdict';
+    }
+    function liveRow(c) {
+        var pctHtml = c.chg24Pct == null ? '<em class="flat">—</em>' : '<em>' + pctS(c.chg24Pct) + '</em>';
+        var label = c.source === 'majors' ? 'major' : c.source === 'kimchi' ? 'KIMCHI' : (c.chain || 'dex');
+        var inner = tile(c.symbol, c.imageUrl) +
+          '<span class="meta"><span class="s">' + esc(String(c.symbol || '?').toUpperCase()) +
+          (c.safety === 'bad' ? ' <span class="chip bad" title="' + esc(chipReason(c)) + '">unsafe</span>' : c.safety === 'ok' ? ' <span class="chip ok" title="' + esc(chipReason(c)) + '">safe</span>' : c.safety === 'warn' ? ' <span class="chip warn" title="' + esc(chipReason(c)) + '">caution</span>' : '') +
+          '</span><span class="n">' + esc((c.name || '') + ' · ' + label) + '</span></span>' +
+          '<span class="p">' + money(c.priceUsd) + pctHtml + '</span>';
+        return c.url
+          ? '<a class="lc-row" href="' + esc(c.url) + '" target="_blank" rel="noopener noreferrer" title="' + esc(c.name || c.symbol || '') + '">' + inner + '</a>'
+          : '<div class="lc-row">' + inner + '</div>';
+      }
+
+      function renderLive() {
+        var grid = $('lc-grid');
+        if (!liveRows.length) { grid.innerHTML = '<p class="td-empty">No coin snapshots recorded yet — the coin and KIMCHI bots write them on their next cycle.</p>'; return; }
+        grid.innerHTML = liveRows.slice(0, liveShown).map(liveRow).join('');
+        var old = $('lc-more');
+        if (old) old.remove();
+        if (liveRows.length > liveShown) {
+          var b = document.createElement('button');
+          b.className = 'lc-more'; b.type = 'button'; b.id = 'lc-more';
+          b.textContent = 'Show all ' + liveRows.length + ' coins';
+          b.addEventListener('click', function () { liveShown = liveRows.length; renderLive(); });
+          grid.parentNode.insertBefore(b, grid.nextSibling);
+        }
+      }
+
+      async function loadLiveCoins() {
+        var meta = $('lc-meta');
+        if (!token) { meta.textContent = 'sign-in required'; $('lc-grid').innerHTML = '<p class="td-empty">Owner sign-in required.</p>'; return; }
+        try {
+          var r = await fetch('/api/admin/live-coins', { headers: { 'x-api-key': token }, cache: 'no-store' });
+          if (r.status === 401 || r.status === 403) { meta.textContent = 'sign-in required'; return; }
+          if (r.status === 404) { meta.textContent = 'not live on this build'; $('lc-grid').innerHTML = '<p class="td-empty"><b>NOT LIVE</b> · /api/admin/live-coins is not on the running server yet (restart pending, §45).</p>'; return; }
+          var d = await r.json().catch(function () { return {}; });
+          if (!r.ok || !Array.isArray(d.coins)) throw new Error(d.error || ('HTTP ' + r.status));
+          liveRows = d.coins;
+          var s = d.sources || {};
+          meta.textContent = d.count + ' coins · ' + (s.majors || 0) + ' majors · ' + (s.kimchi || 0) + ' KIMCHI · ' + (s.trending || 0) + ' trending';
+          renderLive();
+        } catch (e) {
+          meta.textContent = 'unavailable';
+          $('lc-grid').innerHTML = '<p class="td-empty">Live coin board unavailable: ' + esc(String((e && e.message) || 'unknown error')) + '</p>';
+        }
+      }
+
+      renderShell();
+      wireWallet();
+      loadChains().then(function () { if (walletState.address) readBalances(); else walletBody(); });
+      loadLiveCoins();
+      setInterval(function () {
+        if (document.visibilityState !== 'visible') return;
+        if (walletState.address) readBalances();
+        loadLiveCoins();
+      }, 60000);
     })();
   </script>
 </Layout>

@@ -173,6 +173,9 @@ async function marketFor(address) {
       mainDex: main.dexId || null,
       mainPair: main.pairAddress || null,
       symbol: (main.baseToken && main.baseToken.symbol) || null,
+      // Real logo from DexScreener's pair info (2026-12-05: "real pics of
+      // coins"). Missing/non-https stays null so the UI falls back to a tile.
+      imageUrl: (main.info && typeof main.info.imageUrl === 'string' && /^https:\/\//.test(main.info.imageUrl)) ? main.info.imageUrl : null,
       priceUsd: main.priceUsd != null ? Number(main.priceUsd) : null,
       mainLiqUsd: (main.liquidity && main.liquidity.usd) != null ? main.liquidity.usd : null,
       totalLiqUsd: Math.round(liq),
@@ -505,6 +508,7 @@ function status() {
       updatedAt: s ? s.at : null,
       priceUsd: s && s.market ? s.market.priceUsd : null,
       symbol: s && s.market ? s.market.symbol : null,
+      imageUrl: s && s.market ? (s.market.imageUrl || null) : null,
       chgH24: s && s.market && s.market.chg ? s.market.chg.h24 : null,
       totalLiqUsd: s && s.market ? s.market.totalLiqUsd : null,
       vol24Usd: s && s.market ? s.market.vol24Usd : null,
@@ -608,6 +612,22 @@ async function cycle() {
       }
     }
     writeJsonAtomic(STATE_FILE, state);
+    // Contract verdicts for the admin board: refresh at most ONE watched mint per
+    // cycle, only when its snapshot is missing or older than 30 minutes. Bounded
+    // so the 90 s loop never stacks GoPlus/rugcheck calls, and a failure leaves
+    // the previous verdict in place instead of blocking the price cycle (§10).
+    const staleMint = list.filter((cfg) => {
+      const snap = safetyOf(cfg.address);
+      if (!snap || !snap.checkedAt) return true;
+      const at = Date.parse(snap.checkedAt);
+      return !Number.isFinite(at) || Date.now() - at > 30 * 60 * 1000;
+    })[0];
+    if (staleMint) {
+      try {
+        const v = await refreshSafety(staleMint.address);
+        summary.safety = { address: staleMint.address, verdict: v ? v.verdict : null };
+      } catch { /* verdict stays as stored */ }
+    }
     const hb = readJson(HEARTBEAT_FILE, {}) || {};
     writeJsonAtomic(HEARTBEAT_FILE, {
       lastRunAt: nowIso(),

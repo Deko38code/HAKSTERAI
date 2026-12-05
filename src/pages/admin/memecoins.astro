@@ -32,8 +32,12 @@ import Layout from '../../layouts/Layout.astro';
       padding:10px 12px;border:1px solid #1a1a28;border-radius:11px;background:#0b0b12;margin-bottom:8px;cursor:pointer;}
     .mc-row:hover{border-color:#3a2a5a;background:#12101f;}
     .mc-row.sel{border-color:#7c3aed;background:#151022;}
-    .mc-row .sym{font-weight:700;font-size:13.5px;display:flex;flex-direction:column;gap:2px;min-width:0;}
+    .mc-row .sym{font-weight:700;font-size:13.5px;display:flex;flex-direction:row;align-items:center;gap:9px;min-width:0;}
+    .mc-row .sym .mc-symtxt{display:flex;flex-direction:column;gap:2px;min-width:0;}
     .mc-row .sym small{font-weight:500;font-size:10.5px;color:#64748b;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
+    /* real coin art from DexScreener/CoinGecko, letter tile underneath as the honest fallback */
+    .mc-logo{position:relative;flex:0 0 auto;width:28px;height:28px;border-radius:9px;overflow:hidden;background:#1b1b28;display:grid;place-items:center;font:700 9.5px/1 ui-monospace,monospace;color:#94a3b8;letter-spacing:.04em;}
+    .mc-logo img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;}
     .mc-row .cell{font:500 12.5px/1.3 ui-monospace,monospace;font-variant-numeric:tabular-nums;min-width:0;}
     .mc-row .cell .k{display:none;font-size:9.5px;letter-spacing:.1em;text-transform:uppercase;color:#64748b;}
     .mc-row .px{font-weight:700;color:#e2e8f0;}
@@ -252,11 +256,19 @@ import Layout from '../../layouts/Layout.astro';
     let rows = [];
     let selected = null;
 
+    function logoTile(t) {
+      const mono = esc(String(t.symbol || '?').replace(/[^A-Za-z0-9]/g, '').slice(0, 3).toUpperCase() || '?');
+      const img = t.imageUrl && /^https:\/\//.test(t.imageUrl)
+        ? '<img src="' + esc(t.imageUrl) + '" alt="" loading="lazy" referrerpolicy="no-referrer" onerror="this.remove()" />'
+        : '';
+      return '<span class="mc-logo">' + mono + img + '</span>';
+    }
+
     function rowHtml(t) {
       const sel = selected && selected.address === t.address && selected.chain === t.chain ? ' sel' : '';
       const bs = (t.buys24 != null && t.sells24 != null) ? t.buys24 + '/' + t.sells24 : '—';
       return '<div class="mc-row' + sel + '" data-chain="' + esc(t.chain) + '" data-addr="' + esc(t.address) + '">'
-        + '<div class="sym">' + esc(t.symbol || '?') + '<small>' + esc(t.name || '') + '</small></div>'
+        + '<div class="sym">' + logoTile(t) + '<span class="mc-symtxt">' + esc(t.symbol || '?') + '<small>' + esc(t.name || '') + '</small></span></div>'
         + '<div class="cell"><span class="k">Chain</span><span class="mc-chain">' + esc(t.chain || '?') + '</span></div>'
         + '<div class="cell px"><span class="k">Price</span>' + price(t.priceUsd) + '</div>'
         + '<div class="cell"><span class="k">24h</span>' + pct(t.chg && t.chg.h24) + '</div>'
@@ -299,7 +311,7 @@ import Layout from '../../layouts/Layout.astro';
       const chg = t.chg || {};
       $('mc-detail').innerHTML =
         '<h2>Token</h2>'
-        + '<div class="dhead">' + (t.imageUrl ? '<img src="' + esc(t.imageUrl) + '" alt="" loading="lazy" />' : '')
+        + '<div class="dhead">' + ((t.imageUrl && /^https:\/\//.test(t.imageUrl)) ? '<img src="' + esc(t.imageUrl) + '" alt="" loading="lazy" referrerpolicy="no-referrer" onerror="this.remove()" />' : '')
         + '<div><div class="nm">' + esc(t.symbol || '?') + '</div><div class="sm">' + esc(t.name || '') + ' · <span class="mc-chain">' + esc(t.chain || '?') + '</span></div></div></div>'
         + '<div class="mc-kv">'
         + '<div><div class="k">Price</div><div class="v">' + price(t.priceUsd) + '</div></div>'

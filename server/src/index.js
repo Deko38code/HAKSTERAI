@@ -5302,6 +5302,102 @@ try { metaAgent.mountMetaAgent(app, { requireOwner }); } catch (e) { console.war
 // Memecoin terminal routes — owner-only (requireOwnerForbidden: 403 to every
 // stranger, §34). DexScreener reads, Jupiter quotes, local watch/positions book.
 try { memecoins.mount(app, { requireOwnerForbidden }); } catch (e) { console.warn('  ⚠ memecoins routes failed to mount:', e.message); }
+// ── Wallet — read-only EVM balances for the owner's MetaMask (2026-12-05:
+// "we need it wired to my meta mask wallet"). Owner-only (§34). The browser
+// holds the wallet and does the signing; this box only asks a public RPC what
+// an address holds. No key is accepted, stored or used here (§9, §23).
+try {
+  const wallet = require('./wallet');
+  app.get('/api/admin/wallet/chains', requireOwnerForbidden, (_req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    res.json({ chains: wallet.chains() });
+  });
+  app.get('/api/admin/wallet/balances', requireOwnerForbidden, async (req, res) => {
+    try {
+      let tokens = [];
+      if (req.query.tokens) { try { tokens = JSON.parse(String(req.query.tokens)); } catch { tokens = []; } }
+      res.setHeader('Cache-Control', 'no-store');
+      res.json(await wallet.summary(String(req.query.chain || 'ethereum'), String(req.query.address || ''), tokens));
+    } catch (e) {
+      res.status(400).json({ error: String((e && e.message) || 'error').slice(0, 160) });
+    }
+  });
+  console.log('  ✓ wallet routes mounted (read-only, owner-only)');
+} catch (e) { console.warn('  ⚠ wallet routes failed to mount:', e.message); }
+// ── Live coins for analysis (2026-12-05: "admin has all live coins to use for
+// analys … real pics of coins"). One owner-only list merging every coin this
+// box already tracks — the CoinGecko majors, the KIMCHI/Solana watchlist and
+// DexScreener trending — each carrying its real logo where the feed supplies
+// one. Read-only: it reads existing state and makes the same trending call the
+// terminal makes; nothing is invented and nothing is bought (§10, §13).
+// The KIMCHI bot stores a contract-safety SNAPSHOT
+// ({verdict:'danger'|'caution'|'safe'|'unknown', score, blockers, warnings,
+// checkedAt}); the board shows one chip, so map it to a plain reading and keep
+// the detail beside it. A missing snapshot stays null — no verdict is invented.
+function liveCoinsSafety(snap) {
+  if (!snap || typeof snap !== 'object') return { safety: null, safetyDetail: null };
+  const v = String(snap.verdict || '');
+  const safety = v === 'danger' ? 'bad' : v === 'caution' ? 'warn' : v === 'safe' ? 'ok' : null;
+  const detail = {
+    verdict: v || null,
+    score: Number.isFinite(snap.score) ? snap.score : null,
+    blockers: Array.isArray(snap.blockers) ? snap.blockers.slice(0, 6) : [],
+    warnings: Array.isArray(snap.warnings) ? snap.warnings.slice(0, 6) : [],
+    checkedAt: typeof snap.checkedAt === 'string' ? snap.checkedAt : null,
+  };
+  return { safety, safetyDetail: detail };
+}
+app.get('/api/admin/live-coins', requireOwnerForbidden, async (req, res) => {
+  const coins = [];
+  const seen = new Set();
+  const add = (c) => {
+    const key = (c.source || '') + ':' + (c.chain || '') + ':' + (c.address || c.id || c.symbol || '');
+    if (seen.has(key)) return;
+    seen.add(key);
+    coins.push(c);
+  };
+  const sources = { majors: 0, kimchi: 0, trending: 0 };
+  try {
+    const cs = coinBots.status();
+    for (const c of cs.coins || []) {
+      sources.majors++;
+      add({
+        source: 'majors', chain: 'coingecko', id: c.id, address: c.id,
+        symbol: c.symbol, name: c.name, imageUrl: c.imageUrl || null,
+        priceUsd: c.priceUsd, chg24Pct: c.chg24Pct, chg1hPct: c.chg1hPct,
+        volume24Usd: c.volume24Usd, marketCapUsd: c.marketCapUsd, rank: c.rank,
+        url: 'https://www.coingecko.com/en/coins/' + encodeURIComponent(c.id),
+      });
+    }
+  } catch { /* majors optional */ }
+  try {
+    const s = kimchiBot.status();
+    for (const t of s.tokens || []) {
+      sources.kimchi++;
+      add({
+        source: 'kimchi', chain: 'solana', address: t.address,
+        symbol: t.symbol || t.label || '?', name: t.label || t.symbol || '',
+        imageUrl: t.imageUrl || null, priceUsd: t.priceUsd, chg24Pct: t.chgH24,
+        volume24Usd: t.vol24Usd, liquidityUsd: t.totalLiqUsd, ...liveCoinsSafety(t.safety),
+        url: 'https://dexscreener.com/solana/' + encodeURIComponent(t.address),
+      });
+    }
+  } catch { /* kimchi optional */ }
+  try {
+    const ts = await memecoins.trending(40);
+    for (const t of ts || []) {
+      sources.trending++;
+      add({
+        source: 'trending', chain: t.chain, address: t.address,
+        symbol: t.symbol, name: t.name, imageUrl: t.imageUrl || null,
+        priceUsd: t.priceUsd, chg24Pct: (t.chg && t.chg.h24) != null ? t.chg.h24 : null,
+        volume24Usd: t.vol24, liquidityUsd: t.liquidityUsd, url: t.url,
+      });
+    }
+  } catch { /* trending optional */ }
+  res.setHeader('Cache-Control', 'no-store');
+  res.json({ at: new Date().toISOString(), count: coins.length, sources, coins });
+});
 app.get('/api/tracker/alerts', (req, res) => {
   try {
     // One append-only feed for every bot on this page — KIMCHI and the

@@ -255,6 +255,10 @@ async function fetchTop(cfg) {
       athChangePct: n(r.ath_change_percentage),
       circulatingSupply: n(r.circulating_supply),
       maxSupply: n(r.max_supply),
+      // Real logo from the market feed (2026-12-05: "real pics of coins"). A
+      // non-https or missing value stays null so the UI shows a letter tile
+      // instead of a broken image.
+      imageUrl: (typeof r.image === 'string' && /^https:\/\//.test(r.image)) ? r.image : null,
       sourceUpdatedAt: r.last_updated || null,
     };
   }
@@ -278,6 +282,7 @@ async function fetchTop(cfg) {
             chg7dPct: n(r.price_change_percentage_7d_in_currency),
             athUsd: n(r.ath), athChangePct: n(r.ath_change_percentage),
             circulatingSupply: n(r.circulating_supply), maxSupply: n(r.max_supply),
+            imageUrl: (typeof r.image === 'string' && /^https:\/\//.test(r.image)) ? r.image : null,
             sourceUpdatedAt: r.last_updated || null,
           };
         }
@@ -466,6 +471,7 @@ function status() {
       marketCapUsd: c.marketCapUsd,
       athChangePct: c.athChangePct,
       verdict: c.verdict,
+      imageUrl: c.imageUrl || null,
       updatedAt: c.at,
     }));
   const age = ageMs();
