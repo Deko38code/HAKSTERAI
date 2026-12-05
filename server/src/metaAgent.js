@@ -29,6 +29,7 @@ const crypto = require('crypto');
 const adBots = require('./adBots');
 const social = require('./socialPlatforms');
 const metaAds = require('./metaAds');
+const museCopy = require('./museCopy');
 
 // Overridable only so a probe can run against a throwaway dir; production
 // always resolves to server/data.
@@ -77,6 +78,18 @@ function runId() {
 /** The creative a run will use — adBots' product copy, or explicit text. */
 function creative(input) {
   const i = input || {};
+  // Muse's own draft: the text already carries the link and its hashtags, so it
+  // is posted as written (never re-wrapped — that would duplicate both).
+  if (i.text && i.composed === true) {
+    const base = (i.product && adBots.PRODUCTS[i.product]) || null;
+    return {
+      product: i.productName || (base && base.name) || i.product || 'custom',
+      url: i.url || (base && base.url) || '',
+      text: String(i.text),
+      tags: [],
+      composed: true,
+    };
+  }
   if (i.product) {
     const c = adBots.creativeFor(i.product);
     if (!c) return null;
@@ -100,6 +113,8 @@ function platforms(env) {
   return rows;
 }
 
+function laneInfo() { try { return museCopy.laneInfo(); } catch (_) { return { lane: null, model: null }; } }
+
 function status(env) {
   const s = readState();
   const rows = platforms(env);
@@ -108,6 +123,7 @@ function status(env) {
     platforms: rows,
     configured: rows.filter((r) => r.configured).map((r) => r.key),
     ads: metaAds.describe(env),
+    copy: laneInfo(),
     products: Object.keys(adBots.PRODUCTS),
     runs: s.runs,
     lastRunAt: s.lastRunAt,
@@ -148,7 +164,7 @@ async function postOne(platform, input, opts) {
 
   let res;
   if (ADBOTS_PLATFORMS.includes(platform)) {
-    res = await adBots.post({ platform, text: c.text, url: c.url, imageUrl: o.imageUrl, productName: c.product, tags: c.tags, approved: true, force: o.force === true });
+    res = await adBots.post({ platform, text: c.text, url: c.url, imageUrl: o.imageUrl, productName: c.product, tags: c.tags, composed: c.composed === true, approved: true, force: o.force === true });
   } else {
     res = await social.post(platform, { text: c.text, url: c.url, imageUrl: o.imageUrl, videoUrl: o.videoUrl, env: e, base: o.base });
   }
@@ -173,9 +189,29 @@ async function postOne(platform, input, opts) {
  *               the Meta paid-ad chain (created PAUSED)
  */
 async function runCampaign(input, opts) {
-  const i = input || {};
+  const i = { ...(input || {}) };
   const o = opts || {};
   const e = o.env || process.env;
+  // Muse writes its own copy first, on our own lane, from the live facts —
+  // then the same creative fans out to every platform. `generate` is opt-in, so
+  // the existing static-copy path is untouched when it is absent (§49.1).
+  let copyMeta = null;
+  if (i.generate === true && !i.text) {
+    const product = i.product || 'haksterai';
+    const base = adBots.PRODUCTS[product] || {};
+    const gen = await museCopy.generate({
+      product,
+      platform: (Array.isArray(i.platforms) && i.platforms[0]) || 'meta-page',
+      tone: i.tone,
+      maxChars: i.maxChars,
+      plans: typeof o.catalog === 'function' ? o.catalog() : null,
+    }, { lane: i.lane });
+    copyMeta = { source: gen.source, lane: gen.provider, model: gen.model, chars: gen.chars, rejected: gen.rejected || null };
+    i.text = gen.text;
+    i.composed = true;
+    i.productName = i.productName || base.name || product;
+    i.url = i.url || base.url || '';
+  }
   const c = creative(i);
   if (!c) return { ok: false, error: 'need {product} or {text}' };
 
@@ -190,6 +226,7 @@ async function runCampaign(input, opts) {
       ok: false,
       approved: false,
       note: 'plan only — pass approved:true to post (each platform is a public, outward-facing action)',
+      copy: copyMeta,
       creative: { product: c.product, url: c.url, text: c.text, rendered: adBots.renderAd(c) },
       wouldPost: wanted.map((p) => ({ platform: p, configured: (rows.find((r) => r.key === p) || {}).configured, needs: (rows.find((r) => r.key === p) || {}).needs || [] })),
       unknown,
@@ -234,6 +271,7 @@ async function runCampaign(input, opts) {
     url: c.url,
     text: adBots.renderAd(c),
     requested: wanted,
+    copy: copyMeta,
     posted: posted.map((r) => ({ platform: r.platform, id: r.id, url: r.url })),
     failed: failed.map((r) => ({ platform: r.platform, error: r.error, needs: r.needs, duplicate: r.duplicate })),
     ads: ads ? { ok: Boolean(ads.ok), status: ads.status || null, ids: ads.ids || null, error: ads.error || null } : null,
@@ -252,6 +290,7 @@ async function runCampaign(input, opts) {
     runId: id,
     at,
     creative: { product: c.product, url: c.url, rendered: row.text },
+    copy: copyMeta,
     posted: posted.map((r) => ({ platform: r.platform, id: r.id, url: r.url })),
     failed: failed.map((r) => ({ platform: r.platform, error: r.error, needs: r.needs, duplicate: r.duplicate })),
     ads,
@@ -270,6 +309,9 @@ function log(limit) {
 /* ── Routes ──────────────────────────────────────────────────────────────── */
 function mountMetaAgent(app, deps) {
   const requireOwner = (deps && deps.requireOwner) || ((req, res, next) => next());
+  // The live plan catalogue is passed in from index.js (one source of pricing),
+  // so a repriced plan reaches Muse's copy with no second list to maintain.
+  const catalog = (deps && typeof deps.catalog === 'function') ? deps.catalog : () => null;
   const base = '/api/meta-agent';
 
   app.get(`${base}/health`, (_req, res) => {
@@ -344,6 +386,31 @@ function mountMetaAgent(app, deps) {
       if (!b.objectId) return res.status(400).json({ ok: false, error: 'objectId is required' });
       res.json(await metaAds.pause(b.objectId));
     } catch (e) { res.status(500).json({ ok: false, error: e.message }); }
+  });
+
+  // ── Muse — our own copywriter on our own lane ────────────────────────────
+  // Lane: `claude-cli`, whose wire model is deepseek-v4.1-flash:cloud on this
+  // box's relay (§22, §35, §38.3). Facts are the live promo + live catalogue;
+  // a draft that invents money or drops the link/code is rejected and the
+  // static line is used instead (§10, §13).
+  app.get(`${base}/muse/brief`, requireOwner, (req, res) => {
+    try {
+      const b = museCopy.brief({ product: req.query.product || 'haksterai', plans: catalog() });
+      if (!b) return res.status(400).json({ ok: false, error: 'unknown product', products: Object.keys(adBots.PRODUCTS) });
+      res.json({ ok: true, at: new Date().toISOString(), copy: laneInfo(), brief: b, products: Object.keys(adBots.PRODUCTS) });
+    } catch (e2) { res.status(500).json({ ok: false, error: e2.message }); }
+  });
+
+  // Writes a draft only — it never posts. Posting stays approved:true on
+  // /post or /campaign (a public, outward-facing action is the owner's).
+  app.post(`${base}/muse/copy`, requireOwner, async (req, res) => {
+    try {
+      const b = req.body || {};
+      const gen = await museCopy.generate({
+        product: b.product || 'haksterai', platform: b.platform, tone: b.tone, maxChars: b.maxChars, plans: catalog(),
+      }, { lane: b.lane });
+      res.status(gen.ok ? 200 : 400).json({ ok: gen.ok, at: new Date().toISOString(), ...gen, products: Object.keys(adBots.PRODUCTS) });
+    } catch (e2) { res.status(500).json({ ok: false, error: e2.message }); }
   });
 
   app.get(`${base}/log`, requireOwner, (req, res) => {

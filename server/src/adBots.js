@@ -123,6 +123,9 @@ function creativeFor(productKey) {
 }
 
 function renderAd(c) {
+  // A `composed` creative is already the finished body (Muse writes the link and
+  // its own hashtags into the post); appending them again would duplicate both.
+  if (c && c.composed === true) return String(c.text || '').trim();
   const tags = (c.tags || []).map((t) => '#' + String(t).replace(/[^A-Za-z0-9]/g, '')).join(' ');
   return `${c.text}\n\n${c.url}${tags ? '\n\n' + tags : ''}`;
 }
@@ -268,7 +271,7 @@ async function post(opts) {
 
   let creative;
   if (o.product) creative = creativeFor(o.product);
-  else if (o.text) creative = { product: o.productName || 'custom', url: o.url || '', text: String(o.text), tags: Array.isArray(o.tags) ? o.tags : [] };
+  else if (o.text) creative = { product: o.productName || 'custom', url: o.url || '', text: String(o.text), tags: Array.isArray(o.tags) ? o.tags : [], composed: o.composed === true };
   if (!creative) return { ok: false, platform, error: `unknown product '${o.product}'` };
 
   const body = renderAd(creative);
