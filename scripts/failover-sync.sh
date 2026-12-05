@@ -206,6 +206,16 @@ esac
 
 ACTIVE_PORT=$(printf '%s' "$STANDBY_ROUTER" |
   sed -n 's/.*"activePeerUrl": *"http:\/\/[^:"]*:\([0-9]*\)".*/\1/p')
+# activePeerUrl is the slot the router last *chose*, not always the one taking
+# traffic: when that slot dies the router keeps the pointer and serves from the
+# first alive peer (alivePeerIndex), so the status can name a port that answers
+# nothing. Trust it only if it actually answers - installing a database into
+# the slot that is really serving is the "worse" case named above.
+if [ -n "$ACTIVE_PORT" ] && \
+   [ "$(curl -s -m 3 -o /dev/null -w '%{http_code}' "http://$STANDBY_HOST:$ACTIVE_PORT/api/version" 2>/dev/null || true)" != "200" ]; then
+  say "active slot in the status ($ACTIVE_PORT) answers nothing - using the slot that is serving instead"
+  ACTIVE_PORT=""
+fi
 if [ -z "$ACTIVE_PORT" ]; then
   # No router answer: fall back to whichever slot is actually listening.
   for p in "$SLOT_A_PORT" "$SLOT_B_PORT"; do
