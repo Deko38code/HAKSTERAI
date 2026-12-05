@@ -1844,7 +1844,13 @@ import Layout from '../layouts/Layout.astro';
 
     async function loadSiteAnalytics() {
       try {
-        const res = await liveFetch('/api/admin/site-analytics');
+        // Owner-gated route: the key must ride on the request. Without it the
+        // server answers 401 and the card read "analytics unavailable · 401".
+        const res = await liveFetch('/api/admin/site-analytics', { headers: authHeaders() });
+        if (res.status === 401 || res.status === 403) {
+          setText('site-analytics-state', 'owner sign-in required');
+          return;
+        }
         if (!res.ok) throw new Error('analytics ' + res.status);
         const data = await res.json();
         const local = data.local || {};
@@ -4012,7 +4018,7 @@ import Layout from '../layouts/Layout.astro';
       };
       // Primary: the dedicated banks route.
       try {
-        const res = await liveFetch('/api/agent/memory-banks?top=4');
+        const res = await liveFetch('/api/agent/memory-banks?top=4', { headers: authHeaders() });
         if (res.ok) {
           const data = await res.json();
           render(data.banks || [], data.total, data.cap, data.peers || []);
