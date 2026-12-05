@@ -40,6 +40,9 @@ const STATE_FILE = path.join(DATA_DIR, 'state.json');
 const SNAP_FILE = path.join(DATA_DIR, 'snapshots.jsonl');
 const EVENTS_FILE = path.join(DATA_DIR, 'events.jsonl');
 const HEARTBEAT_FILE = path.join(DATA_DIR, 'heartbeat.json');
+// Contract-safety snapshots (GoPlus + rugcheck). Kept beside the state so a
+// watched token shows the same verdict the memecoin terminal would give it.
+const SAFETY_FILE = path.join(DATA_DIR, 'safety.json');
 const HOLDERS_CACHE_FILE = path.join(DATA_DIR, 'holders-cache.json');
 // Holder concentration moves slowly, and the free endpoints rate-limit the
 // largest-accounts call per method. Re-poll it on its own clock instead of
@@ -415,6 +418,48 @@ function watchlist() {
   return SEED_WATCHLIST;
 }
 
+// ---- contract safety ----------------------------------------------------
+// Why: the watcher scores price, cadence and holder concentration, but none of
+// those can tell you the contract will refuse your sell. This reads GoPlus +
+// rugcheck once per token and keeps the verdict beside the state.
+//
+// It runs FIRE-AND-FORGET from addToken so the watch call stays synchronous and
+// a slow safety source can never delay or block a watch (§49 — nothing that
+// works today changes shape). A verdict that has not landed reads as null.
+const _safetyCache = new Map();
+
+async function refreshSafety(address) {
+  const mint = String(address || '').trim();
+  if (!mint) return null;
+  try {
+    const v = await require('./tokenSafety').check('solana', mint);
+    const snap = {
+      verdict: v.verdict,
+      score: v.score,
+      blockers: (v.blockers || []).map((b) => b.code),
+      warnings: (v.warnings || []).map((w) => w.code),
+      checkedAt: v.checkedAt,
+    };
+    _safetyCache.set(mint, snap);
+    const all = readJson(SAFETY_FILE, {}) || {};
+    all[mint] = snap;
+    writeJsonAtomic(SAFETY_FILE, all);
+    return snap;
+  } catch {
+    return null;
+  }
+}
+
+function safetyOf(address) {
+  const mint = String(address || '').trim();
+  if (!mint) return null;
+  if (_safetyCache.has(mint)) return _safetyCache.get(mint);
+  const all = readJson(SAFETY_FILE, {}) || {};
+  const snap = all[mint] || null;
+  if (snap) _safetyCache.set(mint, snap);
+  return snap;
+}
+
 function addToken({ address, label, watchAccounts }) {
   const mint = String(address || '').trim();
   if (!/^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(mint)) {
@@ -430,6 +475,9 @@ function addToken({ address, label, watchAccounts }) {
   };
   list.push(token);
   writeJsonAtomic(WATCHLIST_FILE, list);
+  // Fire-and-forget: the watch is recorded now, the contract verdict lands on
+  // the next read. Never awaited — a slow source must not delay the add.
+  refreshSafety(mint).catch(() => { /* verdict stays null, watch still works */ });
   return { added: true, token };
 }
 
@@ -467,6 +515,7 @@ function status() {
       gapMedianSec: s && s.cadence ? s.cadence.gapMedianSec : null,
       top1Pct: s && s.concentration ? s.concentration.top1Pct : null,
       top10Pct: s && s.concentration ? s.concentration.top10Pct : null,
+      safety: safetyOf(cfg.address),
       accounts: s ? s.accounts : [],
     };
   });
@@ -515,7 +564,7 @@ function tokenDetail(address) {
         top1Pct: s.concentration ? s.concentration.top1Pct : null,
       }));
   } catch { /* no history */ }
-  return { latest, history };
+  return { latest, history, safety: safetyOf(mint) };
 }
 
 function alerts(limit) {
@@ -622,5 +671,8 @@ module.exports = {
   _concentrationFor: concentrationFor,
   addToken,
   removeToken,
+  // contract safety (GoPlus + rugcheck): the stored verdict, and a refresh
+  safetyOf,
+  refreshSafety,
   DATA_DIR,
 };

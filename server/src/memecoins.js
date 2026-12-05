@@ -32,6 +32,7 @@
 
 const fs = require('fs');
 const path = require('path');
+const tokenSafety = require('./tokenSafety');
 
 const DATA_DIR = path.join(__dirname, '..', 'data', 'memecoins');
 const WATCH_FILE = path.join(DATA_DIR, 'watch.json');
@@ -293,12 +294,21 @@ async function addWatch(body) {
   if (!chain || !address) throw new Error('chain and address required');
   const list = getWatch();
   if (list.some((w) => w.chain === chain && w.address === address)) return { ok: true, dupe: true, watch: list };
+  // Watching is read-only, so a risky contract is recorded rather than refused —
+  // the verdict rides along on the row so the list shows what it is. A check
+  // that cannot reach a source records 'unknown' and never blocks the add.
+  let safety = null;
+  try {
+    const v = await tokenSafety.check(chain, address);
+    safety = { verdict: v.verdict, score: v.score, blockers: (v.blockers || []).map((x) => x.code), checkedAt: v.checkedAt };
+  } catch { /* degrade: watch still works */ }
   const row = {
     id: newId('w'),
     chain,
     address,
     symbol: String(b.symbol || '').trim().slice(0, 24) || null,
     addedAt: new Date().toISOString(),
+    ...(safety ? { safety } : {}),
   };
   const next = [row, ...list].slice(0, 500);
   writeJsonAtomic(WATCH_FILE, next);
@@ -333,14 +343,51 @@ function getPositions() {
   const arr = readJson(POS_FILE, []);
   return Array.isArray(arr) ? arr : [];
 }
-function addPosition(body) {
+// Opening a position is the only place money actually leaves, so this is the
+// one write that consults the contract. A contract that can take the buy and
+// refuse the sell (live mint/freeze authority, honeypot, pausable transfers,
+// unlocked LP) is REFUSED unless the operator passes forceRisk:true and the
+// row records that they did. A source that will not answer is 'unknown' and
+// never blocks — our own network failure must not stop the owner trading.
+async function addPosition(body) {
   const v = validatePositionInput(body);
   if (!v.ok) throw new Error(v.error);
+  const b = body || {};
+
+  let safety = null;
+  try {
+    safety = await tokenSafety.check(v.value.chain, v.value.address);
+  } catch { /* degrade to no verdict */ }
+
+  const forced = b.forceRisk === true;
+  if (safety && safety.verdict === 'danger' && !forced) {
+    const why = (safety.blockers || []).map((x) => x.label).join('; ') || 'blocking risk';
+    const err = new Error('Refused — this contract can take the money: ' + why +
+      '. Re-send with forceRisk:true only if you accept that the exit can be switched off.');
+    err.code = 'SAFETY_BLOCK';
+    err.safety = safety;
+    err.status = 400;
+    throw err;
+  }
+
   const list = getPositions();
-  const row = { id: newId('p'), ...v.value, openedAt: new Date().toISOString() };
+  const row = {
+    id: newId('p'),
+    ...v.value,
+    openedAt: new Date().toISOString(),
+    ...(safety ? {
+      safety: {
+        verdict: safety.verdict,
+        score: safety.score,
+        blockers: (safety.blockers || []).map((x) => x.code),
+        checkedAt: safety.checkedAt,
+        ...(forced ? { forced: true } : {}),
+      },
+    } : {}),
+  };
   const next = [row, ...list].slice(0, 1000);
   writeJsonAtomic(POS_FILE, next);
-  return { ok: true, added: row };
+  return { ok: true, added: row, ...(safety ? { safety: { verdict: safety.verdict, score: safety.score, blockers: safety.blockers } } : {}) };
 }
 function removePosition(id) {
   const list = getPositions();
@@ -465,6 +512,14 @@ function mount(app, opts) {
   app.get('/api/admin/memecoins/search', gate, whenEnabled, j(async (req) => ({ at: new Date().toISOString(), tokens: await search(req.query.q, req.query.limit) })));
   app.get('/api/admin/memecoins/token', gate, whenEnabled, j(async (req) => ({ at: new Date().toISOString(), pairs: await token(req.query.chain, req.query.address) })));
   app.get('/api/admin/memecoins/quote', gate, whenEnabled, j(async (req) => ({ at: new Date().toISOString(), quote: await quote(req.query) })));
+  // Pre-buy contract safety. Deliberately NOT behind whenEnabled: the switch
+  // parks heavy polling while the host is busy, but this is two small reads and
+  // it must be available exactly when you are about to buy. `?force=1` bypasses
+  // the 60 s cache.
+  app.get('/api/admin/memecoins/safety', gate, j(async (req) => ({
+    at: new Date().toISOString(),
+    safety: await tokenSafety.check(req.query.chain, req.query.address, { force: String(req.query.force || '') === '1' }),
+  })));
   app.get('/api/admin/memecoins/watch', gate, whenEnabled, j(async () => ({ at: new Date().toISOString(), watch: await watchWithPrices() })));
   app.post('/api/admin/memecoins/watch', gate, whenEnabled, j(async (req) => addWatch(req.body)));
   app.delete('/api/admin/memecoins/watch/:id', gate, whenEnabled, j(async (req) => removeWatch(req.params.id)));
@@ -493,4 +548,6 @@ module.exports = {
   positionsMarked,
   getWatch,
   getPositions,
+  // contract safety (GoPlus + rugcheck): used here and by the kimchi watcher
+  checkSafety: tokenSafety.check,
 };

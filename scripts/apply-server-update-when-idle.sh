@@ -69,14 +69,16 @@ python3 - "$BASE" <<'PY' >>"$LOG" 2>&1
 import json, os, sys, urllib.request
 base = sys.argv[1]
 key = (json.load(open(os.path.expanduser('~/.hakster/config.json'))) or {}).get('ownerApiKey') or ''
-for path in ('/api/admin/spend-projection', '/api/admin/profit-live'):
+for path in ('/api/admin/spend-projection', '/api/admin/profit-live',
+             '/api/admin/memecoins/safety?chain=solana&address=DezXAZ8z7PnrnRJjz3wXBoRgixCa6xjnB7YaB1pPB263'):
     req = urllib.request.Request(base + path, headers={'X-Api-Key': key})
     try:
         with urllib.request.urlopen(req, timeout=15) as r:
             body = json.loads(r.read().decode() or '{}')
         print(path, '->', r.status,
               'ok=', body.get('ok'),
-              'rows=', (body.get('projection') or {}).get('rows') or body.get('rows'))
+              'rows=', (body.get('projection') or {}).get('rows') or body.get('rows'),
+              'verdict=', (body.get('safety') or {}).get('verdict'))
     except Exception as e:
         print(path, '-> failed:', type(e).__name__,
               getattr(e, 'code', ''), e)

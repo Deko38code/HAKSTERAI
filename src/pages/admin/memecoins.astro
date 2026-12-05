@@ -62,6 +62,23 @@ import Layout from '../../layouts/Layout.astro';
     .mc-links a:hover{border-color:#7c3aed;color:#fff;}
     .mc-act{display:flex;gap:8px;margin-top:12px;flex-wrap:wrap;}
     .mc-act button{font-size:12px;padding:8px 12px;min-height:40px;}
+    /* contract safety — reads the token contract, not the chart */
+    .mc-safety{margin-top:12px;padding:11px 12px;border:1px solid #1a1a28;border-radius:11px;background:#0b0b12;}
+    .mc-safety .hd{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:8px;}
+    .mc-safety .badge{font:700 10.5px/1 ui-monospace,monospace;letter-spacing:.06em;text-transform:uppercase;padding:5px 9px;border-radius:999px;border:1px solid;}
+    .mc-safety .badge.danger{color:#fca5a5;border-color:#5c2530;background:#2a0f14;}
+    .mc-safety .badge.caution{color:#fcd34d;border-color:#5c4a1f;background:#241d08;}
+    .mc-safety .badge.safe{color:#6ee7b7;border-color:#1d5c46;background:#07231b;}
+    .mc-safety .badge.unknown{color:#94a3b8;border-color:#2a2a3a;background:#141422;}
+    .mc-safety .hd .lb{font-size:11px;color:#64748b;}
+    .mc-safety .score{margin-left:auto;font:700 12px/1 ui-monospace,monospace;color:#94a3b8;}
+    .mc-safety ul{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:5px;}
+    .mc-safety li{font-size:12px;line-height:1.35;display:flex;gap:6px;align-items:flex-start;word-break:break-word;}
+    .mc-safety li b{font-weight:700;}
+    .mc-safety li.block{color:#fca5a5;}
+    .mc-safety li.warn{color:#fcd34d;}
+    .mc-safety .note{font-size:11.5px;color:#94a3b8;margin-top:8px;line-height:1.4;}
+    .mc-safety .pending{font-size:11.5px;color:#94a3b8;line-height:1.4;}
     /* positions */
     .mc-pos{display:grid;grid-template-columns:1.4fr .9fr .9fr 1fr 1fr 40px;gap:10px;align-items:center;
       padding:10px 12px;border:1px solid #1a1a28;border-radius:11px;background:#0b0b12;margin-bottom:8px;font:500 12.5px/1.3 ui-monospace,monospace;font-variant-numeric:tabular-nums;}
@@ -289,12 +306,62 @@ import Layout from '../../layouts/Layout.astro';
         + '</div>'
         + '<div class="mc-bars">' + barRow('5m', chg.m5) + barRow('1h', chg.h1) + barRow('6h', chg.h6) + barRow('24h', chg.h24) + '</div>'
         + '<div class="mc-links">' + links.join('') + '</div>'
+        + '<div class="mc-safety" id="mc-safety"><div class="pending">Reading the contract…</div></div>'
         + '<div class="mc-act">'
         + '<button class="mc-btn ghost" id="mc-addwatch" type="button">☆ Watch</button>'
         + '<button class="mc-btn" id="mc-openpos" type="button">＋ Position</button>'
         + '</div>';
       $('mc-addwatch').addEventListener('click', () => addWatch(t));
       $('mc-openpos').addEventListener('click', () => openPosition(t));
+      loadSafety(t);
+    }
+
+    // The contract decides whether a buy can ever become a sell. This panel is
+    // the reading of that contract, kept separate from the price panel so a green
+    // chart is never mistaken for a safe exit.
+    let safetyFor = null;
+
+    function safetyHtml(s) {
+      const v = (s && s.verdict) || 'unknown';
+      const label = v === 'danger' ? 'blocking risk'
+        : v === 'caution' ? 'risk flags'
+        : v === 'safe' ? 'no blocking risk found'
+        : 'unmeasured';
+      const items = [];
+      (s.blockers || []).forEach((b) => items.push(
+        '<li class="block"><b>■ ' + esc(b.label) + '</b>' + (b.detail ? '<span>— ' + esc(b.detail) + '</span>' : '') + '</li>'));
+      (s.warnings || []).forEach((w) => items.push(
+        '<li class="warn"><b>▲ ' + esc(w.label) + '</b>' + (w.detail ? '<span>— ' + esc(w.detail) + '</span>' : '') + '</li>'));
+      const sources = (s.sources || []).map((x) => x.name).join(' + ');
+      return '<div class="hd">'
+        + '<span class="badge ' + esc(v) + '">' + esc(label) + '</span>'
+        + '<span class="lb">contract safety' + (sources ? ' · ' + esc(sources) : '') + '</span>'
+        + '<span class="score">' + (typeof s.score === 'number' ? 'score ' + s.score + '/100' : '') + '</span>'
+        + '</div>'
+        + (items.length ? '<ul>' + items.join('') + '</ul>' : '')
+        + (s.note ? '<div class="note">' + esc(s.note) + '</div>' : '');
+    }
+
+    async function loadSafety(t) {
+      safetyFor = null;
+      const el = $('mc-safety');
+      if (!el) return;
+      try {
+        const d = await api('/api/admin/memecoins/safety?chain=' + encodeURIComponent(t.chain) + '&address=' + encodeURIComponent(t.address));
+        // A slower answer for a token the operator has already clicked past must
+        // not paint over the current one.
+        if (!selected || selected.address !== t.address || selected.chain !== t.chain) return;
+        safetyFor = d.safety || null;
+        el.innerHTML = safetyFor ? safetyHtml(safetyFor)
+          : '<div class="pending">No safety reading came back — treat this token as unmeasured.</div>';
+      } catch (e) {
+        // The route ships with this build; a running server that predates it
+        // answers 404. Say that plainly rather than showing a blank panel or,
+        // worse, an all-clear the check never produced (§13, §50.1).
+        if (!selected || selected.address !== t.address) return;
+        el.innerHTML = '<div class="pending">Contract check not available from the running server (' + esc(e.message)
+          + '). It is live once the server picks up this build — until then, treat this token as unmeasured and size accordingly.</div>';
+      }
     }
 
     async function loadTrending() {
@@ -351,9 +418,24 @@ import Layout from '../../layouts/Layout.astro';
       if (qty == null) return;
       const entry = prompt('Your entry price in USD per token:');
       if (entry == null) return;
-      postJson('/api/admin/memecoins/positions', { chain: t.chain, address: t.address, symbol: t.symbol, qty: qty, entryPriceUsd: entry })
+      // A blocking contract risk is shown in the operator's own words before the
+      // position is recorded, and the override is sent explicitly. The server
+      // enforces the same rule, so this dialog is a courtesy, not the gate.
+      let force = false;
+      const s = safetyFor;
+      if (s && s.verdict === 'danger') {
+        const why = (s.blockers || []).map((b) => '• ' + b.label).join('\n');
+        if (!confirm('BLOCKING RISK on ' + (t.symbol || 'this token') + '\n\n' + why
+          + '\n\n' + (s.note || '')
+          + '\n\nRecord the position anyway? Only if you accept that the exit can be switched off.')) {
+          $('mc-status').textContent = 'Position not recorded — blocking contract risk.';
+          return;
+        }
+        force = true;
+      }
+      postJson('/api/admin/memecoins/positions', { chain: t.chain, address: t.address, symbol: t.symbol, qty: qty, entryPriceUsd: entry, forceRisk: force })
         .then(() => loadPositions())
-        .catch((e) => { $('mc-status').textContent = 'Position failed: ' + e.message; });
+        .catch((e) => { $('mc-status').textContent = 'Position refused: ' + e.message; });
     }
 
     async function loadPositions() {
