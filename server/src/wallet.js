@@ -78,6 +78,9 @@ async function tokenBalances(chainKey, address, tokens) {
   const output = [];
   for (const token of tokens.slice(0, 20)) {
     if (!token || typeof token !== 'object' || typeof token.symbol !== 'string' || !Number.isInteger(token.decimals) || token.decimals < 0) continue;
+    // A caller-supplied symbol is echoed back in the JSON, so cap it: an unbounded
+    // string would let one entry inflate the response (codex review, 2026-12-05).
+    const symbol = token.symbol.trim().slice(0, 32);
     let tokenAddress;
     try {
       tokenAddress = normalizeAddress(token.address);
@@ -89,9 +92,9 @@ async function tokenBalances(chainKey, address, tokens) {
       const result = await rpc(chainKey, 'eth_call', [{ to: tokenAddress, data }, 'latest']);
       if (typeof result !== 'string' || !/^0x[0-9a-fA-F]+$/.test(result)) throw new Error('invalid token balance result');
       const raw = BigInt(result).toString();
-      output.push({ address: tokenAddress, symbol: token.symbol, decimals: token.decimals, raw, formatted: formatUnits(BigInt(raw), token.decimals) });
+      output.push({ address: tokenAddress, symbol, decimals: token.decimals, raw, formatted: formatUnits(BigInt(raw), token.decimals) });
     } catch (_) {
-      output.push({ address: tokenAddress, symbol: token.symbol, decimals: token.decimals, raw: null, formatted: null, error: true });
+      output.push({ address: tokenAddress, symbol, decimals: token.decimals, raw: null, formatted: null, error: true });
     }
   }
   return output;
