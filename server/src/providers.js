@@ -231,6 +231,8 @@ Object.assign(PROVIDERS, {
   'llm7-3': { name: 'LLM7-3 (DeepSeek-V4-Flash)', baseURL: 'https://api.llm7.io/v1', defaultModel: 'deepseek-v4-flash', apiKey: _pk('llm7-3') || process.env.LLM7_3_API_KEY, type: 'openai-compat' },
   'llm7-4': { name: 'LLM7-4 (DeepSeek-V4-Flash)', baseURL: 'https://api.llm7.io/v1', defaultModel: 'deepseek-v4-flash', apiKey: _pk('llm7-4') || process.env.LLM7_4_API_KEY, type: 'openai-compat' },
   'llm7-5': { name: 'LLM7-5 (DeepSeek-V4-Flash)', baseURL: 'https://api.llm7.io/v1', defaultModel: 'deepseek-v4-flash', apiKey: _pk('llm7-5') || process.env.LLM7_5_API_KEY, type: 'openai-compat' },
+  // 6th LLM7 slot — defined but NOT in WATERFALL_ORDER until one real call proves it (§46.4).
+  'llm7-6': { name: 'LLM7-6 (DeepSeek-V4-Flash)', baseURL: 'https://api.llm7.io/v1', defaultModel: 'deepseek-v4-flash', apiKey: _pk('llm7-6') || process.env.LLM7_6_API_KEY, apiKeyEnv: 'LLM7_6_API_KEY', type: 'openai-compat' },
   // 2 Mistral keys
   mistral:  { name: 'Mistral Large', baseURL: 'https://api.mistral.ai/v1', defaultModel: 'mistral-large-latest', apiKey: _pk('mistral') || process.env.MISTRAL_API_KEY, type: 'openai-compat' },
   mistral2: { name: 'Mistral Large 2', baseURL: 'https://api.mistral.ai/v1', defaultModel: 'mistral-large-latest', apiKey: _pk('mistral2') || process.env.MISTRAL2_API_KEY, type: 'openai-compat' },
