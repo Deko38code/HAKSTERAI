@@ -12,6 +12,7 @@
  *   node scripts/llm7-lane-probe.cjs                 # lane 6 (LLM7_6_API_KEY)
  *   node scripts/llm7-lane-probe.cjs --lane 1        # LLM7_API_KEY
  *   node scripts/llm7-lane-probe.cjs --var NAME      # explicit env-var name
+ *   node scripts/llm7-lane-probe.cjs --model ID      # override the model id
  *
  * Exit: 0 proven · 3 key not set · 4 call failed · 2 usage error
  */
@@ -25,14 +26,15 @@ const BASE = 'https://api.llm7.io/v1';
 const MODEL = 'deepseek-v4-flash';
 
 function parseArgs(argv) {
-  const out = { lane: '6', varName: null, envFile: DEFAULT_ENV };
+  const out = { lane: '6', varName: null, envFile: DEFAULT_ENV, model: MODEL };
   for (let i = 2; i < argv.length; i++) {
     const a = argv[i];
     if (a === '--lane') out.lane = String(argv[++i] || '');
     else if (a === '--var') out.varName = argv[++i] || '';
     else if (a === '--env') out.envFile = argv[++i] || '';
+    else if (a === '--model') out.model = argv[++i] || MODEL;
     else {
-      console.error('usage: llm7-lane-probe.cjs [--lane N] [--var NAME] [--env PATH]');
+      console.error('usage: llm7-lane-probe.cjs [--lane N] [--var NAME] [--env PATH] [--model ID]');
       process.exit(2);
     }
   }
@@ -89,7 +91,7 @@ async function main() {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${got.value}` },
       body: JSON.stringify({
-        model: MODEL,
+        model: args.model,
         max_tokens: 24,
         temperature: 0,
         messages: [{ role: 'user', content: 'Reply with the single word: ready' }],
@@ -107,6 +109,9 @@ async function main() {
   if (!res.ok) {
     const msg = (body && (body.error?.message || body.error || body.message)) || text.slice(0, 200);
     console.log(`✗ ${laneId} ${varName}: HTTP ${res.status} in ${ms} ms — ${String(msg).replace(/\s+/g, ' ').slice(0, 200)}`);
+    if (res.status === 400 && /model .*unavailable/i.test(String(msg))) {
+      console.log(`  the id "${args.model}" is not served right now — retry with --model <id> from GET ${BASE}/models`);
+    }
     process.exit(4);
   }
 
@@ -119,7 +124,7 @@ async function main() {
 
   const u = (body && body.usage) || {};
   console.log(`✓ ${laneId} ${varName}: HTTP ${res.status} in ${ms} ms`);
-  console.log(`  model ${body.model || MODEL} · reply ${JSON.stringify(String(content).trim().slice(0, 60))}`);
+  console.log(`  model ${body.model || args.model} · reply ${JSON.stringify(String(content).trim().slice(0, 60))}`);
   if (u.total_tokens != null) {
     console.log(`  tokens in ${u.prompt_tokens ?? '?'} · out ${u.completion_tokens ?? '?'} · total ${u.total_tokens}`);
   }
