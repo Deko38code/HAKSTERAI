@@ -165,7 +165,7 @@ const haksterBuildId = typeof __HAKSTER_BUILD_ID__ !== 'undefined' ? __HAKSTER_B
             wrap.appendChild(name);
             const sub = doc.createElement('small');
             sub.className = 'hk-sub';
-            sub.innerHTML = 'a part of <b>Phantom-IDE</b>';
+            sub.innerHTML = 'a part of <b>Phantom-IDE</b> <span aria-hidden="true" style="display:inline-block;line-height:1;vertical-align:-1px;margin-left:3px;color:#00ff41;filter:drop-shadow(0 0 4px rgba(0,255,65,.85)) drop-shadow(0 0 9px rgba(0,255,65,.45))">&#128123;</span>';
             wrap.appendChild(sub);
           }
         } catch (e) { /* frame not ready yet — the load listener retries */ }
