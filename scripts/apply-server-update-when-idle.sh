@@ -18,25 +18,46 @@ BASE=http://127.0.0.1:3580
 
 old=$(curl -s --max-time 5 "$BASE/api/version" \
   | python3 -c 'import sys,json;print(json.load(sys.stdin)["server"]["build"])' 2>/dev/null)
-say "armed: waiting for the live turn to close (running server build ${old:-unknown})"
+say "armed: waiting for the server to be idle (build ${old:-unknown}; idle needs no live request, no CLI attached, 60 s quiet)"
 
-idle=0
+# The gate is the server's OWN `idle`, not a guess from one field. `idle` is
+# true only when no live request is open, the process is past its 90 s minimum
+# uptime, no CLI has polled for 25 s, and 60 s have passed since the last long
+# request ended. Checking only `holdReason != "live request open"` (what this
+# script used to do) treated "CLI session attached" as open, and applyNow() does
+# not re-check — so it would have bounced the process under an attached CLI
+# (§45.2). Wait for the real gate.
+ready=0
+line=""
 for _ in $(seq 1 200); do            # ~10 min at 3 s
-  hr=$(curl -s --max-time 5 "$BASE/api/version" \
-    | python3 -c 'import sys,json;print(json.load(sys.stdin)["server"].get("holdReason") or "")' 2>/dev/null)
-  if [ "$hr" != "live request open" ]; then idle=$((idle + 1)); else idle=0; fi
-  [ "$idle" -ge 3 ] && break
+  line=$(curl -s --max-time 5 "$BASE/api/version" \
+    | python3 -c 'import sys,json;s=json.load(sys.stdin).get("server") or {};print(("1" if s.get("idle") else "0") + " " + (s.get("holdReason") or "open"))' 2>/dev/null)
+  case "$line" in
+    1\ *) ready=$((ready + 1)) ;;
+    *)     ready=0 ;;
+  esac
+  [ "$ready" -ge 3 ] && break
   sleep 3
 done
-if [ "$idle" -lt 3 ]; then
-  say "gave up: a live request stayed open for 10 min — nothing applied"
+if [ "$ready" -lt 3 ]; then
+  say "gave up: the gate never opened for 9 s (last: ${line:-no answer}) — nothing applied"
   exit 0
 fi
 
-say "gate open (no live request for 9 s) — requesting the apply"
+say "gate open (idle for 9 s, no CLI attached) — requesting the apply"
 python3 - "$BASE" <<'PY' >>"$LOG" 2>&1
 import json, os, sys, urllib.request
 base = sys.argv[1]
+# Last check before anything is asked of the server: a CLI that attached during
+# the wait cancels the apply outright rather than merely delaying it (§32.3,
+# §45.2). The attempt is not consumed, and the idle auto-apply still lands it in
+# the first genuinely quiet window.
+with urllib.request.urlopen(base + '/api/version', timeout=5) as r:
+    st = (json.loads(r.read().decode() or '{}') or {}).get('server') or {}
+if not st.get('idle'):
+    print('cancelled at the last check: idle=', st.get('idle'),
+          'cliAttached=', st.get('cliAttached'), 'holdReason=', st.get('holdReason'))
+    raise SystemExit(0)
 key = (json.load(open(os.path.expanduser('~/.hakster/config.json'))) or {}).get('ownerApiKey') or ''
 req = urllib.request.Request(
     base + '/api/admin/apply-server-update', data=b'{}', method='POST',
