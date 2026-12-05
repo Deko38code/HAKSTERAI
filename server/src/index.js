@@ -124,9 +124,36 @@ async function admitStreamingRun(req, res) {
   let releaseFn = null;
   let released = false;
   let clientGone = false;
+  // ── The queue is announced, never silent ─────────────────────────────
+  // While a turn is queued the client's own idle timer is running. A quiet
+  // queue therefore reads as a dead server and the CLI abandons the turn at
+  // 5 min (DEFAULT_TIMEOUT_MS), which is itself what stacked work on a box
+  // that was already constrained (measured 2026-12-05: gate pinned to
+  // effectiveMaxConcurrent 1, maxWaitMs 300000 — the queue window and the
+  // CLI's silence window were the same 5 minutes). The wait is put on the
+  // phase line the client already renders, so a queued turn says it is
+  // queued instead of looking like a timeout.
+  let queueBeat = null;
+  const stopQueueBeat = () => {
+    if (!queueBeat) return;
+    clearInterval(queueBeat);
+    queueBeat = null;
+  };
+  const startQueueBeat = () => {
+    if (queueBeat) return;
+    queueBeat = setInterval(() => {
+      if (res.writableEnded || res.destroyed) { stopQueueBeat(); return; }
+      try {
+        const st = agentRunGate.state();
+        res.write(`data: ${JSON.stringify({ type: 'phase', phase: `QUEUED · ${st.active}/${st.effectiveMaxConcurrent} running, ${st.queued} ahead` })}\n\n`);
+      } catch { stopQueueBeat(); }
+    }, 20000);
+    if (queueBeat.unref) queueBeat.unref();
+  };
   const release = () => {
     if (released || !releaseFn) return;
     released = true;
+    stopQueueBeat();
     try { releaseFn(); } catch { /* the gate keeps its own count */ }
   };
   res.on('close', () => { clientGone = true; release(); });
@@ -136,6 +163,7 @@ async function admitStreamingRun(req, res) {
       userId: (req.user && req.user.id) || null,
       onQueued: ({ ahead, active, maxConcurrent, effectiveMax }) => {
         if (res.writableEnded || res.destroyed) return;
+        startQueueBeat();
         try {
           // `max` stays the hardware ceiling the client already knows; the cap
           // actually in force is reported alongside it so a shorter queue under
@@ -150,6 +178,7 @@ async function admitStreamingRun(req, res) {
       },
     });
   } catch (gateErr) {
+    stopQueueBeat();
     try {
       res.write(`data: ${JSON.stringify({ type: 'error', error: gateErr.message, code: gateErr.code || 'busy' })}\n\n`);
       res.write('data: [DONE]\n\n');
@@ -157,6 +186,7 @@ async function admitStreamingRun(req, res) {
     try { res.end(); } catch { /* already ended */ }
     return false;
   }
+  stopQueueBeat();
   // The client left while queued: hand the slot straight back, do no work.
   if (clientGone) { release(); return false; }
   return true;
