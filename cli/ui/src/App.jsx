@@ -7,6 +7,7 @@ import { TextAttributes } from '@opentui/core';
 import AdRailSlot from './components/DockAd.jsx';
 import ApprovalPrompt from './components/ApprovalPrompt.jsx';
 import DangerPasswordPrompt from './components/DangerPasswordPrompt.jsx';
+import { selectionText } from './utils/selection.js';
 import { clearDangerPassword, dangerPasswordState, setDangerPassword } from './utils/danger-password.js';
 import SecretPrompt from './components/SecretPrompt.jsx';
 import { secretsState, setSecret } from './utils/secrets.js';
@@ -341,6 +342,10 @@ export default function App({ version = '0.1.0' }) {
   // a time. The running turn is never restarted and nothing typed is dropped.
   const [steerQueue, setSteerQueue] = useState([]);
   const scrollRef = useRef(null);
+  // The transcript's own box. Ctrl+C copies only what lives inside it, so a
+  // drag that runs past the right edge cannot weld the sidebar or the composer
+  // hint onto a command (utils/selection.js).
+  const transcriptBoxRef = useRef(null);
   // The dashboard and models views are scroll boxes too: a short terminal must
   // scroll the page, not push the status bar off the bottom (§ owner's
   // 2026-11-23 panel rule).
@@ -1466,9 +1471,15 @@ export default function App({ version = '0.1.0' }) {
     // Nothing selected keeps the old behaviour — Ctrl+C still quits.
     if (key.ctrl && key.name === 'c') {
       let copied = 0;
+      let hadSelection = false;
       try {
         if (renderer && renderer.hasSelection) {
-          const text = renderer.getSelection ? renderer.getSelection()?.getSelectedText?.() : '';
+          const selection = renderer.getSelection ? renderer.getSelection() : null;
+          hadSelection = !!selection;
+          // Scoped to the transcript and cleaned of chrome — a drag that runs
+          // past the card used to weld the sidebar's rails, the composer hint
+          // and the card label onto the copied command (utils/selection.js).
+          const text = selectionText(selection, transcriptBoxRef.current);
           if (text && text.length) {
             renderer.copyToClipboardOSC52(text);
             copied = text.length;
@@ -1478,8 +1489,9 @@ export default function App({ version = '0.1.0' }) {
       } catch {
         /* no selection, no clipboard — fall through and quit as before */
       }
-      if (copied) {
-        showNotice(`✔ copied ${copied} chars`);
+      // A selection is never a quit, even when every row of it was chrome.
+      if (copied || hadSelection) {
+        showNotice(copied ? `✔ copied ${copied} chars` : '✔ copied (nothing but frame — selection cleared)');
         return;
       }
       agent.abort();
@@ -2903,7 +2915,7 @@ export default function App({ version = '0.1.0' }) {
                 (owner, 2026-11-25: the input bar must start at the bottom, never
                 mid-screen), so leftover rows become transcript space instead of
                 a gap under the status bar. */}
-            <box style={{ flexGrow: 1, flexShrink: 0, overflow: 'hidden' }}>
+            <box ref={transcriptBoxRef} style={{ flexGrow: 1, flexShrink: 0, overflow: 'hidden' }}>
               <Transcript
                 messages={agent.messages}
                 dropped={agent.droppedTurns}

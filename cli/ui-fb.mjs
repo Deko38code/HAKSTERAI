@@ -167,11 +167,11 @@ var require_terminal_safe_text = __commonJS({
     var OSC = /(?:\x1b\]|\x9d)[\s\S]*?(?:\x07|\x1b\\|\x9c|$)/g;
     var STRING_COMMAND = /(?:\x1b[PX^_]|[\x90\x98\x9e\x9f])[\s\S]*?(?:\x1b\\|\x07|\x9c|$)/g;
     var SHORT_ESCAPE = /\x1b[\x20-\x2f]*[\x30-\x7e]?/g;
-    var CONTROL = /[\x00-\x08\x0b-\x1f\x7f-\x9f]/g;
+    var CONTROL2 = /[\x00-\x08\x0b-\x1f\x7f-\x9f]/g;
     var DEFAULT_IGNORABLE = /[\u00ad\u034f\u061c\u115f\u1160\u17b4\u17b5\u180b-\u180f\u200b-\u200f\u202a-\u202e\u2060-\u206f\u3164\ufe00-\ufe0f\ufeff\uffa0\ufff0-\ufffb\u{1bca0}-\u{1bca3}\u{1d173}-\u{1d17a}\u{e0000}-\u{e0fff}]/gu;
     function sanitizeTerminalText(input) {
       if (typeof input !== "string" || input === "") return typeof input === "string" ? input : "";
-      return input.replace(OSC, "").replace(STRING_COMMAND, "").replace(CSI, "").replace(SHORT_ESCAPE, "").replace(DEFAULT_IGNORABLE, "").replace(/\r\n?/g, "\n").replace(/\t/g, "  ").replace(CONTROL, "");
+      return input.replace(OSC, "").replace(STRING_COMMAND, "").replace(CSI, "").replace(SHORT_ESCAPE, "").replace(DEFAULT_IGNORABLE, "").replace(/\r\n?/g, "\n").replace(/\t/g, "  ").replace(CONTROL2, "");
     }
     function sanitizeTerminalOutput(input) {
       if (typeof input !== "string" || input === "") return input;
@@ -197,7 +197,7 @@ var require_terminal_safe_text = __commonJS({
       sanitizeTerminalOutput,
       sanitizeTerminalStrings,
       // exported for tests
-      _patterns: { CSI, OSC, STRING_COMMAND, SHORT_ESCAPE, CONTROL, DEFAULT_IGNORABLE }
+      _patterns: { CSI, OSC, STRING_COMMAND, SHORT_ESCAPE, CONTROL: CONTROL2, DEFAULT_IGNORABLE }
     };
   }
 });
@@ -2515,6 +2515,50 @@ function DangerPasswordPrompt({ width = 60, onSave, onCancel }) {
   );
 }
 
+// src/utils/selection.js
+var ANSI = /\x1b(?:\[[0-9;?]*[ -/]*[@-~]|\][^\x07\x1b]*(?:\x07|\x1b\\)|[@-Z\\-_])/g;
+var CONTROL = /[\x00-\x08\x0b\x0c\x0e-\x1f\x7f-\x9f]/g;
+var DECORATION_ONLY = /^[\s│┃║┆┇╎╏|¦▏▕─━═╭╮╰╯┌┐└┘├┤┬┴┼╔╗╚╝╠╣╦╩╬█▌▐░▒▓▄▀▬●•·…]+$/u;
+var CARD_LABEL = /^(?:HAKSTER-AI|you|system)(?:\s+·\s+[\d.]+\s*(?:ms|s|m|h)(?:\s+\d+\s*s)?)?$/;
+function cleanSelectionText(text) {
+  const lines = String(text == null ? "" : text).replace(ANSI, "").replace(CONTROL, "").replace(/\r\n?/g, "\n").split("\n").map((line) => line.replace(/[ \t]+$/, "")).filter((line) => !DECORATION_ONLY.test(line)).filter((line) => !CARD_LABEL.test(line.trim()));
+  while (lines.length && lines[0] === "") lines.shift();
+  while (lines.length && lines[lines.length - 1] === "") lines.pop();
+  return lines.join("\n");
+}
+function isWithin(node, root2) {
+  if (!root2) return false;
+  let cur = node;
+  for (let depth = 0; cur && depth < 500; depth += 1) {
+    if (cur === root2) return true;
+    cur = cur.parent;
+  }
+  return false;
+}
+function joinedSelectionText(renderables) {
+  const byRow = /* @__PURE__ */ new Map();
+  const list = (Array.isArray(renderables) ? renderables : []).filter((r) => r && !r.isDestroyed).slice().sort((a, b) => a.y !== b.y ? a.y - b.y : a.x - b.x);
+  for (const r of list) {
+    const text = typeof r.getSelectedText === "function" ? r.getSelectedText() : "";
+    if (!text) continue;
+    String(text).split("\n").forEach((line, index) => {
+      const y = r.y + index;
+      const row = byRow.get(y) || [];
+      row.push({ x: r.x, text: line });
+      byRow.set(y, row);
+    });
+  }
+  return [...byRow.entries()].sort(([leftY], [rightY]) => leftY - rightY).map(([, row]) => row.sort((left, right) => left.x - right.x).map((seg) => seg.text).join("")).join("\n");
+}
+function selectionText(selection, root2) {
+  const raw = selection && typeof selection.getSelectedText === "function" ? selection.getSelectedText() || "" : "";
+  if (!selection || !root2) return cleanSelectionText(raw);
+  const all = Array.isArray(selection.selectedRenderables) ? selection.selectedRenderables : [];
+  const own = all.filter((r) => isWithin(r, root2));
+  if (!own.length) return cleanSelectionText(raw);
+  return cleanSelectionText(joinedSelectionText(own));
+}
+
 // src/components/SecretPrompt.jsx
 import React5, { useState as useState4 } from "react";
 import { useKeyboard as useKeyboard4 } from "@opentui/react";
@@ -2810,10 +2854,10 @@ function composerRows(text, columns, maxRows = 6) {
 }
 
 // src/utils/paste.js
-var ANSI = /\x1b(?:\[[0-9;?]*[ -/]*[@-~]|\][^\x07\x1b]*(?:\x07|\x1b\\)|[@-Z\\-_])/g;
+var ANSI2 = /\x1b(?:\[[0-9;?]*[ -/]*[@-~]|\][^\x07\x1b]*(?:\x07|\x1b\\)|[@-Z\\-_])/g;
 function pasteText(event) {
   const raw = typeof event === "string" ? event : typeof event?.text === "string" ? event.text : Buffer.from(event?.bytes || []).toString("utf8");
-  return String(raw || "").replace(ANSI, "").replace(/\r\n?/g, "\n");
+  return String(raw || "").replace(ANSI2, "").replace(/\r\n?/g, "\n");
 }
 
 // src/components/Composer.jsx
@@ -9145,6 +9189,7 @@ function App({ version = "0.1.0" }) {
   const [attachment, setAttachment] = useState22(null);
   const [steerQueue, setSteerQueue] = useState22([]);
   const scrollRef = useRef17(null);
+  const transcriptBoxRef = useRef17(null);
   const dashRef = useRef17(null);
   const usageRef = useRef17(null);
   const debugRef = useRef17(null);
@@ -9944,9 +9989,12 @@ function App({ version = "0.1.0" }) {
     }
     if (key.ctrl && key.name === "c") {
       let copied = 0;
+      let hadSelection = false;
       try {
         if (renderer2 && renderer2.hasSelection) {
-          const text = renderer2.getSelection ? renderer2.getSelection()?.getSelectedText?.() : "";
+          const selection = renderer2.getSelection ? renderer2.getSelection() : null;
+          hadSelection = !!selection;
+          const text = selectionText(selection, transcriptBoxRef.current);
           if (text && text.length) {
             renderer2.copyToClipboardOSC52(text);
             copied = text.length;
@@ -9955,8 +10003,8 @@ function App({ version = "0.1.0" }) {
         }
       } catch {
       }
-      if (copied) {
-        showNotice(`\u2714 copied ${copied} chars`);
+      if (copied || hadSelection) {
+        showNotice(copied ? `\u2714 copied ${copied} chars` : "\u2714 copied (nothing but frame \u2014 selection cleared)");
         return;
       }
       agent.abort();
@@ -11015,7 +11063,7 @@ function App({ version = "0.1.0" }) {
           }
         ) }) : null,
         notice ? /* @__PURE__ */ jsx33("box", { style: { flexShrink: 0, width: mainW }, children: /* @__PURE__ */ jsx33("text", { fg: "cyan", children: clipLine2(`\u25C6 ${notice}`, Math.max(8, mainW - 2)) }) }) : null,
-        /* @__PURE__ */ jsx33("box", { style: { flexGrow: 1, flexShrink: 0, overflow: "hidden" }, children: /* @__PURE__ */ jsx33(
+        /* @__PURE__ */ jsx33("box", { ref: transcriptBoxRef, style: { flexGrow: 1, flexShrink: 0, overflow: "hidden" }, children: /* @__PURE__ */ jsx33(
           Transcript_default,
           {
             messages: agent.messages,

@@ -24,6 +24,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { visualRows, composerRows } from '../src/utils/wrap.js';
 import { pasteText } from '../src/utils/paste.js';
+import { cleanSelectionText, selectionText, joinedSelectionText } from '../src/utils/selection.js';
 
 const uiRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const read = (rel) => fs.readFileSync(path.join(uiRoot, rel), 'utf8');
@@ -117,6 +118,87 @@ test('Ctrl+C copies a selection, and only quits with nothing selected', () => {
   const ctrlC = app.slice(start, start + 1200);
   assert.ok(ctrlC.includes('agent.abort()'), 'no selection still quits');
   assert.ok(ctrlC.indexOf('copyToClipboardOSC52') < ctrlC.indexOf('agent.abort()'), 'copy is tried first');
+});
+
+/* Owner, 2026-12-06: "fix the copy fuction in this cli picks up garbage when
+ * copying commands to store keys".
+ *
+ * Ctrl+C hands over OpenTUI's selection text, and OpenTUI joins EVERY selectable
+ * text renderable inside the drag box — same-row segments with no separator —
+ * so the card's label row, the sidebar's rails and the composer hint landed in a
+ * copied command. These pin the two rules that fix it: scope to the transcript,
+ * and strip chrome that is not content. */
+const CMD = '~/bin/secret-add META_PAGE_TOKEN --file ~/haksterAi/server/.env --replace --stdin';
+
+const node = (text, x, y, parent = null) => ({
+  text, x, y, parent,
+  getSelectedText: () => text,
+  isDestroyed: false,
+});
+const selection = (renderables) => ({
+  selectedRenderables: renderables,
+  getSelectedText: () => renderables.map((r) => r.getSelectedText()).join(''),
+});
+
+test('the cleaner keeps the command and drops the card chrome', () => {
+  const pasted = 'HAKSTER-AI · 2.1s\n│ ~/bin/secret-add META_PAGE_TOKEN │\n───\nsystem\n'
+    + '~/bin/secret-add META_PAGE_TOKEN --file ~/haksterAi/server/.env --replace --stdin   ';
+  const cleaned = cleanSelectionText(pasted);
+  // the label rows and the decoration-only row are chrome; the command is content
+  assert.equal(cleaned, '│ ~/bin/secret-add META_PAGE_TOKEN │\n'
+    + '~/bin/secret-add META_PAGE_TOKEN --file ~/haksterAi/server/.env --replace --stdin');
+  assert.ok(!cleaned.includes('HAKSTER-AI'));
+  assert.ok(!/^system$/m.test(cleaned));
+  assert.ok(!cleaned.includes('───'));
+  // a rail on the same line as content is NOT stripped — that would eat text;
+  // the scope in selectionText is what keeps a rail and a command apart.
+  assert.ok(cleaned.includes('│ ~/bin/secret-add META_PAGE_TOKEN │'));
+});
+
+test('the cleaner never eats real prose, escapes or paragraph breaks', () => {
+  const ansied = '\x1b[32mfirst paragraph\x1b[0m\n\nsecond   paragraph   ';
+  assert.equal(cleanSelectionText(ansied), 'first paragraph\n\nsecond   paragraph');
+  assert.equal(cleanSelectionText('you'), '', 'the card label "you" is chrome');
+  assert.equal(cleanSelectionText('you can run it'), 'you can run it', 'prose starting with "you" is content');
+});
+
+test('a copy is scoped to the transcript, so a side panel cannot be welded on', () => {
+  const transcript = node('', 0, 0);       // the transcript box
+  const card = node('', 0, 1, transcript); // its card wrapper
+  const cmd = node(CMD, 2, 3, card);
+  const rail = node('│ ◈ LIVE', 46, 3);    // a sibling column, outside the transcript
+  const text = selectionText(selection([cmd, rail]), transcript);
+  assert.equal(text, CMD);
+});
+
+test('a selection made outside the transcript still copies its own text', () => {
+  const transcript = node('', 0, 0);
+  const rail = node('│ ◈ LIVE', 46, 3);
+  const pane = node('▶ Output full result here', 46, 4);
+  const text = selectionText(selection([rail, pane]), transcript);
+  assert.ok(text.includes('▶ Output full result here'), 'the sidebar copy is not swallowed');
+});
+
+test('wrapped rows reassemble exactly as OpenTUI joins them', () => {
+  const a = node('~/bin/secret-add META_PAGE_TOKEN --file', 2, 2);
+  const b = node('~/haksterAi/server/.env --replace --stdin', 2, 3);
+  assert.equal(joinedSelectionText([b, a]), `${a.text}\n${b.text}`);
+  const left = node('cmd', 0, 0);
+  const right = node(' rest', 10, 0);
+  assert.equal(joinedSelectionText([right, left]), 'cmd rest', 'same row joins by x, no separator added');
+});
+
+test('Ctrl+C copies through the transcript scope, and a selection never quits', () => {
+  assert.ok(app.includes("import { selectionText } from './utils/selection.js'"));
+  assert.ok(app.includes('transcriptBoxRef'), 'the transcript box is captured for the scope');
+  assert.ok(app.includes('ref={transcriptBoxRef}'), 'and it is the transcript wrapper that owns it');
+  const start = app.indexOf("key.ctrl && key.name === 'c'");
+  const ctrlC = app.slice(start, start + 1600);
+  assert.ok(ctrlC.includes('selectionText(selection, transcriptBoxRef.current)'), 'the copy is scoped');
+  assert.ok(ctrlC.includes('copyToClipboardOSC52'), 'hands the text to the terminal clipboard');
+  assert.ok(ctrlC.indexOf('copyToClipboardOSC52') < ctrlC.indexOf('agent.abort()'), 'copy is tried first');
+  // A selection that survives only as chrome must not become a quit.
+  assert.ok(/if \(copied \|\| hadSelection\)/.test(ctrlC), 'a selection always returns, never quits');
 });
 
 test('the composer budget and the drawn box use one measurement', () => {
