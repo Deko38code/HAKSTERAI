@@ -158,3 +158,74 @@ call twice from two boxes measuring different data directories. On a slot the sc
 `scripts/trade-desk.cjs --send` remains available by hand if the primary is down. Proven on the
 standby box: `GET :3581/api/admin/trade-signals` → **403** (route present, owner-gated), while the
 primary's own process still shows the desk pending its natural restart.
+
+---
+
+## 5. Trading platform — contract safety before a position — ADD-ON
+
+**Requested:** "yes build full trading platform to haksterai.com kim chi bots etc".
+
+**What was already there (probed, not rebuilt):** the signal desk, the 14-venue price layer
+(`scripts/venues.cjs`), paper and live execution lanes, the memecoin terminal, the Kimchi bot watcher,
+the client portfolio, three admin pages and the public tracker all answered. Rewriting them would have
+been a setback (§47.2), so the work went to the one thing the platform could not do.
+
+**The gap:** nothing read the token contract. A memecoin's chart says nothing about whether the contract
+will let you sell — a live mint authority, a freeze authority, a honeypot, pausable transfers, a sell tax
+or an unlocked pool all take the money and keep it. Price was the only input.
+
+**Files:**
+- `server/src/tokenSafety.js` (new) — PURE `assess()` over normalised source data, plus a cached network
+  `check()`. Keyless sources only: GoPlus and rugcheck (§9 — no credential to leak).
+- `server/__smoke__/token-safety-probe.mjs` (new) — 59 fixture checks, no network.
+- `server/src/memecoins.js` — a watch records a verdict; opening a position is refused on a blocking
+  risk unless the caller sends `forceRisk`, and the override is written onto the row. Owner route
+  `GET /api/admin/memecoins/safety`, deliberately outside `whenEnabled` so it answers with the desk off.
+- `server/src/kimchiBot.js` — the same verdict beside a watched token, fired fire-and-forget so a watch
+  never waits on a source.
+- `src/pages/admin/memecoins.astro` — safety panel under the price panel (verdict, every blocker and
+  warning, score, which sources answered) and a confirm before a position is forced past a blocker;
+  plus a 7 px verdict dot on each watchlist chip, with the panel's own wording via one `verdictLabel()`.
+
+**Three false positives were found by running it live, and fixed — a false "danger" blocks a real trade:**
+- **USDC (Solana) read DANGER on `no-liquidity`.** rugcheck answers `markets: null`, liquidity 0 and
+  holders 0 for a mint it does not index. Zero coverage is now "unmeasured" (a warning), never
+  "no liquidity" — and an unindexed token can not read `safe`.
+- **VIRTUAL (Base) read DANGER on `hidden-owner` and `owner-change-balance`** while `owner_address` is
+  `0x000…0`. Capability in a renounced contract has no holder; both drop to warnings only when the
+  owner slot is provably empty, and stay blockers under a live owner.
+- **TOSHI (Base) read DANGER on `lp-not-locked`** because GoPlus reports Uniswap-V3 LP as unlocked — the
+  position is an NFT. LP lock is a warning, never a blocker.
+
+**Verification (readings, not assumptions):**
+- `node server/__smoke__/token-safety-probe.mjs` → **59 passed**, 0 failed.
+- Live reads: BONK caution 80 · JUP caution 80 · BRETT caution 90 · VIRTUAL caution 60 · USDC danger 0
+  (mint + freeze authority live — true, and correctly refused).
+- The panel and the chip measured against the **shipped** CSS at 360×640, 390×844, 414×896, 1440×900 and
+  1920×1080: 0 px horizontal overflow, every chip inside the viewport, 20 px gutter at phone widths, the
+  dot 7×7 in all four colours.
+- The built page is served: `GET /api/admin/page/memecoins` → **200** carrying `verdictLabel` and the
+  current CSS hash; `/admin/memecoins/` → **200** (gate shell); `https://haksterai.com/admin/memecoins/`
+  → **200**.
+- Builds shipped through the widget (§27): the panel under the earlier label, the chip as
+  `2026-12-05T00:36:46.261Z`.
+
+**A fumble, reported plainly (§50.4):** the waiter I armed to apply the server update gated on
+`holdReason != "live request open"`, which is not the same question — `holdReason` reads
+`"CLI session attached"` while a TUI has polled in the last 25 s, and `applyNow()` does not re-check
+idle. It would have bounced the process under the attached CLI nine seconds after the turn closed
+(§45.2). Found before it fired, the waiter was stopped, and the gate was rewritten to the server's own
+`idle` with a last-check cancel immediately before the POST (`f4d0076`).
+
+**Pending (§13, §45):** `/api/admin/memecoins/safety`, the position refusal and the Kimchi safety field
+are **not live yet** — the running process predates them and the route answers **404**. Nothing was
+restarted. The server's own ticker (`startAutoApply`, in the tree since 2026-11-17) lands the new code in
+the first genuinely idle window — 60 s quiet, no CLI attached, 25 s since the last CLI poll — so it
+applies without a hand-run restart. Until then the panel says so rather than showing an unearned
+all-clear.
+
+**Time:** 49 minutes, basis `2026-12-05T00:34:08Z` (`tokenSafety.js` birth) → `2026-12-05T01:23:12Z`
+(commit `f4d0076`). The module's earlier authoring window is **not** claimed: the file was rewritten at
+00:34, so no honest earlier stamp survives.
+
+**Downtime:** none. **Restarts:** none. **Deletions:** none (§55 — no bot touched).
