@@ -94,5 +94,79 @@ try {
 } catch (_) {}
 ok('setPlatform refuses an unknown platform', adBots.setPlatform('myspace', {}).ok === false);
 
+
+// 11. Facebook + Instagram POST for real, against a local Graph stub.
+//     Proves the exact request each platform makes, so the failure that matters
+//     when a real token lands is the token — never our request shape.
+const http = require('node:http');
+const ledgerPath = new URL('../data/ad-bots-log.jsonl', import.meta.url);
+let stSnap = null, lgSnap = null;
+try { stSnap = fsx.readFileSync(statePath, 'utf8'); } catch (_) {}
+try { lgSnap = fsx.readFileSync(ledgerPath, 'utf8'); } catch (_) {}
+
+const seen = [];
+const stub = http.createServer((req, res) => {
+  let body = '';
+  req.on('data', (c) => { body += c; });
+  req.on('end', () => {
+    let parsed = {};
+    try { parsed = JSON.parse(body || '{}'); } catch (_) {}
+    seen.push({ method: req.method, path: req.url, body: parsed });
+    res.setHeader('content-type', 'application/json');
+    const pth = req.url.split('?')[0];
+    if (pth.endsWith('/feed')) return res.end(JSON.stringify({ id: 'stub_fb_1' }));
+    if (pth.endsWith('/media_publish')) return res.end(JSON.stringify({ id: 'stub_ig_media_1' }));
+    if (pth.endsWith('/media')) return res.end(JSON.stringify({ id: 'stub_ig_container_1' }));
+    if (pth.endsWith('/me')) return res.end(JSON.stringify({ id: '111', name: 'Stub Page' }));
+    if (/\/\d+$/.test(pth)) return res.end(JSON.stringify({ id: '222', username: 'stub_ig' }));
+    res.end(JSON.stringify({}));
+  });
+});
+await new Promise((r) => stub.listen(0, '127.0.0.1', r));
+const base = 'http://127.0.0.1:' + stub.address().port;
+
+process.env.META_PAGE_TOKEN = 'probe-page-token';
+process.env.META_PAGE_ID = '111';
+process.env.IG_USER_ID = '222';
+process.env.IG_ACCESS_TOKEN = 'probe-ig-token';
+
+ok('meta-page becomes configured once its env exists', adBots.status().platforms['meta-page'].configured === true);
+ok('instagram becomes configured once its env exists', adBots.status().platforms.instagram.configured === true);
+
+const vp = await adBots.verify('meta-page', adBots.status(), { base });
+ok('meta-page verify reads the page name back', vp.ok === true && vp.account === 'Stub Page', JSON.stringify(vp));
+const vi = await adBots.verify('instagram', adBots.status(), { base });
+ok('instagram verify reads the account back', vi.ok === true && vi.account === '@stub_ig', JSON.stringify(vi));
+
+const fp = await adBots.post({ platform: 'meta-page', text: 'probe post', url: 'https://haksterai.com', approved: true, force: true, base });
+ok('facebook page post returns the platform id', fp.ok === true && fp.id === 'stub_fb_1', JSON.stringify(fp));
+const fbReq = seen.filter((s) => s.method === 'POST' && s.path.includes('/111/feed')).pop();
+ok('facebook post hits /<page>/feed with message + link', Boolean(fbReq && fbReq.body.message && fbReq.body.link === 'https://haksterai.com'));
+ok('facebook post sends the page token in the body', Boolean(fbReq && fbReq.body.access_token === 'probe-page-token'));
+
+const ig = await adBots.post({ platform: 'instagram', text: 'probe ig', url: 'https://haksterai.com', imageUrl: 'https://haksterai.com/og.png', approved: true, force: true, base });
+ok('instagram post publishes and returns the media id', ig.ok === true && ig.id === 'stub_ig_media_1', JSON.stringify(ig));
+const igC = seen.filter((s) => s.method === 'POST' && s.path.includes('/222/media') && !s.path.includes('media_publish')).pop();
+const igP = seen.filter((s) => s.method === 'POST' && s.path.includes('/222/media_publish')).pop();
+ok('instagram step 1 creates a container with image_url + caption', Boolean(igC && igC.body.image_url && igC.body.caption));
+ok('instagram step 2 publishes the container it created', Boolean(igP && igP.body.creation_id === 'stub_ig_container_1'));
+
+const igNoImg = await adBots.post({ platform: 'instagram', text: 'no image', url: 'https://haksterai.com', approved: true, force: true, base });
+ok('instagram refuses without a public imageUrl', igNoImg.ok === false && Array.isArray(igNoImg.needs) && igNoImg.needs.includes('imageUrl'), JSON.stringify(igNoImg));
+const notApproved = await adBots.post({ platform: 'meta-page', text: 'x', url: 'https://haksterai.com', base });
+ok('facebook post refuses without approved:true', notApproved.ok === false && /approved/.test(notApproved.error || ''));
+
+await new Promise((r) => stub.close(r));
+delete process.env.META_PAGE_TOKEN; delete process.env.META_PAGE_ID;
+delete process.env.IG_USER_ID; delete process.env.IG_ACCESS_TOKEN;
+
+let restored = false;
+try {
+  if (stSnap !== null) fsx.writeFileSync(statePath, stSnap); else fsx.rmSync(statePath, { force: true });
+  if (lgSnap !== null) fsx.writeFileSync(ledgerPath, lgSnap); else fsx.rmSync(ledgerPath, { force: true });
+  restored = true;
+} catch (_) {}
+ok('the probe restored the live ad-bots state and ledger', restored);
+
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exit(fail === 0 ? 0 : 1);

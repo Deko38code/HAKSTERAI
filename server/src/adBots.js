@@ -210,9 +210,12 @@ function platformConfig(platform, settings) {
 const PLATFORMS = ['telegram', 'meta-page', 'instagram'];
 
 /* ── Live verification (real API reads) ─────────────────────────────────── */
-async function verify(platform, settings) {
+async function verify(platform, settings, opts) {
   const cfg = platformConfig(platform, settings);
   if (!cfg.configured) return { platform, ok: false, configured: false, needs: cfg.needs };
+  // `base` is an optional Graph host override used only by the probe against a
+  // local stub; production callers never pass it (socialPlatforms does the same).
+  const base = (opts && opts.base) || GRAPH;
   try {
     if (platform === 'telegram') {
       const r = await fetch(`https://api.telegram.org/bot${cfg._token}/getMe`, { signal: AbortSignal.timeout(15000) });
@@ -220,14 +223,14 @@ async function verify(platform, settings) {
       return { platform, configured: true, ok: Boolean(j.ok), account: j.ok ? '@' + j.result.username : null, error: j.ok ? null : (j.description || 'getMe failed') };
     }
     if (platform === 'meta-page') {
-      const u = `${GRAPH}/${GRAPH_VERSION}/me?fields=id,name&access_token=${encodeURIComponent(cfg._token)}`;
+      const u = `${base}/${GRAPH_VERSION}/me?fields=id,name&access_token=${encodeURIComponent(cfg._token)}`;
       const r = await fetch(u, { signal: AbortSignal.timeout(15000) });
       const j = await r.json();
       if (j.error) return { platform, configured: true, ok: false, account: null, error: j.error.message };
       return { platform, configured: true, ok: true, account: j.name || j.id, pageId: cfg._pageId };
     }
     if (platform === 'instagram') {
-      const u = `${GRAPH}/${GRAPH_VERSION}/${encodeURIComponent(cfg._igId)}?fields=username,id&access_token=${encodeURIComponent(cfg._token)}`;
+      const u = `${base}/${GRAPH_VERSION}/${encodeURIComponent(cfg._igId)}?fields=username,id&access_token=${encodeURIComponent(cfg._token)}`;
       const r = await fetch(u, { signal: AbortSignal.timeout(15000) });
       const j = await r.json();
       if (j.error) return { platform, configured: true, ok: false, account: null, error: j.error.message };
@@ -253,6 +256,7 @@ async function verify(platform, settings) {
 async function post(opts) {
   const o = opts || {};
   const platform = o.platform;
+  const base = o.base || GRAPH; // probe-only override; production uses GRAPH
   if (!PLATFORMS.includes(platform)) return { ok: false, error: `unknown platform '${platform}' (expected ${PLATFORMS.join(', ')})` };
   if (o.approved !== true) return { ok: false, error: 'not approved — posting is an explicit owner act (pass approved:true)' };
 
@@ -291,7 +295,7 @@ async function post(opts) {
     }
 
     if (platform === 'meta-page') {
-      const u = `${GRAPH}/${GRAPH_VERSION}/${encodeURIComponent(cfg._pageId)}/feed`;
+      const u = `${base}/${GRAPH_VERSION}/${encodeURIComponent(cfg._pageId)}/feed`;
       const r = await fetch(u, {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
@@ -308,7 +312,7 @@ async function post(opts) {
     if (platform === 'instagram') {
       if (!o.imageUrl) { rec.ok = false; rec.error = 'instagram requires imageUrl (a public image URL)'; appendLedger(rec); return { ok: false, platform, error: rec.error, needs: ['imageUrl'] }; }
       // Step 1 — create the media container (real call).
-      const c1 = await fetch(`${GRAPH}/${GRAPH_VERSION}/${encodeURIComponent(cfg._igId)}/media`, {
+      const c1 = await fetch(`${base}/${GRAPH_VERSION}/${encodeURIComponent(cfg._igId)}/media`, {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
         body: JSON.stringify({ image_url: o.imageUrl, caption: body, access_token: cfg._token }),
@@ -317,7 +321,7 @@ async function post(opts) {
       const j1 = await c1.json();
       if (j1.error || !j1.id) { rec.ok = false; rec.error = (j1.error && j1.error.message) || 'container failed'; appendLedger(rec); return { ok: false, platform, error: rec.error, step: 'container' }; }
       // Step 2 — publish the container (real call).
-      const c2 = await fetch(`${GRAPH}/${GRAPH_VERSION}/${encodeURIComponent(cfg._igId)}/media_publish`, {
+      const c2 = await fetch(`${base}/${GRAPH_VERSION}/${encodeURIComponent(cfg._igId)}/media_publish`, {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
         body: JSON.stringify({ creation_id: j1.id, access_token: cfg._token }),
