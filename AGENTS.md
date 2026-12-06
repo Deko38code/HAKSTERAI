@@ -1513,3 +1513,73 @@ gate-before-write and this reader; live `/api/version` read `ready 10` with that
 there through a 40 s re-check; the guarded handoff is unchanged (pid 656675, systemd `junkalot.service`, up
 since 21:04:54Z; her 2 h idle window from 21:07:18Z ends 23:07:18Z). Commit `34374ba` on Parrot
 (`Deko38code/junkalot`, not pushed).
+
+---
+
+## 64. Always Check For Stuck Loops, Hung Processes And Runaway Work (2026-12-06)
+
+_Appended 2026-12-06 at the owner's direction ("always remember to check loops stuck etc add rule")._
+Nothing above this line was rewritten, reordered or removed — an appended entry, exactly as §35–§63
+were. Backups taken and hash-verified identical before the append: `CLAUDE.md.bak-20261206T102039Z`
+(sha256 `c0a5b822a3847b17…`), `AGENTS.md.bak-20261206T102039Z` (`a48a0bba92da17dc…`),
+`haksterAi/AGENTS.md.bak-20261206T102039Z` (`5d210f1948133313…`)._
+
+`/home/ghost/CLAUDE.md` is now **§1–§64**. §64 is **"Always Check For Stuck Loops, Hung Processes And
+Runaway Work"**. It exists because a diagnostic scan I launched — `du -sh /mnt/parrot-work-ssd` — sat
+stuck for nearly three minutes walking a 233 G work SSD on Parrot and was the thing making a **failing**
+SSD's activity light flash, during the very audit that had just reported that SSD's wear-out. The owner
+had to spot it and say "just stop the du … still flashing". A check that runs by itself would have shown
+it in one line.
+
+1. **One command, and it only reports.** `~/bin/stuck-check.sh` is the detector. It reads and prints —
+   load, `D`-state (disk-wait) processes, zombies, disk scanners in flight (`du`/`find`/`rsync`/`tar`/
+   `gzip`/`zip`/`xz`), long-running processes, top CPU, processes pegged ≥ 90 % for ≥ 30 min, and (when
+   CineVault is here) ffmpeg transcoders against tracked viewers. Exit `0` clean, `1` flagged, `2` usage
+   error. `--quiet` prints only findings. **It never signals, kills, renices, or restarts anything.**
+
+2. **Check at three points, every task.** Run it when a task starts (before assuming a clean box), after
+   any heavy operation the task performs (a build, backup, snapshot, sync, stream probe, or a verification
+   sweep), and again before the task is reported finished. A session that launches a `du`, `find`,
+   `rsync`, backup or long probe is responsible for confirming that process actually exited — "it was
+   quick" is not a reading (§10, §13, §50.1).
+
+3. **A runaway I launched is mine to stop — and stopping it is correct.** A diagnostic scan or probe that
+   *I* started, still running past a reasonable bound or stuck in `D`, is ended by me (a plain `TERM`,
+   confirmed gone), and the pid, duration and what it was doing are reported. This is not the §0 process
+   barrier: that protects services, daemons, tunnels, and the owner's own processes. The owner may also
+   direct it directly, as they did on 2026-12-06 — "just stop the du" — and that instruction is obeyed
+   against my own scan, never against a service.
+
+4. **A flagged service or unowned process is reported, never killed.** If the detector flags a daemon, a
+   production process, another user's process, or anything whose purpose I have not confirmed, it is
+   named with its pid and reading and left running; ending it is the owner's decision (§0, §15, §37.5,
+   §45.2, §49.6, §50.7). No number is made to look better by killing something (§0).
+
+5. **Hung has one definition, and slow is not hung.** Hung means: a process in `D` state for ≥ 60 s; a
+   `Z` (zombie/defunct) process; a process pegged ≥ 90 % CPU for ≥ 30 min; a disk scanner running > 120 s;
+   or transcoders alive with zero tracked viewers. Slow-but-progressing — CPU time advancing, bytes
+   moving, a segment still arriving — is **not** stuck and is not touched. The detector applies exactly
+   these thresholds so the call is repeatable, not a judgement call each time.
+
+6. **Loops in my own work count too.** Two consecutive identical failing commands, repeated polling where
+   no state changed, a retry loop on an external call, or a wait with no timeout is the stuck-loop
+   condition for the session itself (§50.3, twice and change approach). The response is to change the
+   approach, add a timeout, or stop and report the blocker — never a third variation of the same attempt.
+
+7. **Bound everything, and never leave background work unattended.** Long commands carry a timeout;
+   background jobs go under pm2 or `nohup` and are named together with the command that checks them. A
+   background job with no way to read its state is a future stuck loop.
+
+8. **The reading is shown.** A task's report includes what the check actually printed — load, any flagged
+   pid and its state/duration — not "looks fine" (§10, §13, §50.1, §50.6). An unrun check is reported as
+   unrun.
+
+9. **Nothing else moves.** No model, route, provider order, rate, plan or allowance changes (§19.3,
+   §22.4, §26). The detector is read-only and applies to every box and every project we serve (§16); a
+   CineVault-specific check inside it is that project's own, read only.
+
+Evidence at adoption, 2026-12-06T10:20:35Z on the Dell (`ghost-Inspiron-7348`, 4 cpu): `bash -n` clean;
+`stuck-check.sh` returned **FLAGGED** on exactly one item — a genuine zombie, pid 350263
+`sd_espeak-ng-mb`, defunct for 6d2h with its parent not reaping — with load `2.87 2.34 1.99`, **no**
+`D`-state process and **no** runaway; it classifies precisely the `du`-stuck-on-the-work-SSD case that
+prompted this rule. Nothing was killed to produce that reading.
