@@ -2005,9 +2005,10 @@ export default function App({ version = '0.1.0' }) {
   const heatFg = (v) => (v == null ? 'gray' : v > 85 ? 'red' : v > 60 ? 'yellow' : 'green');
   // ONE classification drives both the cpu reading's colour and the badge, so
   // they can never contradict each other (owner, 2026-12-05: "when not hot it be
-  // green and says cpu hot — fix in sync correctly"). Before this the number was
-  // coloured from cpuPct alone while the badge could be called hot by the load
-  // ratio, so a 50 % box showed a green "cpu 50%" beside a red "⚠ CPU HOT".
+  // green and says cpu hot — fix in sync correctly"). Red is ONE line now —
+  // above 75 % CPU, nothing else (owner, 2026-12-07: "dont want it red unless
+  // over 75% anything else green smooth"); the load ratio no longer colours this
+  // meter at all. Every measured box below the line is green.
   const cpuFlagLevel = cpuStateLevel && cpuStateLevel !== 'unknown'
     ? cpuStateLevel
     : cpuLevel(host, null);
@@ -2404,8 +2405,14 @@ export default function App({ version = '0.1.0' }) {
         // The box these meters are measured on — this CLI's own hostname, so
         // no install ever reads as the server's machine (owner, 2026-12-01).
         { label: 'box', value: host && host.hostname ? host.hostname : '—', color: 'cyan' },
-        { label: 'cpu', value: host && host.cpuPct != null ? `${host.cpuPct}%` : '—', color: !host || host.cpuPct == null ? 'gray' : host.cpuPct > 85 ? 'red' : host.cpuPct > 60 ? 'yellow' : 'green' },
-        { label: 'load 1m', value: host ? `${host.load1}/${host.cores}` : '—', color: !host ? 'gray' : host.load1 > host.cores ? 'red' : host.load1 > host.cores * 0.7 ? 'yellow' : 'green' },
+        // Same classification as the header meter: red only above 75 % CPU,
+        // green otherwise (owner, 2026-12-07). It reads the CONFIRMED level so
+        // this cell and the top-line flag can never disagree.
+        { label: 'cpu', value: host && host.cpuPct != null ? `${host.cpuPct}%` : '—', color: !host || host.cpuPct == null ? 'gray' : cpuFlagLevel === 'hot' ? 'red' : 'green' },
+        // Load keeps its own cell and its own meaning (a real queue, iowait
+        // included); it never colours the cpu meter. Red only at two queued
+        // tasks per core, green below — no yellow band.
+        { label: 'load 1m', value: host ? `${host.load1}/${host.cores}` : '—', color: !host || host.load1 == null ? 'gray' : host.load1 > host.cores * 2 ? 'red' : 'green' },
         { label: 'ram', value: host && host.memPct != null ? `${host.memPct}%` : '—', color: !host || host.memPct == null ? 'gray' : host.memPct > 90 ? 'red' : host.memPct > 75 ? 'yellow' : 'green' },
         { label: 'swap', value: host && host.swapTotalMb ? `${host.swapUsedMb}/${host.swapTotalMb}M` : 'none', color: !host ? 'gray' : host.swapPct > 85 ? 'red' : host.swapPct > 50 ? 'yellow' : 'green' },
         { label: 'disk free', value: host && host.diskFreeGb != null ? `${host.diskFreeGb.toFixed(1)}G / ${host.diskTotalGb.toFixed(0)}G` : '—', color: !host || host.diskPct == null ? 'gray' : host.diskPct > 95 ? 'red' : host.diskPct > 90 ? 'yellow' : 'green' },

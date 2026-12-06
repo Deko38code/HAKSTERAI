@@ -7,11 +7,11 @@
  * background not in cli leave the light heavy badge up top in cli".
  *
  * Pinned here:
- *   1. the thresholds have hysteresis — entering hot takes more than leaving it,
- *      so a box hovering near the line cannot flap badge-hot/badge-cold;
- *   2. a high load with a low CPU is hot too (iowait is real load), and a
- *      machine with no reading at all is `unknown`, never a guessed zero;
- *   3. the badge only draws for hot/busy/light, with the right colours;
+ *   1. red is ONE line — over 75 % CPU — and it has hysteresis, so a box
+ *      hovering near the line cannot flap badge-hot/badge-cold;
+ *   2. load never colours the cpu meter (owner, 2026-12-07), and a machine with
+ *      no reading at all is `unknown`, never a guessed zero;
+ *   3. the badge only draws for hot/light, with the right colours;
  *   4. the hook confirms a state over more than one sample, so a one-second
  *      spike never changes the badge, and it samples on its own interval;
  *   5. SILENT: the hook writes nothing into the transcript — no alarm sentence
@@ -37,11 +37,15 @@ const utilSrc = fs.readFileSync(UTIL, 'utf8');
 
 const host = (cpuPct, load1, cores = 4) => ({ cpuPct, load1, cores });
 
-test('an idle box reads light; a busy one is busy; a loaded one is hot', () => {
+test('red is ONE line: over 75 % CPU, and nothing else', () => {
+  // Owner, 2026-12-07: "dont want it red unless over 75% anything else green".
   assert.equal(cpuLevel(host(5, 0.2)), 'light');
   assert.equal(cpuLevel(host(0, 0.05)), 'light');
-  assert.equal(cpuLevel(host(75, 1.6)), 'busy');
+  assert.equal(cpuLevel(host(75, 1.6)), 'light');   // 75 itself is not "over 75"
+  assert.equal(cpuLevel(host(76, 0.5)), 'hot');
   assert.equal(cpuLevel(host(90, 0.5)), 'hot');
+  assert.equal(cpuBadge(cpuLevel(host(76, 0.5))).fg, 'red');
+  assert.equal(cpuBadge(cpuLevel(host(75, 0.5))).fg, 'green');
 });
 
 test('a half-busy desktop is NOT hot and never says CPU HOT', () => {
@@ -55,24 +59,25 @@ test('a half-busy desktop is NOT hot and never says CPU HOT', () => {
   assert.equal(cpuBadge(cpuLevel(reading)).fg, 'green');
 });
 
-test('load alone can make it hot, but only a real queue does', () => {
-  // Near-idle CPU and TWO queued tasks per core: that is saturation, not a
-  // desktop doing three things at once.
-  assert.equal(cpuLevel(host(12, 8.4)), 'hot');
-  assert.equal(isHot(host(12, 8.4)), true);
-  // Same load on 16 cores is not hot.
-  assert.equal(isHot(host(12, 8.4, 16)), false);
-  // One runnable task per core is a working box, not an alarm.
-  assert.equal(isHot(host(12, 4.0)), false);
+test('load NEVER colours the cpu meter — a low-CPU queue stays green', () => {
+  // Owner, 2026-12-07: red only over 75 % CPU. A real queue with an idle CPU
+  // (iowait) is the Host panel's load cell and the server guard's business,
+  // not a red cpu meter.
+  assert.equal(cpuLevel(host(12, 8.4)), 'light');
+  assert.equal(isHot(host(12, 8.4)), false);
+  assert.equal(cpuLevel(host(12, 99, 16)), 'light');
+  assert.equal(cpuBadge(cpuLevel(host(12, 8.4))).fg, 'green');
 });
 
-test('hysteresis: once hot it stays hot until it is really cool', () => {
+test('hysteresis keeps a box on the line from flapping', () => {
   assert.equal(CPU_ALARM.coolPct < CPU_ALARM.hotPct, true);
-  assert.equal(CPU_ALARM.coolLoadRatio < CPU_ALARM.hotLoadRatio, true);
-  // 70 % is below the 85 % entry but above the 65 % exit.
+  // 70 % is below the 75 % entry but above the 68 % exit, so a box that was
+  // red stays red until it is really cool — and a fresh 70 % is green.
   assert.equal(cpuLevel(host(70, 0.4), 'hot'), 'hot');
-  assert.equal(cpuLevel(host(70, 0.4), null), 'busy');
-  // Below the exit thresholds it is out — and a comfortable box is green.
+  assert.equal(cpuLevel(host(70, 0.4), null), 'light');
+  assert.equal(cpuLevel(host(69, 0.4), 'hot'), 'hot');
+  // Below the exit threshold it is out — and a comfortable box is green.
+  assert.equal(cpuLevel(host(68, 0.4), 'hot'), 'light');
   assert.equal(cpuLevel(host(60, 0.4), 'hot'), 'light');
   assert.equal(cpuLevel(host(60, 0.4), null), 'light');
 });
@@ -99,12 +104,13 @@ test('the badge is short, coloured, and only for a real state', () => {
   const hot = cpuBadge('hot');
   assert.equal(hot.text, '⚠ CPU HOT');
   assert.equal(hot.fg, 'red');
-  const busy = cpuBadge('busy');
-  assert.equal(busy.text, '◔ busy');
-  assert.equal(busy.fg, 'yellow');
   const light = cpuBadge('light');
   assert.equal(light.text, '✓ light');
   assert.equal(light.fg, 'green');
+  // Two states only: cpuLevel never produces 'busy' any more, so the yellow
+  // band is unreachable from a host reading.
+  assert.notEqual(cpuLevel(host(70, 1.2)), 'busy');
+  assert.notEqual(cpuLevel(host(74, 0.4)), 'busy');
 });
 
 test('the hook confirms over more than one sample and samples on its own clock', () => {

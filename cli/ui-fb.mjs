@@ -5642,6 +5642,7 @@ function SystemPanel({ width = 100, meters = null, ctxUsed = 0, ctxMax = 1, host
   const memPct = host && host.memPct != null ? host.memPct : null;
   const swapPct = host && host.swapPct != null ? host.swapPct : null;
   const heat = (p) => p == null ? "gray" : p > 85 ? "red" : p > 60 ? "yellow" : "green";
+  const heatCpu = (p) => p == null ? "gray" : p > 75 ? "red" : "green";
   const hostTxt = cpuPct == null && memPct == null ? "" : `cpu ${cpuPct == null ? "\u2014" : `${cpuPct}%`}  ram ${memPct == null ? "\u2014" : `${memPct}%`}  swap ${swapPct == null ? "\u2014" : `${swapPct}%`}`;
   const sc = barCells(score, 100, 12);
   const ac = barCells(points, 100, 10);
@@ -5671,7 +5672,7 @@ function SystemPanel({ width = 100, meters = null, ctxUsed = 0, ctxMax = 1, host
       /* @__PURE__ */ jsx23("span", { fg: "gray", children: "\u2591".repeat(cc.empty) }),
       /* @__PURE__ */ jsx23("span", { fg: "white", children: ` ${ctxPct}%` }),
       hostTxt ? /* @__PURE__ */ jsx23("span", { fg: "gray", children: "   " }) : null,
-      hostTxt ? /* @__PURE__ */ jsx23("span", { fg: heat(cpuPct), children: `cpu ${cpuPct == null ? "\u2014" : `${cpuPct}%`}` }) : null,
+      hostTxt ? /* @__PURE__ */ jsx23("span", { fg: heatCpu(cpuPct), children: `cpu ${cpuPct == null ? "\u2014" : `${cpuPct}%`}` }) : null,
       hostTxt ? /* @__PURE__ */ jsx23("span", { fg: heat(memPct), children: `  ram ${memPct == null ? "\u2014" : `${memPct}%`}` }) : null,
       hostTxt ? /* @__PURE__ */ jsx23("span", { fg: heat(swapPct), children: `  swap ${swapPct == null ? "\u2014" : `${swapPct}%`}` }) : null
     ] }) });
@@ -8878,24 +8879,12 @@ function richBar(pct, width = 5, fg = "green", trackFg = "gray") {
 
 // src/utils/cpuAlarm.js
 var CPU_ALARM = Object.freeze({
-  // Enter hot at these readings; leave hot only below the *cool* ones.
-  hotPct: 85,
-  coolPct: 65,
-  // The load line is a real queue, not "one runnable task per core": a desktop
-  // running a browser, the CLI and an editor sits near 1.0× cores while it is
-  // perfectly fine, so hot starts at TWO queued tasks per core (owner,
-  // 2026-12-05: a 50 % box with load 5.8 on 4 cores was flagged red).
-  hotLoadRatio: 2,
-  // load1 / cores
-  coolLoadRatio: 1.6,
-  // Busy is a warning colour in the header, never a transcript alarm.
-  busyPct: 70,
-  busyLoadRatio: 1.5,
+  // Red only ABOVE this reading (owner, 2026-12-07: "over 75%").
+  hotPct: 75,
+  // Red leaves only at or below this, so a box sitting on the line is stable.
+  coolPct: 68,
   // Consecutive samples a new state must hold before the badge changes.
-  confirmSamples: 2,
-  // The minimum gap the header will honour when the level changes — kept so a
-  // box hovering on a threshold cannot flap the badge more than once a minute.
-  alarmCooldownMs: 6e4
+  confirmSamples: 2
 });
 var num = (v) => {
   const n = Number(v);
@@ -8903,28 +8892,21 @@ var num = (v) => {
 };
 function isHot(host, prevLevel = null) {
   const cpu = num(host && host.cpuPct);
-  const load1 = num(host && host.load1);
-  const cores = num(host && host.cores);
-  const ratio = load1 != null && cores != null && cores > 0 ? load1 / cores : null;
+  if (cpu == null) return false;
   const wasHot = prevLevel === "hot";
-  const hotCpu = cpu != null && cpu >= (wasHot ? CPU_ALARM.coolPct : CPU_ALARM.hotPct);
-  const hotLoad = ratio != null && ratio >= (wasHot ? CPU_ALARM.coolLoadRatio : CPU_ALARM.hotLoadRatio);
-  return hotCpu || hotLoad;
+  return cpu > (wasHot ? CPU_ALARM.coolPct : CPU_ALARM.hotPct);
 }
 function cpuLevel(host, prevLevel = null) {
   const cpu = num(host && host.cpuPct);
-  const load1 = num(host && host.load1);
-  const cores = num(host && host.cores);
-  const ratio = load1 != null && cores != null && cores > 0 ? load1 / cores : null;
-  if (cpu == null && ratio == null) return "unknown";
-  if (isHot(host, prevLevel)) return "hot";
-  if (cpu != null && cpu >= CPU_ALARM.busyPct || ratio != null && ratio >= CPU_ALARM.busyLoadRatio) return "busy";
-  return "light";
+  if (cpu == null) return "unknown";
+  return isHot(host, prevLevel) ? "hot" : "light";
 }
 function cpuBadge(level) {
   switch (level) {
     case "hot":
       return { glyph: "\u26A0", label: "CPU HOT", fg: "red", bold: true, text: "\u26A0 CPU HOT" };
+    // Not produced by cpuLevel any more (two states only). Kept so a caller
+    // still passing it renders a warning rather than nothing at all.
     case "busy":
       return { glyph: "\u25D4", label: "busy", fg: "yellow", bold: false, text: "\u25D4 busy" };
     case "light":
@@ -10637,8 +10619,14 @@ function App({ version = "0.1.0" }) {
         // The box these meters are measured on — this CLI's own hostname, so
         // no install ever reads as the server's machine (owner, 2026-12-01).
         { label: "box", value: host && host.hostname ? host.hostname : "\u2014", color: "cyan" },
-        { label: "cpu", value: host && host.cpuPct != null ? `${host.cpuPct}%` : "\u2014", color: !host || host.cpuPct == null ? "gray" : host.cpuPct > 85 ? "red" : host.cpuPct > 60 ? "yellow" : "green" },
-        { label: "load 1m", value: host ? `${host.load1}/${host.cores}` : "\u2014", color: !host ? "gray" : host.load1 > host.cores ? "red" : host.load1 > host.cores * 0.7 ? "yellow" : "green" },
+        // Same classification as the header meter: red only above 75 % CPU,
+        // green otherwise (owner, 2026-12-07). It reads the CONFIRMED level so
+        // this cell and the top-line flag can never disagree.
+        { label: "cpu", value: host && host.cpuPct != null ? `${host.cpuPct}%` : "\u2014", color: !host || host.cpuPct == null ? "gray" : cpuFlagLevel === "hot" ? "red" : "green" },
+        // Load keeps its own cell and its own meaning (a real queue, iowait
+        // included); it never colours the cpu meter. Red only at two queued
+        // tasks per core, green below — no yellow band.
+        { label: "load 1m", value: host ? `${host.load1}/${host.cores}` : "\u2014", color: !host || host.load1 == null ? "gray" : host.load1 > host.cores * 2 ? "red" : "green" },
         { label: "ram", value: host && host.memPct != null ? `${host.memPct}%` : "\u2014", color: !host || host.memPct == null ? "gray" : host.memPct > 90 ? "red" : host.memPct > 75 ? "yellow" : "green" },
         { label: "swap", value: host && host.swapTotalMb ? `${host.swapUsedMb}/${host.swapTotalMb}M` : "none", color: !host ? "gray" : host.swapPct > 85 ? "red" : host.swapPct > 50 ? "yellow" : "green" },
         { label: "disk free", value: host && host.diskFreeGb != null ? `${host.diskFreeGb.toFixed(1)}G / ${host.diskTotalGb.toFixed(0)}G` : "\u2014", color: !host || host.diskPct == null ? "gray" : host.diskPct > 95 ? "red" : host.diskPct > 90 ? "yellow" : "green" },

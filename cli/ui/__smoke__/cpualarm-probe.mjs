@@ -78,10 +78,13 @@ async function frame(cols, rows) {
   return lines;
 }
 
+// Owner, 2026-12-07: red only ABOVE 75 % CPU; everything else green, with no
+// yellow band. The "warm" row is the case the owner kept hitting — a box
+// working normally — and it must read green with no CPU HOT anywhere.
 const STATES = [
   // [label, busyShare, load1, expected flag, forbidden flags]
-  ['hot', 0.95, 5.2, 'CPU HOT', ['✓ light', '◔ busy']],
-  ['busy', 0.78, 1.2, '◔ busy', ['CPU HOT', '✓ light']],
+  ['hot', 0.80, 5.2, 'CPU HOT', ['✓ light', '◔ busy']],
+  ['warm', 0.70, 1.2, '✓ light', ['CPU HOT', '◔ busy']],
   ['light', 0.05, 0.2, '✓ light', ['CPU HOT', '◔ busy']],
 ];
 
@@ -125,7 +128,10 @@ async function silenceRun() {
   // A REAL queue for this box's core count (2.5 per core), so the alarm does
   // not depend on which machine the probe happens to run on.
   state.load1 = (os.cpus().length || 4) * 2.5;
-  await settle(3500);                      // two confirm ticks + render
+  // The published cpu % is an EMA, so a 5 %-to-97 % step crosses the 75 % line
+  // after ~3 ticks and then needs two more confirm ticks: give it room rather
+  // than racing the ramp (the level, not the clock, is what is being pinned).
+  await settle(6000);
   const hotFrame = setup.captureCharFrame().split('\n').map(strip).join('\n');
   state.busyShare = 0.04;                  // cool back down
   state.load1 = 0.1;

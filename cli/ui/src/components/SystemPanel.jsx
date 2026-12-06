@@ -42,7 +42,10 @@ export default function SystemPanel({ width = 100, meters = null, ctxUsed = 0, c
   const cpuPct = host && host.cpuPct != null ? host.cpuPct : null;
   const memPct = host && host.memPct != null ? host.memPct : null;
   const swapPct = host && host.swapPct != null ? host.swapPct : null;
+  // cpu follows the header meter's one rule — red only above 75 %, green
+  // otherwise (owner, 2026-12-07); ram and swap keep their own thresholds.
   const heat = (p) => (p == null ? 'gray' : p > 85 ? 'red' : p > 60 ? 'yellow' : 'green');
+  const heatCpu = (p) => (p == null ? 'gray' : p > 75 ? 'red' : 'green');
   const hostTxt = cpuPct == null && memPct == null
     ? ''
     : `cpu ${cpuPct == null ? '—' : `${cpuPct}%`}  ram ${memPct == null ? '—' : `${memPct}%`}  swap ${swapPct == null ? '—' : `${swapPct}%`}`;
@@ -83,7 +86,7 @@ export default function SystemPanel({ width = 100, meters = null, ctxUsed = 0, c
           <span fg="gray">{'░'.repeat(cc.empty)}</span>
           <span fg="white">{` ${ctxPct}%`}</span>
           {hostTxt ? <span fg="gray">{'   '}</span> : null}
-          {hostTxt ? <span fg={heat(cpuPct)}>{`cpu ${cpuPct == null ? '—' : `${cpuPct}%`}`}</span> : null}
+          {hostTxt ? <span fg={heatCpu(cpuPct)}>{`cpu ${cpuPct == null ? '—' : `${cpuPct}%`}`}</span> : null}
           {hostTxt ? <span fg={heat(memPct)}>{`  ram ${memPct == null ? '—' : `${memPct}%`}`}</span> : null}
           {hostTxt ? <span fg={heat(swapPct)}>{`  swap ${swapPct == null ? '—' : `${swapPct}%`}`}</span> : null}
         </text>
