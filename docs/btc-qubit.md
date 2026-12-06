@@ -99,3 +99,25 @@ Probe: `node server/__smoke__/btc-qubit-probe.mjs` — 44 checks: gate correctne
 (Bell, X, H·Z·H, T phase, norm), the IQFT circuit against the ideal unitary at
 t = 2…6, Shor's factorisations and honest misses and bounds, Grover across bit
 sizes, the model's arithmetic and labels, and every Q-Day verdict.
+
+## 7. `puzzle` — quantum vs classical cost on the funded addresses (2026-12-06)
+
+```bash
+node scripts/btc-qubit.cjs puzzle [--top N]   # reads server/data/btc-harvest/items.jsonl
+node scripts/btc-qubit.cjs puzzle --json
+```
+
+For every funded puzzle address it prints the search-space width and both attack costs in log2,
+straight from the puzzle number:
+
+- **Classical (Pollard kangaroo):** ~2^((n−1)/2) group operations — the method that actually solved
+  puzzle #66. This is the only practical path.
+- **Grover:** ~(π/4)·2^((n−1)/2) oracle calls, needing at least the n-bit key register in logical
+  qubits (EC-add ancillas on top). Our simulator caps at 20 qubits, so it reaches nothing funded.
+- **Shor:** reported `no` for every funded address. These are **unspent P2PKH** outputs: on-chain
+  there is only hash160(pubkey), not the public key. Shor needs the public key, so it cannot be
+  pointed at a funded puzzle address at all. The only attack is key-space search.
+
+The verdict column states the gap plainly: e.g. #71 is 51 qubits over the cap, #160 is 140 over.
+Nothing here fabricates a measurement; every figure is derived from the puzzle number and the
+published secp256k1 logical-qubit count already in `surfaceCodeModel()`.
