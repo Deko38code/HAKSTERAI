@@ -19,6 +19,12 @@ try { require('node:dns').setDefaultResultOrder('ipv4first'); } catch {}
 
 const ENDPOINT = 'https://api.cloudflare.com/client/v4/graphql';
 const SECRETS_FILE = path.join(os.homedir(), '.secrets.env');
+// The zone this dashboard reports on. A zone tag is not a secret and it is
+// fixed per project, so it is the default here — otherwise the admin card
+// reads "token found but no zone ID configured" and never asks Cloudflare at
+// all. CLOUDFLARE_ZONE_ID in the environment or the silent secret store still
+// wins, so a renamed zone or a second box needs no code edit.
+const DEFAULT_ZONE = '32d75d5e2fa86cacc4917077e9a10942';
 const QUERY = `query HaksterTraffic($zoneTag: string, $start: Time, $end: Time) {
   viewer { zones(filter: { zoneTag: $zoneTag }) {
     totals: httpRequestsAdaptiveGroups(limit: 1, filter: { datetime_geq: $start, datetime_lt: $end, requestSource: "eyeball" }) {
@@ -57,7 +63,7 @@ function config() {
   const envAccount = String(process.env.CLOUDFLARE_ACCOUNT_ID || '').trim();
   const fallback = readSecretsFile();
   const token = envToken || String(fallback.CLOUDFLARE_API_TOKEN || '').trim();
-  const zone = envZone || String(fallback.CLOUDFLARE_ZONE_ID || fallback.CF_ZONE_ID || '').trim();
+  const zone = envZone || String(fallback.CLOUDFLARE_ZONE_ID || fallback.CF_ZONE_ID || DEFAULT_ZONE).trim();
   const account = envAccount || String(fallback.CLOUDFLARE_ACCOUNT_ID || '').trim();
   return { token, zone, account };
 }
@@ -81,9 +87,28 @@ async function getSummary() {
       body: JSON.stringify({ query: QUERY, variables: { zoneTag: zone, start: start.toISOString(), end: end.toISOString() } }),
       signal: AbortSignal.timeout(10000),
     });
-    if (!res.ok) throw new Error(`Cloudflare Analytics returned HTTP ${res.status}`);
+    if (!res.ok) {
+      // A 401 carries Cloudflare's own code in the body (10000 authentication
+      // error, 9109 IP not allowed); keep it, because "HTTP 401" alone does not
+      // tell the owner whether to fix the token or its IP allowlist.
+      let detail = '';
+      try {
+        const body = await res.json();
+        detail = (body?.errors || []).map((e) => `${e.code != null ? e.code + ' ' : ''}${String(e.message || '').trim()}`).filter(Boolean).join('; ').slice(0, 240);
+      } catch {}
+      throw new Error(`Cloudflare Analytics returned HTTP ${res.status}${detail ? ' (' + detail + ')' : ''}`);
+    }
     const json = await res.json();
-    if (json.errors?.length) throw new Error('Cloudflare Analytics query was rejected; check token permissions and zone ID.');
+    if (json.errors?.length) {
+      // Cloudflare answers HTTP 200 with an errors[] on a refusal, and the code
+      // is the whole diagnosis: 10000/1000 = token not accepted, 9109 = token
+      // valid but this server's IP is not on its allowlist. Naming them makes
+      // the admin card actionable instead of "check permissions and zone ID".
+      const detail = json.errors
+        .map((e) => `${e.code != null ? e.code + ' ' : ''}${String(e.message || '').trim()}`.trim())
+        .filter(Boolean).join('; ').slice(0, 240);
+      throw new Error(`Cloudflare rejected the query${detail ? ' (' + detail + ')' : ''}. A token must allow this server's IP and read Analytics for the zone.`);
+    }
     const zoneData = json.data?.viewer?.zones?.[0];
     if (!zoneData) throw new Error('Cloudflare Analytics returned no zone data.');
     const total = zoneData.totals?.[0] || {};
