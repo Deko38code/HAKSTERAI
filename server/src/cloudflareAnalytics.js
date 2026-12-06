@@ -6,9 +6,11 @@
 // Best-effort source order (owner, 2026-11-22: "need traffic working at all
 // times"): the real numbers come from first-party counters in siteAnalytics.js,
 // always. This adapter only enriches the dashboard when a working token exists.
-// It reads the server process environment first, then falls back to the owner's
-// silent secret store ~/.secrets.env (export KEY=value, mode 600), re-read on
-// every call so a rotated token takes effect without a restart.
+// The owner's silent secret store ~/.secrets.env (export KEY=value, mode 600) is
+// authoritative for the token, because it is re-read on every call: pm2 freezes
+// the environment a process was started with, so a token rotated in the store
+// would otherwise be shadowed by a dead value captured at boot (measured
+// 2026-12-06). The process environment stays the fallback for a box with no store.
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
@@ -62,7 +64,9 @@ function config() {
   const envZone = String(process.env.CLOUDFLARE_ZONE_ID || '').trim();
   const envAccount = String(process.env.CLOUDFLARE_ACCOUNT_ID || '').trim();
   const fallback = readSecretsFile();
-  const token = envToken || String(fallback.CLOUDFLARE_API_TOKEN || '').trim();
+  // Store first, environment second: see the header note — a frozen pm2 env
+  // must not shadow a token the owner has already rotated.
+  const token = String(fallback.CLOUDFLARE_API_TOKEN || '').trim() || envToken;
   const zone = envZone || String(fallback.CLOUDFLARE_ZONE_ID || fallback.CF_ZONE_ID || DEFAULT_ZONE).trim();
   const account = envAccount || String(fallback.CLOUDFLARE_ACCOUNT_ID || '').trim();
   return { token, zone, account };
