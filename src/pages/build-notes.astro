@@ -1,0 +1,75 @@
+---
+import Layout from '../layouts/Layout.astro';
+---
+
+<Layout title="Free build notes | haksterAi">
+  <style is:global>
+    .bn-wrap{max-width:640px;margin:0 auto;padding:56px max(20px,env(safe-area-inset-left,0px)) 96px;color:#e2e8f0;}
+    .bn-card{background:#111118;border:1px solid #1e1e2e;border-radius:18px;padding:clamp(22px,4vw,32px);}
+    .bn-eyebrow{font:600 10.5px/1 ui-monospace,SFMono-Regular,Menlo,monospace;letter-spacing:.16em;text-transform:uppercase;color:#64748b;margin:0 0 10px;}
+    .bn-title{font-size:clamp(24px,5vw,32px);font-weight:800;letter-spacing:-.02em;line-height:1.15;margin:0 0 12px;}
+    .bn-copy{color:#94a3b8;font-size:14px;line-height:1.65;margin:0 0 20px;max-width:56ch;}
+    .bn-msg{border-radius:10px;padding:12px 14px;margin:0 0 16px;font:600 12.5px/1.5 ui-monospace,monospace;}
+    .bn-msg.ok{background:#052e16;border:1px solid #166534;color:#86efac;}
+    .bn-msg.err{background:#3b0d12;border:1px solid #7f1d1d;color:#fecdd3;}
+    .bn-form{display:flex;flex-direction:column;gap:10px;}
+    .bn-form label{font:600 10.5px/1 ui-monospace,monospace;letter-spacing:.11em;text-transform:uppercase;color:#64748b;}
+    .bn-form input[type=email]{width:100%;box-sizing:border-box;min-height:48px;padding:13px 14px;border-radius:11px;border:1px solid #2a2a3d;background:#0b0b12;color:#e2e8f0;font:500 15px/1.3 ui-monospace,SFMono-Regular,Menlo,monospace;}
+    .bn-form input[type=email]:focus{outline:none;border-color:#00ff41;box-shadow:0 0 0 3px rgba(0,255,65,.18);}
+    .bn-form button{min-height:48px;padding:13px 16px;border-radius:11px;border:1px solid #00ff41;background:#00ff41;color:#04140a;font:800 14px/1 ui-monospace,SFMono-Regular,Menlo,monospace;letter-spacing:.02em;cursor:pointer;}
+    .bn-form button:hover{background:#4dff7d;border-color:#4dff7d;}
+    .bn-form button:focus-visible{outline:2px solid #e2e8f0;outline-offset:3px;}
+    .bn-note{margin:18px 0 0;color:#64748b;font:500 11.5px/1.6 ui-monospace,monospace;}
+    .bn-back{display:inline-block;margin-top:22px;color:#a78bfa;font:600 12px/1.5 ui-monospace,monospace;text-decoration:none;}
+    .bn-back:hover{text-decoration:underline;}
+    @media (max-width:480px){ .bn-wrap{padding-top:32px;} }
+  </style>
+
+  <div class="bn-wrap">
+    <div class="bn-card">
+      <p class="bn-eyebrow">HaksterAI · release notes</p>
+      <h1 class="bn-title">Get the HaksterAI build notes</h1>
+      <p class="bn-copy">
+        Firmware checks, console modding workflows and miniapp build recipes — one email per release.
+        No noise, no resale; unsubscribe from any message.
+      </p>
+
+      <div class="bn-msg ok" id="bn-ok" hidden>You're on the list. Check your inbox.</div>
+      <div class="bn-msg err" id="bn-err" hidden>That email didn't look right — check it and try again.</div>
+      <div class="bn-msg err" id="bn-slow" hidden>Too many signups from here in a minute. Try again shortly.</div>
+
+      <form class="bn-form" method="post" action="/api/leads/subscribe" id="bn-form">
+        <input type="hidden" name="source" value="">
+        <input type="hidden" name="medium" value="">
+        <input type="hidden" name="campaign" value="">
+        <label for="bn-email">Email</label>
+        <input id="bn-email" type="email" name="email" placeholder="you@example.com" required maxlength="254" autocomplete="email" inputmode="email">
+        <button type="submit">Send me the notes</button>
+      </form>
+
+      <p class="bn-note">
+        One list, release-only. Your address is stored to send those notes and nothing else.
+      </p>
+      <a class="bn-back" href="/">← Back to haksterai.com</a>
+    </div>
+  </div>
+
+  <script>
+    (function () {
+      var params = new URLSearchParams(location.search);
+      if (params.get('ok') === '1') { document.getElementById('bn-ok').hidden = false; }
+      if (params.get('err') === 'email') { document.getElementById('bn-err').hidden = false; }
+      if (params.get('err') === 'slow') { document.getElementById('bn-slow').hidden = false; }
+
+      // Carry the campaign that brought the visitor here, so the admin can see it.
+      var form = document.getElementById('bn-form');
+      if (form) {
+        var map = { utm_source: 'source', utm_medium: 'medium', utm_campaign: 'campaign' };
+        Object.keys(map).forEach(function (key) {
+          var field = form.querySelector('input[name="' + map[key] + '"]');
+          if (field) field.value = params.get(key) || '';
+        });
+      }
+    })();
+  </script>
+</Layout>

@@ -1,0 +1,240 @@
+---
+import Layout from '../../layouts/Layout.astro';
+---
+
+<Layout title="Admin — Leads | haksterAi">
+  <style is:global>
+    .ld-wrap{max-width:1080px;margin:0 auto;padding:26px max(20px,env(safe-area-inset-left,0px)) 92px;color:#e2e8f0;}
+    .ld-head{display:flex;flex-wrap:wrap;align-items:flex-end;justify-content:space-between;gap:12px;}
+    .ld-eyebrow{font:600 10.5px/1 ui-monospace,SFMono-Regular,Menlo,monospace;letter-spacing:.16em;text-transform:uppercase;color:#64748b;margin:0 0 8px;}
+    .ld-title{font-size:clamp(23px,4vw,32px);font-weight:800;letter-spacing:-.02em;margin:0;}
+    .ld-sub{max-width:78ch;color:#94a3b8;font-size:12.5px;line-height:1.6;margin:8px 0 0;}
+    .ld-sub a{color:#a78bfa;}
+    .ld-actions{display:flex;flex-wrap:wrap;gap:8px;}
+    .ld-btn{min-height:44px;display:inline-flex;align-items:center;justify-content:center;gap:7px;padding:10px 15px;border-radius:10px;border:1px solid #2a2a3d;background:#14141f;color:#e2e8f0;font:700 12.5px/1 ui-monospace,SFMono-Regular,Menlo,monospace;letter-spacing:.02em;cursor:pointer;text-decoration:none;}
+    .ld-btn:hover{border-color:#4b4b68;background:#1a1a28;}
+    .ld-btn:focus-visible{outline:2px solid #7c3aed;outline-offset:2px;}
+    .ld-btn.primary{background:#7c3aed;border-color:#7c3aed;color:#fff;}
+    .ld-btn.primary:hover{background:#8b4df0;}
+    .ld-btn[disabled]{opacity:.55;cursor:default;}
+    .ld-stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,150px),1fr));gap:10px;margin-top:20px;}
+    .ld-stat{background:#111118;border:1px solid #1e1e2e;border-radius:12px;padding:13px 14px;min-width:0;}
+    .ld-stat b{display:block;font:800 25px/1.05 ui-monospace,SFMono-Regular,Menlo,monospace;color:#f1f5f9;font-variant-numeric:tabular-nums;}
+    .ld-stat span{display:block;margin-top:6px;font:600 9.5px/1.35 ui-monospace,monospace;letter-spacing:.11em;text-transform:uppercase;color:#64748b;}
+    .ld-toolbar{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-top:20px;}
+    .ld-search{flex:1 1 240px;min-width:0;display:flex;gap:8px;}
+    .ld-search input{width:100%;min-width:0;min-height:44px;padding:11px 12px;border-radius:10px;border:1px solid #2a2a3d;background:#0b0b12;color:#e2e8f0;font:500 13px/1.3 ui-monospace,SFMono-Regular,Menlo,monospace;}
+    .ld-search input:focus{outline:none;border-color:#7c3aed;box-shadow:0 0 0 3px rgba(124,58,237,.22);}
+    .ld-meta{font:500 11.5px/1.5 ui-monospace,monospace;color:#64748b;}
+    .ld-meta.bad{color:#fb7185;}
+    .ld-list{display:flex;flex-direction:column;gap:7px;margin-top:12px;}
+    .ld-row{display:grid;grid-template-columns:minmax(0,2.2fr) minmax(0,1.3fr) minmax(0,1fr) auto;gap:5px 14px;align-items:center;background:#0e0e16;border:1px solid #1b1b28;border-radius:10px;padding:10px 12px;min-width:0;text-align:left;color:inherit;font:inherit;}
+    .ld-row:hover{border-color:#343450;}
+    .ld-mail{min-width:0;font:700 13px/1.35 ui-monospace,SFMono-Regular,Menlo,monospace;overflow-wrap:anywhere;color:#f1f5f9;}
+    .ld-mail small{display:block;font:500 10.5px/1.4 ui-monospace,monospace;color:#64748b;margin-top:3px;overflow-wrap:anywhere;}
+    .ld-src{min-width:0;display:flex;flex-wrap:wrap;gap:5px;}
+    .ld-chip{font:600 9.5px/1 ui-monospace,monospace;letter-spacing:.05em;padding:5px 7px;border-radius:5px;background:#171722;border:1px solid #262636;color:#94a3b8;white-space:nowrap;max-width:100%;overflow-wrap:anywhere;}
+    .ld-chip.camp{background:#2e1065;border-color:#4c1d95;color:#c4b5fd;}
+    .ld-when{min-width:0;font:500 11px/1.45 ui-monospace,monospace;color:#94a3b8;overflow-wrap:anywhere;}
+    .ld-copy{min-height:44px;padding:10px 12px;border-radius:8px;border:1px solid #2a2a3d;background:#14141f;color:#cbd5e1;font:600 11px/1 ui-monospace,monospace;cursor:pointer;white-space:nowrap;}
+    .ld-copy:hover{border-color:#4b4b68;}
+    .ld-empty{padding:26px 4px;color:#94a3b8;font-size:13px;line-height:1.6;}
+    .ld-empty b{color:#e2e8f0;}
+    .ld-foot{margin-top:26px;padding-top:16px;border-top:1px solid #1b1b28;color:#64748b;font:500 11.5px/1.6 ui-monospace,monospace;}
+    .ld-foot a{color:#a78bfa;}
+    @media (max-width:720px){
+      .ld-row{grid-template-columns:1fr;}
+      .ld-copy{justify-self:start;}
+      .ld-head{align-items:stretch;}
+      .ld-actions .ld-btn{flex:1 1 150px;}
+    }
+    @media (max-width:480px){
+      .ld-wrap{padding-left:20px;padding-right:20px;}
+    }
+  </style>
+
+  <div class="ld-wrap">
+    <header class="ld-head">
+      <div>
+        <p class="ld-eyebrow">Owner only · build notes</p>
+        <h1 class="ld-title">Leads</h1>
+        <p class="ld-sub">
+          Every signup from the free build-notes list, newest first. Reads are owner-gated by the
+          server's own check — there is no token in a URL. The public form is
+          <a href="/build-notes">/build-notes</a>.
+        </p>
+      </div>
+      <div class="ld-actions">
+        <button type="button" class="ld-btn primary" id="ld-refresh">↻ Refresh</button>
+        <button type="button" class="ld-btn" id="ld-csv">⬇ Download CSV</button>
+      </div>
+    </header>
+
+    <section class="ld-stats" aria-label="Lead totals">
+      <div class="ld-stat"><b id="ld-total">—</b><span>All leads</span></div>
+      <div class="ld-stat"><b id="ld-today">—</b><span>Today (UTC)</span></div>
+      <div class="ld-stat"><b id="ld-week">—</b><span>Last 7 days</span></div>
+      <div class="ld-stat"><b id="ld-top">—</b><span>Top source</span></div>
+    </section>
+
+    <div class="ld-toolbar">
+      <div class="ld-search">
+        <input id="ld-q" type="search" placeholder="Search email, source or campaign" autocomplete="off" aria-label="Search leads">
+        <button type="button" class="ld-btn" id="ld-find">Search</button>
+      </div>
+      <p class="ld-meta" id="ld-meta">Waiting for the first read…</p>
+    </div>
+
+    <div class="ld-list" id="ld-list" aria-live="polite">
+      <p class="ld-empty">Loading…</p>
+    </div>
+
+    <p class="ld-foot">
+      Stored in <code>data/leads.db</code>. A repeat signup is stored once and still reads as success.
+      IP and user agent are recorded with each signup, as the capture was specified.
+    </p>
+  </div>
+
+  <script>
+    (function () {
+      var token = '';
+      try { token = localStorage.getItem('hakster_google_token') || localStorage.getItem('hakster_api_key') || ''; } catch (e) {}
+
+      var $ = function (id) { return document.getElementById(id); };
+      var listEl = $('ld-list');
+      var metaEl = $('ld-meta');
+      var rows = [];
+      var inflight = false;
+
+      function esc(s) {
+        return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) {
+          return ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c];
+        });
+      }
+      function num(n) { return n == null ? '—' : Number(n).toLocaleString('en-US'); }
+      function when(iso) {
+        if (!iso) return '—';
+        var d = new Date(iso);
+        if (isNaN(d.getTime())) return String(iso);
+        return d.toLocaleString('en-US', { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' });
+      }
+      function hostOf(url) {
+        try { return new URL(url).hostname.replace(/^www\./, ''); } catch (e) { return ''; }
+      }
+
+      function render() {
+        if (!rows.length) {
+          listEl.innerHTML = '<p class="ld-empty"><b>No leads yet.</b> Signups from /build-notes land here the moment the first one arrives.</p>';
+          return;
+        }
+        var html = '';
+        rows.forEach(function (r) {
+          var host = hostOf(r.referrer);
+          html += '<div class="ld-row">'
+            + '<div class="ld-mail">' + esc(r.email)
+            + (host ? '<small>via ' + esc(host) + '</small>' : '')
+            + '</div>'
+            + '<div class="ld-src">'
+            + (r.source ? '<span class="ld-chip">' + esc(r.source) + '</span>' : '')
+            + (r.medium ? '<span class="ld-chip">' + esc(r.medium) + '</span>' : '')
+            + (r.campaign ? '<span class="ld-chip camp">' + esc(r.campaign) + '</span>' : '')
+            + (!r.source && !r.medium && !r.campaign ? '<span class="ld-chip">direct</span>' : '')
+            + '</div>'
+            + '<div class="ld-when">' + esc(when(r.created_at)) + '</div>'
+            + '<button type="button" class="ld-copy" data-email="' + esc(r.email) + '">Copy</button>'
+            + '</div>';
+        });
+        listEl.innerHTML = html;
+      }
+
+      function renderStats(stats) {
+        stats = stats || {};
+        $('ld-total').textContent = num(stats.total);
+        $('ld-today').textContent = num(stats.today);
+        $('ld-week').textContent = num(stats.last7);
+        var top = (stats.bySource && stats.bySource[0]) || null;
+        $('ld-top').textContent = top ? top.source : '—';
+      }
+
+      async function load() {
+        if (inflight) return;
+        if (!token) {
+          metaEl.className = 'ld-meta bad';
+          metaEl.textContent = 'owner sign-in required';
+          listEl.innerHTML = '<p class="ld-empty">Sign in with the owner account to read leads.</p>';
+          return;
+        }
+        inflight = true;
+        metaEl.className = 'ld-meta';
+        metaEl.textContent = 'Reading…';
+        try {
+          var q = String($('ld-q').value || '').trim();
+          var url = '/api/admin/leads' + (q ? '?q=' + encodeURIComponent(q) : '');
+          var r = await fetch(url, { headers: { 'x-api-key': token }, cache: 'no-store' });
+          if (r.status === 401 || r.status === 403) {
+            metaEl.className = 'ld-meta bad';
+            metaEl.textContent = 'owner sign-in required';
+            listEl.innerHTML = '<p class="ld-empty">This area is owner-only.</p>';
+            return;
+          }
+          if (r.status === 404) {
+            metaEl.className = 'ld-meta bad';
+            metaEl.textContent = 'not live on this running server yet';
+            listEl.innerHTML = '<p class="ld-empty"><b>NOT LIVE</b> &middot; /api/admin/leads is not on the running server yet (restart pending, &sect;45). The page and the store are in place.</p>';
+            return;
+          }
+          var d = await r.json().catch(function () { return {}; });
+          if (!r.ok || !Array.isArray(d.rows)) throw new Error(d.error || ('HTTP ' + r.status));
+          rows = d.rows;
+          render();
+          renderStats(d.stats);
+          metaEl.textContent = d.total === 1 ? '1 lead' : num(d.total) + ' leads';
+        } catch (e) {
+          metaEl.className = 'ld-meta bad';
+          metaEl.textContent = 'unavailable';
+          listEl.innerHTML = '<p class="ld-empty">Leads could not be read: ' + esc((e && e.message) || 'unknown error') + '</p>';
+        } finally {
+          inflight = false;
+        }
+      }
+
+      async function downloadCsv() {
+        if (!token) return;
+        var btn = $('ld-csv');
+        btn.disabled = true;
+        try {
+          var r = await fetch('/api/admin/leads.csv', { headers: { 'x-api-key': token }, cache: 'no-store' });
+          if (!r.ok) throw new Error('HTTP ' + r.status);
+          var blob = await r.blob();
+          var a = document.createElement('a');
+          a.href = URL.createObjectURL(blob);
+          a.download = 'leads-' + new Date().toISOString().slice(0, 10) + '.csv';
+          document.body.appendChild(a);
+          a.click();
+          setTimeout(function () { URL.revokeObjectURL(a.href); a.remove(); }, 1000);
+        } catch (e) {
+          metaEl.className = 'ld-meta bad';
+          metaEl.textContent = 'CSV unavailable: ' + ((e && e.message) || 'error');
+        } finally {
+          btn.disabled = false;
+        }
+      }
+
+      $('ld-refresh').addEventListener('click', load);
+      $('ld-find').addEventListener('click', load);
+      $('ld-csv').addEventListener('click', downloadCsv);
+      $('ld-q').addEventListener('keydown', function (e) { if (e.key === 'Enter') load(); });
+      listEl.addEventListener('click', function (e) {
+        var btn = e.target.closest && e.target.closest('.ld-copy');
+        if (!btn) return;
+        var email = btn.getAttribute('data-email') || '';
+        var done = function () { btn.textContent = 'Copied'; setTimeout(function () { btn.textContent = 'Copy'; }, 1200); };
+        if (navigator.clipboard && navigator.clipboard.writeText) {
+          navigator.clipboard.writeText(email).then(done, function () {});
+        }
+      });
+
+      load();
+    })();
+  </script>
+</Layout>

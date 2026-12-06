@@ -16158,6 +16158,64 @@ app.use('/hakterm', (req, res, next) => {
   return requireHaktermAccess(req, res, forward);
 });
 
+// ── Build-notes lead capture + owner lead desk ────────────────────
+// 2026-12-06 (owner): "add to admin" — the free build-notes email list lives in
+// this admin instead of a separate app. The public form posts here; every read
+// of a lead is owner-gated, and no admin token ever travels in a URL or a file.
+const leads = require('./leads');
+
+app.post(
+  '/api/leads/subscribe',
+  express.urlencoded({ extended: false, limit: '8kb' }),
+  express.json({ limit: '8kb' }),
+  (req, res) => {
+    const wantsJson = String(req.get('accept') || '').includes('application/json')
+      || String(req.get('content-type') || '').includes('application/json');
+    const ip = leads.clientIp(req);
+    if (!leads.allowSubscribe(ip)) {
+      if (wantsJson) return res.status(429).json({ ok: false, error: 'too-many' });
+      return res.redirect(303, '/build-notes?err=slow');
+    }
+    const body = req.body || {};
+    const result = leads.addLead({
+      email: body.email,
+      // hidden fields carried by the form; a JSON caller may send them directly
+      source: body.source || req.query.utm_source,
+      medium: body.medium || req.query.utm_medium,
+      campaign: body.campaign || req.query.utm_campaign,
+      referrer: req.get('referer') || '',
+      ip,
+      ua: req.get('user-agent') || '',
+    });
+    if (wantsJson) return res.status(result.ok ? 200 : 400).json(result);
+    return res.redirect(303, result.ok ? '/build-notes?ok=1' : '/build-notes?err=email');
+  }
+);
+
+app.get('/api/admin/leads', requireOwner, (req, res) => {
+  res.setHeader('Cache-Control', 'no-store');
+  res.setHeader('X-Robots-Tag', 'noindex, nofollow');
+  try {
+    const page = leads.listLeads({ q: req.query.q, limit: req.query.limit, offset: req.query.offset });
+    return res.json({ ...page, stats: leads.stats() });
+  } catch (err) {
+    return res.status(500).json({ error: 'Leads store unavailable' });
+  }
+});
+
+app.get('/api/admin/leads.csv', requireOwner, (req, res) => {
+  try {
+    const csv = leads.leadsCsv();
+    res.setHeader('Content-Type', 'text/csv; charset=utf-8');
+    res.setHeader('Content-Disposition', `attachment; filename="leads-${new Date().toISOString().slice(0, 10)}.csv"`);
+    res.setHeader('Cache-Control', 'no-store');
+    res.setHeader('X-Robots-Tag', 'noindex, nofollow');
+    return res.send(csv);
+  } catch (err) {
+    return res.status(500).json({ error: 'Leads store unavailable' });
+  }
+});
+
 // ── Owner-only admin pages ────────────────────────────────────────
 // The admin HTML is never handed to a visitor who has not proved owner status.
 // The public path returns a small gate page; it asks the server who the browser
@@ -16197,6 +16255,9 @@ const ADMIN_PAGES = {
   // trade desk page (breadth, equal-weight index, conviction slider, majors,
   // tokens, Vegas winner, movers). Owner-only like every page in this map.
   market: 'admin/market/index.html',
+  // 2026-12-06 (owner): "add to admin" — the build-notes email list. Owner-only
+  // like every page in this map; the public signup form is a separate page.
+  leads: 'admin/leads/index.html',
 };
 app.get('/api/admin/page/:page', requireOwner, (req, res) => {
   const page = String(req.params.page || '').toLowerCase();
