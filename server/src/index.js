@@ -13716,6 +13716,7 @@ app.get('/api/auth/google/callback', async (req, res) => {
         redirect_uri: redirectUri,
         grant_type: 'authorization_code',
       }),
+      signal: AbortSignal.timeout(15000),
     });
     if (!tokenRes.ok) {
       const errBody = await tokenRes.text();
@@ -13725,20 +13726,20 @@ app.get('/api/auth/google/callback', async (req, res) => {
     const tokens = await tokenRes.json();
     // Non-breaking side effect: save tokens for clipper YouTube uploads
     if (tokens.access_token) {
-      try {
-        require('fs').writeFileSync('/home/ghost/clipper/.state/yt_token.json', JSON.stringify({
-          access_token: tokens.access_token,
-          refresh_token: tokens.refresh_token || null,
-          expires_at: Math.floor(Date.now() / 1000) + (tokens.expires_in || 3600)
-        }, null, 2));
-        console.log('[clipper] YouTube token saved via Google OAuth callback');
-      } catch (e) { /* best-effort, never breaks haksterAi auth */ }
+      // Non-blocking: never stall the login event loop on a disk write (§49)
+      require('fs').promises.writeFile('/home/ghost/clipper/.state/yt_token.json', JSON.stringify({
+        access_token: tokens.access_token,
+        refresh_token: tokens.refresh_token || null,
+        expires_at: Math.floor(Date.now() / 1000) + (tokens.expires_in || 3600)
+      }, null, 2), { mode: 0o600 })
+        .then(() => console.log('[clipper] YouTube token saved via Google OAuth callback'))
+        .catch(() => { /* best-effort, never breaks haksterAi auth */ });
     }
     const idToken = tokens.id_token;
     if (!idToken) return googleErrorRedirect('no_id_token');
 
     // Verify the ID token
-    const verifyRes = await fetch(`https://oauth2.googleapis.com/tokeninfo?id_token=${encodeURIComponent(idToken)}`);
+    const verifyRes = await fetch(`https://oauth2.googleapis.com/tokeninfo?id_token=${encodeURIComponent(idToken)}`, { signal: AbortSignal.timeout(10000) });
     if (!verifyRes.ok) return googleErrorRedirect('invalid_token');
     const payload = await verifyRes.json();
     if (payload.aud !== GOOGLE_CLIENT_ID) return googleErrorRedirect('audience_mismatch');
@@ -15663,7 +15664,7 @@ app.post('/api/auth/google', async (req, res) => {
 
   try {
     // Verify the Google ID token via Google's tokeninfo endpoint
-    const verifyRes = await fetch(`https://oauth2.googleapis.com/tokeninfo?id_token=${encodeURIComponent(credential)}`);
+    const verifyRes = await fetch(`https://oauth2.googleapis.com/tokeninfo?id_token=${encodeURIComponent(credential)}`, { signal: AbortSignal.timeout(10000) });
     if (!verifyRes.ok) return res.status(401).json({ error: 'Invalid Google token' });
     const payload = await verifyRes.json();
 
