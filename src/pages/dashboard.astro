@@ -171,6 +171,42 @@ import Layout from '../layouts/Layout.astro';
         </div>
       </div>
 
+      <!-- Crash & OOM diagnostics (owner-only, read-only) — answers "why did it
+           crash?": kernel OOM kills (dmesg), PM2 max-memory restarts, Node heap
+           crashes, this process's RSS against its PM2 cap, log growth and the
+           current top memory consumer. Data: /api/admin/crash-diagnostics. -->
+      <div class="mt-3 bg-[#111118] border border-[#1e1e2e] rounded-xl px-4 py-3">
+        <div class="flex items-center gap-2 mb-2">
+          <span class="text-[11px] uppercase tracking-wider text-[#64748b]">🩺 Crash &amp; OOM</span>
+          <span id="cr-verdict" class="text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-full border border-[#1e1e2e] text-[#64748b]">checking…</span>
+          <span id="cr-warn" class="ml-auto text-[10px] text-[#fbbf24] truncate max-w-[55%]"></span>
+        </div>
+        <div class="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+          <div>
+            <div class="text-[10px] uppercase tracking-wide text-[#64748b]">Kernel OOM kills</div>
+            <div id="cr-oom" class="mt-0.5 text-sm font-bold text-[#e2e8f0]">—</div>
+            <div id="cr-oom-last" class="mt-0.5 text-[10px] text-[#64748b] truncate">dmesg</div>
+          </div>
+          <div>
+            <div class="text-[10px] uppercase tracking-wide text-[#64748b]">PM2 restarts</div>
+            <div id="cr-restarts" class="mt-0.5 text-sm font-bold text-[#e2e8f0]">—</div>
+            <div id="cr-restart-last" class="mt-0.5 text-[10px] text-[#64748b] truncate">last event</div>
+          </div>
+          <div>
+            <div class="flex justify-between text-[10px] uppercase tracking-wide text-[#64748b]"><span>App RSS / cap</span><span id="cr-mem-pct">—</span></div>
+            <div id="cr-mem" class="mt-0.5 text-sm font-bold text-[#e2e8f0]">—</div>
+            <div class="mt-1.5 w-full h-1.5 bg-[#1e1e2e] rounded-full overflow-hidden">
+              <div id="cr-mem-bar" class="h-full bg-gradient-to-r from-[#00ff88] to-[#fbbf24] rounded-full transition-all duration-500" style="width:0%"></div>
+            </div>
+          </div>
+          <div>
+            <div class="text-[10px] uppercase tracking-wide text-[#64748b]">PM2 log</div>
+            <div id="cr-log" class="mt-0.5 text-sm font-bold text-[#e2e8f0]">—</div>
+            <div id="cr-top" class="mt-0.5 text-[10px] text-[#64748b] truncate">top RAM: —</div>
+          </div>
+        </div>
+      </div>
+
       <!-- Sensor applets — real readings only: CPU busy % from a /proc/stat
            sample, memory from /proc/meminfo, CPU/RAM temperature and fan RPM
            from lm-sensors. A missing sensor shows "no sensor", never a guess. -->
@@ -3000,8 +3036,53 @@ import Layout from '../layouts/Layout.astro';
     loadCliGuard();
     window.hkLiveEvery(loadCliGuard, 15000);
 
+    // ── Crash & OOM diagnostics (owner-only, read-only) ──────────────
+    // Answers "why did it crash" from measured data only: kernel OOM (dmesg),
+    // PM2 max-memory restarts, Node heap crashes, RSS against the PM2 cap, log
+    // growth and the current top memory consumer. Read-only; a failed poll keeps
+    // the last reading rather than blanking the card.
+    async function loadCrashDiagnostics() {
+      try {
+        const res = await liveFetch('/api/admin/crash-diagnostics', { headers: authHeaders() });
+        if (res.status === 401 || res.status === 403) return;
+        if (!res.ok) throw new Error('crash-diagnostics ' + res.status);
+        const d = await res.json();
+        const vEl = document.getElementById('cr-verdict');
+        if (vEl) {
+          const clean = d.verdict === 'no-crash';
+          vEl.textContent = clean ? 'no crash' : String(d.verdict || '').replace(/-/g, ' ');
+          vEl.className = 'text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-full border ' +
+            (clean ? 'text-[#00ff88] border-[#00ff88]/40' : 'text-[#ff4444] border-[#ff4444]/40');
+          vEl.title = d.verdictText || '';
+        }
+        const oom = d.kernelOom || {};
+        const oomN = Number(oom.count || 0);
+        setText('cr-oom', oom.restricted ? 'restricted' : (oomN === 0 ? '0 · none' : oomN + ' kill(s)'));
+        const oomEl = document.getElementById('cr-oom');
+        if (oomEl) oomEl.className = 'mt-0.5 text-sm font-bold ' + (!oom.restricted && oomN > 0 ? 'text-[#ff4444]' : 'text-[#00ff88]');
+        setText('cr-oom-last', (oom.last && oom.last.length) ? oom.last[oom.last.length - 1].slice(0, 90) : (oom.note || 'dmesg clean'));
+        const rs = d.restarts || {};
+        setText('cr-restarts', (Number(rs.memoryLimitHits || 0)) + ' memory-limit · ' + ((rs.lines || []).length) + ' recent');
+        setText('cr-restart-last', (rs.lines && rs.lines.length) ? rs.lines[rs.lines.length - 1].slice(0, 80) : 'none logged');
+        const self = d.self || {};
+        const pct = Number.isFinite(Number(self.pctOfCap)) ? Number(self.pctOfCap) : null;
+        setText('cr-mem', fmtBytes(self.rssBytes) + (self.maxMemoryBytes ? ' / ' + fmtBytes(self.maxMemoryBytes) : ''));
+        setText('cr-mem-pct', pct == null ? 'cap ?' : pct + '%');
+        setWidth('cr-mem-bar', pct == null ? '0%' : Math.min(100, pct) + '%');
+        const logs = d.logs || {};
+        setText('cr-log', fmtBytes(logs.pm2LogBytes) + ' · err ' + fmtBytes(logs.errorLogBytes));
+        const logEl = document.getElementById('cr-log');
+        if (logEl) logEl.className = 'mt-0.5 text-sm font-bold ' + (Number(logs.pm2LogBytes || 0) > 100 * 1024 * 1024 ? 'text-[#fbbf24]' : 'text-[#e2e8f0]');
+        const top = (d.topProcesses || [])[0];
+        setText('cr-top', top ? ('top RAM: ' + top.command + ' ' + top.rssMb + ' MB') : 'top RAM: —');
+        const warnEl = document.getElementById('cr-warn');
+        if (warnEl) { warnEl.textContent = (d.warnings && d.warnings[0]) || ''; warnEl.title = (d.warnings || []).join('\n'); }
+      } catch { /* keep last reading */ }
+    }
+
     loadDashboard();
     loadServerStatus();
+    loadCrashDiagnostics();
     loadSiteAnalytics();
     loadAutoAgent(true);   // panel opened → run the audit (server throttles)
     // Live cards run on a per-card beat; WebSocket events still trigger
@@ -3014,6 +3095,7 @@ import Layout from '../layouts/Layout.astro';
     window.hkLiveEvery(() => loadAutoAgent(false), 20000);
     window.hkLiveEvery(loadDashboard, 15000);
     window.hkLiveEvery(loadServerStatus, 30000);
+    window.hkLiveEvery(loadCrashDiagnostics, 60000);
     window.hkLiveEvery(loadSiteAnalytics, 15000);
 
 

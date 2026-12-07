@@ -14,6 +14,7 @@ const spendProjection = require('./spendProjection');
 const userProviderKeys = require('./userProviderKeys');
 const providerInstances = require('./providerInstances');
 const clientDesk = require('./clientDesk');
+const crashDiagnostics = require('./crashDiagnostics');
 
 
 const express = require('express');
@@ -10727,6 +10728,21 @@ app.get('/api/admin/server-status', requireOwner, async (_req, res) => {
   } catch (err) {
     console.error('[server-status] error:', err);
     res.status(500).json({ error: 'server status failed', detail: err.message });
+  }
+});
+
+// ── Crash & OOM diagnostics (owner-only, READ ONLY) ───────────────
+// Answers "why did it crash": kernel OOM (dmesg), PM2 max-memory restarts,
+// Node heap crashes, this process's RSS against its cap, swap pressure, log
+// growth and the current top memory consumers. Read-only — it never kills,
+// restarts or writes anything (server/src/crashDiagnostics.js). Cached 30 s.
+app.get('/api/admin/crash-diagnostics', requireOwner, (_req, res) => {
+  res.set('Cache-Control', 'no-store, no-cache, must-revalidate, proxy-revalidate');
+  try {
+    res.json(crashDiagnostics.snapshot());
+  } catch (err) {
+    console.error('[crash-diagnostics] error:', err);
+    res.status(500).json({ error: 'crash diagnostics failed', detail: err.message });
   }
 });
 
