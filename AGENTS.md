@@ -1583,3 +1583,63 @@ Evidence at adoption, 2026-12-06T10:20:35Z on the Dell (`ghost-Inspiron-7348`, 4
 `sd_espeak-ng-mb`, defunct for 6d2h with its parent not reaping — with load `2.87 2.34 1.99`, **no**
 `D`-state process and **no** runaway; it classifies precisely the `du`-stuck-on-the-work-SSD case that
 prompted this rule. Nothing was killed to produce that reading.
+
+---
+
+## 65. Every Bit Of Work Done On The Lenovo Is Saved To The Lenovo 2 TB USB SSD (2026-12-07)
+
+_Appended 2026-12-07 at the owner's direction ("add rule any work done on lenovo gets saved to ssd usb its
+2TB size and lenovo brand"). Nothing above this line was rewritten, reordered or removed — an appended
+entry, exactly as §35–§64 were. Backups taken and hash-verified identical before the append:
+`CLAUDE.md.bak-20261207T001346Z` (179,244 B, sha256 `79531513d7c691b2…`),
+`AGENTS.md.bak-20261207T001346Z` (119,703 B, sha256 `f5e8edc289444f4d…`),
+`haksterAi/AGENTS.md.bak-20261207T001346Z` (120,019 B, sha256 `e0e52cc216c1848d…`)._
+
+`/home/ghost/CLAUDE.md` is now **§1–§65**. §65 is **"Every Bit Of Work Done On The Lenovo Is Saved To The
+Lenovo 2 TB USB SSD"**. What it makes binding here:
+
+1. **The rule.** Every session that does work on the Lenovo box (`mint` / `ghost694`, `10.0.0.210`) leaves
+   a backup copy of what it worked on — the changed files, the patch, or the touched tree — on the
+   Lenovo-branded 2 TB USB SSD before it reports finished. Work that exists only on the Lenovo's internal
+   disk (`/dev/sda2`, `/`) is not saved (§13, §47.1, §60.1).
+
+2. **The device, identified by what it actually is.** Measured read-only on 2026-12-07: `/dev/sdb1`,
+   1.9 T (the 2 TB drive), exfat, mounted at **`/media/ghost/ssd`**, 34 G used / 1.9 T free. The
+   enclosure's USB descriptor carries **no** Lenovo model string — it reports `ID_VENDOR=General`,
+   `ID_MODEL=UDisk`, `048d:1234` (Chipsbank CBM2199 controller). So the drive is identified by
+   bus/partition/mount (`sdb1` → `/media/ghost/ssd`), never by a guessed model name; "Lenovo brand" is the
+   owner's physical description of the drive, and the software identity is the mount point.
+
+3. **The convention that is already there.** `<project>-backup-<label>-<UTCstamp>/` directories — live
+   examples `cine-vault-backup-miner-optin-20261205T010053Z` and
+   `cine-vault-backup-miner-pow-20261205T005848Z` — plus `cli-backups/` and `hakster-pre-sync-backups/`.
+   New saves follow that shape; nothing already on the drive is renamed or reorganised to fit it.
+
+4. **Append-only, never a cleanup target.** Existing SSD contents are protected: no delete, no overwrite,
+   no "tidy", no `rsync --delete` (§2, §5). Removing anything from the SSD is the owner's decision naming
+   that exact path.
+
+5. **Secrets never cross onto it.** exfat carries no ownership or modes, so a mode-600 `.env` or key copied
+   there would lose its protection. A save to the SSD excludes `.env*`, keys, credentials, portal MACs and
+   tokens (§9, §23, §31); if the only useful copy would include them, the secret-less copy is written and
+   the exclusion is stated in the report.
+
+6. **Verify the copy, not the write.** A save counts only when the file on the SSD was read back and its
+   sha256 matched the source (§13, §50.1). A missing or unmounted `/media/ghost/ssd` is reported as
+   BLOCKED — never silently written to the internal disk instead, and the mount is never changed to "fix"
+   it (§2.9, §3.2).
+
+7. **Don't walk the drive (§64).** `du`/`find` sweeps across the whole exfat drive stall the USB bus —
+   measured 2026-12-07, a bounded `du -sh --max-depth=1` on it timed out at 25 s and was not retried — so
+   the SSD is inspected with `ls`, `stat` and `df` on bounded paths only.
+
+8. **Nothing else moves.** No model, route, provider order, rate, plan or allowance changes (§19.3, §22.4,
+   §26). This rule governs where Lenovo work is copied; it changes nothing about what is computed, and
+   nothing is written into Junkalot, PhantomIDE or another project's tree (§16).
+
+Verified read-only at adoption, 2026-12-07T00:12–00:14Z over `ssh mint` on the Lenovo: `lsblk` shows
+`sdb 1.9T usb → sdb1 1.9T exfat → /media/ghost/ssd`; `df` reads `2.0T 34G 1.9T 2%`; `udevadm` reads
+`ID_BUS=usb`, `ID_VENDOR=General`, `ID_MODEL=UDisk`, `ID_SERIAL=General_UDisk-0:0`; the four existing backup
+directories above are present; no script or cron on the box referenced the SSD path, so the rule codifies
+the owner's standing convention rather than an existing automation. Nothing was written to the Lenovo and no
+mount, service or drive was touched during this verification.
