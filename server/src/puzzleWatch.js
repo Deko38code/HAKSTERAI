@@ -106,6 +106,22 @@ function loadFunded() {
       }
     }
   }
+  if (!map.size) {
+    // Last resort: a versioned seed under server/src (present on every box, since
+    // server/data is gitignored and a standby slot mirrors CODE but not data). Without
+    // this, a failover box would silently track 0 addresses — a failure that looks
+    // like a quiet chain (§50.1). The seed is public puzzle addresses; balances are
+    // always read live, so a stale btc here never affects an alert.
+    try {
+      const seed = require('./puzzle-funding-seed.json');
+      for (const r of (Array.isArray(seed) ? seed : [])) {
+        const b = Number(r.btc);
+        if (r.address && Number.isFinite(Number(r.puzzle)) && b > 0) {
+          map.set(r.address, { puzzle: Number(r.puzzle), address: r.address, btc: b });
+        }
+      }
+    } catch { /* no seed committed yet */ }
+  }
   return [...map.values()].sort((a, b) => a.puzzle - b.puzzle);
 }
 
@@ -373,7 +389,7 @@ function stopScheduler() { if (_timer) { clearTimeout(_timer); _timer = null; } 
 
 module.exports = {
   start, stopScheduler, cycle, status, health, events,
-  _cheapness: cheapness, _work: work, _classify: classify, DATA_DIR, CHEAP_LOG2,
+  _cheapness: cheapness, _work: work, _classify: classify, _loadFunded: loadFunded, DATA_DIR, CHEAP_LOG2,
 };
 
 // Allow `node server/src/puzzleWatch.js --once` for a manual pass.

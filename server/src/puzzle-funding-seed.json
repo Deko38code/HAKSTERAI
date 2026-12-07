@@ -1,0 +1,392 @@
+[
+{
+"puzzle": 71,
+"address": "1PWo3JeB9jrGwfHDNpdGK54CRas7fsVzXU",
+"btc": 7.10198116
+},
+{
+"puzzle": 72,
+"address": "1JTK7s9YVYywfm5XUH7RNhHJH1LshCaRFR",
+"btc": 7.20014379
+},
+{
+"puzzle": 73,
+"address": "12VVRNPi4SJqUTsp6FmqDqY5sGosDtysn4",
+"btc": 7.30013849
+},
+{
+"puzzle": 74,
+"address": "1FWGcVDK3JGzCC3WtkYetULPszMaK2Jksv",
+"btc": 7.40004977
+},
+{
+"puzzle": 76,
+"address": "1DJh2eHFYQfACPmrvpyWc8MSTYKh7w9eRF",
+"btc": 7.6
+},
+{
+"puzzle": 77,
+"address": "1Bxk4CQdqL9p22JEtDfdXMsng1XacifUtE",
+"btc": 7.70002426
+},
+{
+"puzzle": 78,
+"address": "15qF6X51huDjqTmF9BJgxXdt1xcj46Jmhb",
+"btc": 7.8
+},
+{
+"puzzle": 79,
+"address": "1ARk8HWJMn8js8tQmGUJeQHjSE7KRkn2t8",
+"btc": 7.9
+},
+{
+"puzzle": 81,
+"address": "15qsCm78whspNQFydGJQk5rexzxTQopnHZ",
+"btc": 8.100015
+},
+{
+"puzzle": 82,
+"address": "13zYrYhhJxp6Ui1VV7pqa5WDhNWM45ARAC",
+"btc": 8.2
+},
+{
+"puzzle": 83,
+"address": "14MdEb4eFcT3MVG5sPFG4jGLuHJSnt1Dk2",
+"btc": 8.30002046
+},
+{
+"puzzle": 84,
+"address": "1CMq3SvFcVEcpLMuuH8PUcNiqsK1oicG2D",
+"btc": 8.400015
+},
+{
+"puzzle": 86,
+"address": "1K3x5L6G57Y494fDqBfrojD28UJv4s5JcK",
+"btc": 8.6
+},
+{
+"puzzle": 87,
+"address": "1PxH3K1Shdjb7gSEoTX7UPDZ6SH4qGPrvq",
+"btc": 8.7
+},
+{
+"puzzle": 88,
+"address": "16AbnZjZZipwHMkYKBSfswGWKDmXHjEpSf",
+"btc": 8.8
+},
+{
+"puzzle": 89,
+"address": "19QciEHbGVNY4hrhfKXmcBBCrJSBZ6TaVt",
+"btc": 8.9
+},
+{
+"puzzle": 91,
+"address": "1EzVHtmbN4fs4MiNk3ppEnKKhsmXYJ4s74",
+"btc": 9.1
+},
+{
+"puzzle": 92,
+"address": "1AE8NzzgKE7Yhz7BWtAcAAxiFMbPo82NB5",
+"btc": 9.2
+},
+{
+"puzzle": 93,
+"address": "17Q7tuG2JwFFU9rXVj3uZqRtioH3mx2Jad",
+"btc": 9.3
+},
+{
+"puzzle": 94,
+"address": "1K6xGMUbs6ZTXBnhw1pippqwK6wjBWtNpL",
+"btc": 9.4
+},
+{
+"puzzle": 96,
+"address": "15ANYzzCp5BFHcCnVFzXqyibpzgPLWaD8b",
+"btc": 9.600006
+},
+{
+"puzzle": 97,
+"address": "18ywPwj39nGjqBrQJSzZVq2izR12MDpDr8",
+"btc": 9.70002613
+},
+{
+"puzzle": 98,
+"address": "1CaBVPrwUxbQYYswu32w7Mj4HR4maNoJSX",
+"btc": 9.8
+},
+{
+"puzzle": 99,
+"address": "1JWnE6p6UN7ZJBN7TtcbNDoRcjFtuDWoNL",
+"btc": 9.91257338
+},
+{
+"puzzle": 101,
+"address": "1CKCVdbDJasYmhswB6HKZHEAnNaDpK7W4n",
+"btc": 10.1
+},
+{
+"puzzle": 102,
+"address": "1PXv28YxmYMaB8zxrKeZBW8dt2HK7RkRPX",
+"btc": 10.2
+},
+{
+"puzzle": 103,
+"address": "1AcAmB6jmtU6AiEcXkmiNE9TNVPsj9DULf",
+"btc": 10.3
+},
+{
+"puzzle": 104,
+"address": "1EQJvpsmhazYCcKX5Au6AZmZKRnzarMVZu",
+"btc": 10.400016
+},
+{
+"puzzle": 106,
+"address": "18KsfuHuzQaBTNLASyj15hy4LuqPUo1FNB",
+"btc": 10.6
+},
+{
+"puzzle": 107,
+"address": "15EJFC5ZTs9nhsdvSUeBXjLAuYq3SWaxTc",
+"btc": 10.7
+},
+{
+"puzzle": 108,
+"address": "1HB1iKUqeffnVsvQsbpC6dNi1XKbyNuqao",
+"btc": 10.8
+},
+{
+"puzzle": 109,
+"address": "1GvgAXVCbA8FBjXfWiAms4ytFeJcKsoyhL",
+"btc": 10.900105
+},
+{
+"puzzle": 111,
+"address": "1824ZJQ7nKJ9QFTRBqn7z7dHV5EGpzUpH3",
+"btc": 11.1001
+},
+{
+"puzzle": 112,
+"address": "18A7NA9FTsnJxWgkoFfPAFbQzuQxpRtCos",
+"btc": 11.2
+},
+{
+"puzzle": 113,
+"address": "1NeGn21dUDDeqFQ63xb2SpgUuXuBLA4WT4",
+"btc": 11.3
+},
+{
+"puzzle": 114,
+"address": "174SNxfqpdMGYy5YQcfLbSTK3MRNZEePoy",
+"btc": 11.4
+},
+{
+"puzzle": 116,
+"address": "1MnJ6hdhvK37VLmqcdEwqC3iFxyWH2PHUV",
+"btc": 11.6000121
+},
+{
+"puzzle": 117,
+"address": "1KNRfGWw7Q9Rmwsc6NT5zsdvEb9M2Wkj5Z",
+"btc": 11.7
+},
+{
+"puzzle": 118,
+"address": "1PJZPzvGX19a7twf5HyD2VvNiPdHLzm9F6",
+"btc": 11.8
+},
+{
+"puzzle": 119,
+"address": "1GuBBhf61rnvRe4K8zu8vdQB3kHzwFqSy7",
+"btc": 11.9
+},
+{
+"puzzle": 121,
+"address": "1GDSuiThEV64c166LUFC9uDcVdGjqkxKyh",
+"btc": 12.1
+},
+{
+"puzzle": 122,
+"address": "1Me3ASYt5JCTAK2XaC32RMeH34PdprrfDx",
+"btc": 12.2
+},
+{
+"puzzle": 123,
+"address": "1CdufMQL892A69KXgv6UNBD17ywWqYpKut",
+"btc": 12.3
+},
+{
+"puzzle": 124,
+"address": "1BkkGsX9ZM6iwL3zbqs7HWBV7SvosR6m8N",
+"btc": 12.4
+},
+{
+"puzzle": 126,
+"address": "1AWCLZAjKbV1P7AHvaPNCKiB7ZWVDMxFiz",
+"btc": 12.6
+},
+{
+"puzzle": 127,
+"address": "1G6EFyBRU86sThN3SSt3GrHu1sA7w7nzi4",
+"btc": 12.7
+},
+{
+"puzzle": 128,
+"address": "1MZ2L1gFrCtkkn6DnTT2e4PFUTHw9gNwaj",
+"btc": 12.8
+},
+{
+"puzzle": 129,
+"address": "1Hz3uv3nNZzBVMXLGadCucgjiCs5W9vaGz",
+"btc": 12.9
+},
+{
+"puzzle": 131,
+"address": "16zRPnT8znwq42q7XeMkZUhb1bKqgRogyy",
+"btc": 13.1
+},
+{
+"puzzle": 132,
+"address": "1KrU4dHE5WrW8rhWDsTRjR21r8t3dsrS3R",
+"btc": 13.2
+},
+{
+"puzzle": 133,
+"address": "17uDfp5r4n441xkgLFmhNoSW1KWp6xVLD",
+"btc": 13.3
+},
+{
+"puzzle": 134,
+"address": "13A3JrvXmvg5w9XGvyyR4JEJqiLz8ZySY3",
+"btc": 13.4
+},
+{
+"puzzle": 136,
+"address": "1UDHPdovvR985NrWSkdWQDEQ1xuRiTALq",
+"btc": 13.6
+},
+{
+"puzzle": 137,
+"address": "15nf31J46iLuK1ZkTnqHo7WgN5cARFK3RA",
+"btc": 13.7
+},
+{
+"puzzle": 138,
+"address": "1Ab4vzG6wEQBDNQM1B2bvUz4fqXXdFk2WT",
+"btc": 13.8
+},
+{
+"puzzle": 139,
+"address": "1Fz63c775VV9fNyj25d9Xfw3YHE6sKCxbt",
+"btc": 13.9
+},
+{
+"puzzle": 140,
+"address": "1QKBaU6WAeycb3DbKbLBkX7vJiaS8r42Xo",
+"btc": 14.0000288
+},
+{
+"puzzle": 141,
+"address": "1CD91Vm97mLQvXhrnoMChhJx4TP9MaQkJo",
+"btc": 14.10014846
+},
+{
+"puzzle": 142,
+"address": "15MnK2jXPqTMURX4xC3h4mAZxyCcaWWEDD",
+"btc": 14.2
+},
+{
+"puzzle": 143,
+"address": "13N66gCzWWHEZBxhVxG18P8wyjEWF9Yoi1",
+"btc": 14.3
+},
+{
+"puzzle": 144,
+"address": "1NevxKDYuDcCh1ZMMi6ftmWwGrZKC6j7Ux",
+"btc": 14.4
+},
+{
+"puzzle": 145,
+"address": "19GpszRNUej5yYqxXoLnbZWKew3KdVLkXg",
+"btc": 14.500006
+},
+{
+"puzzle": 146,
+"address": "1M7ipcdYHey2Y5RZM34MBbpugghmjaV89P",
+"btc": 14.6
+},
+{
+"puzzle": 147,
+"address": "18aNhurEAJsw6BAgtANpexk5ob1aGTwSeL",
+"btc": 14.7
+},
+{
+"puzzle": 148,
+"address": "1FwZXt6EpRT7Fkndzv6K4b4DFoT4trbMrV",
+"btc": 14.8
+},
+{
+"puzzle": 149,
+"address": "1CXvTzR6qv8wJ7eprzUKeWxyGcHwDYP1i2",
+"btc": 14.90001
+},
+{
+"puzzle": 150,
+"address": "1MUJSJYtGPVGkBCTqGspnxyHahpt5Te8jy",
+"btc": 15.000016
+},
+{
+"puzzle": 151,
+"address": "13Q84TNNvgcL3HJiqQPvyBb9m4hxjS3jkV",
+"btc": 15.10001
+},
+{
+"puzzle": 152,
+"address": "1LuUHyrQr8PKSvbcY1v1PiuGuqFjWpDumN",
+"btc": 15.20001
+},
+{
+"puzzle": 153,
+"address": "18192XpzzdDi2K11QVHR7td2HcPS6Qs5vg",
+"btc": 15.30001
+},
+{
+"puzzle": 154,
+"address": "1NgVmsCCJaKLzGyKLFJfVequnFW9ZvnMLN",
+"btc": 15.40001
+},
+{
+"puzzle": 155,
+"address": "1AoeP37TmHdFh8uN72fu9AqgtLrUwcv2wJ",
+"btc": 15.500116
+},
+{
+"puzzle": 156,
+"address": "1FTpAbQa4h8trvhQXjXnmNhqdiGBd1oraE",
+"btc": 15.60001
+},
+{
+"puzzle": 157,
+"address": "14JHoRAdmJg3XR4RjMDh6Wed6ft6hzbQe9",
+"btc": 15.70001
+},
+{
+"puzzle": 158,
+"address": "19z6waranEf8CcP8FqNgdwUe1QRxvUNKBG",
+"btc": 15.80001
+},
+{
+"puzzle": 159,
+"address": "14u4nA5sugaswb6SZgn5av2vuChdMnD9E5",
+"btc": 15.9
+},
+{
+"puzzle": 160,
+"address": "1NBC8uXJy1GiJ6drkiZa1WuKn51ps7EPTv",
+"btc": 16.00123082
+},
+{
+"puzzle": 256,
+"address": "1FMcotmnqqE5M2x9DDX3VfPAPuBWArGisa",
+"btc": 2.216e-05
+}
+]
