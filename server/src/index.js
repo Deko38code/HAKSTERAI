@@ -310,6 +310,11 @@ const computeNodes = require('./computeNodes');
 // our platform"). Read-only public data; it never restarts anything (§37, §45).
 const kimchiBot = require('./kimchiBot');
 const coinBots = require('./coinBots');
+// puzzleWatch — the "found BTC" sentinel (owner, 2026-12-07: "alerts the instant a
+// funded puzzle address becomes kangaroo-cheap"). Read-only mempool.space polls of
+// the funded puzzle set; alerts only on a transition (a never-spent address that
+// spends → public key exposed). It writes only its own data files (§37, §45).
+const puzzleWatch = require('./puzzleWatch');
 // tradeAlerts — the Telegram trade desk (owner, 2026-12-05: "add bot telegram to
 // know when to buy sell trade at right times always"). Signal-only: it reads the
 // series kimchiBot/coinBots/winner-watch already recorded, computes a verdict with
@@ -5527,6 +5532,21 @@ app.get('/api/tracker/coins/alerts', (req, res) => {
 app.get('/api/tracker/coins/health', (_req, res) => {
   try { res.json(coinBots.health()); }
   catch (err) { res.status(500).json({ error: 'coin bot health unavailable', detail: err && err.message }); }
+});
+// Puzzle watch — public on-chain puzzle data (no admin, no key). Every value is
+// measured or null; a never-spent address reports brute-force, an exposed one the
+// kangaroo cost at the stated rate (§10, §13). Read-only; the 5-min timer writes.
+app.get('/api/tracker/puzzles', (_req, res) => {
+  try { res.json(puzzleWatch.status()); }
+  catch (err) { res.status(500).json({ error: 'puzzle watch status unavailable', detail: err && err.message }); }
+});
+app.get('/api/tracker/puzzles/alerts', (req, res) => {
+  try { res.json({ alerts: puzzleWatch.events(Number(req.query.limit) || 40) }); }
+  catch (err) { res.status(500).json({ error: 'puzzle alerts unavailable', detail: err && err.message }); }
+});
+app.get('/api/tracker/puzzles/health', (_req, res) => {
+  try { res.json(puzzleWatch.health()); }
+  catch (err) { res.status(500).json({ error: 'puzzle watch health unavailable', detail: err && err.message }); }
 });
 app.get('/api/tracker/coins/:id', (req, res) => {
   try {
@@ -17519,6 +17539,18 @@ function startServer(delay = 2000) {
       if (ms && ms.running) console.log('  ✓ Market stats scheduled (Bitcoin + global + network, 60 s cache)');
     } catch (e) {
       console.warn('  ⚠ Market stats failed to start:', e.message);
+    }
+
+    // Puzzle watch — a 5-min read of the funded Bitcoin puzzle addresses for the
+    // one event that matters: a never-spent (only hash160 on-chain) address that
+    // SPENDS, publishing its public key and making a kangaroo solve possible. A
+    // cheap exposure is pushed to Telegram + phone; everything else just updates
+    // its own state files. PUZZLE_WATCH=off disables (§37, §45 — read-only).
+    try {
+      const pw = puzzleWatch.start({ intervalMs: 5 * 60 * 1000 });
+      if (pw && pw.running) console.log('  ✓ Puzzle watch scheduled (funded BTC, 5-min exposure check)');
+    } catch (e) {
+      console.warn('  ⚠ Puzzle watch failed to start:', e.message);
     }
 
     // Top-coin bots — one CoinGecko markets call every 2 min for the majors

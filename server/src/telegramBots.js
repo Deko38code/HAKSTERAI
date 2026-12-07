@@ -1568,5 +1568,24 @@ module.exports = {
   // CLI provenance guard (2026-11-22): reuse the security report channel so a
   // foreign-CLI launch of our own scripts reaches the owner like any finding.
   sendSecurityReport,
+  /**
+   * Puzzle-watch alerts (2026-12-07): a funded puzzle address becoming crackable
+   * is a money event, so it reaches the owner like a trade signal — the desk bot
+   * when configured, otherwise a live fleet bot — and mirrors to the phone. Same
+   * fallback chain as sendTradeSignal, so "no bot /start-ed" never looks quiet.
+   */
+  sendPuzzleAlert: async (text) => {
+    const chain = ['TELEGRAM_BOT_TOKEN_9', 'TELEGRAM_BOT_TOKEN_6', 'TELEGRAM_BOT_TOKEN_2'];
+    for (const key of chain) {
+      if (!ROLES[key] || !ROLES[key].bot) continue;
+      let sent = false;
+      try { sent = await sendToRole(key, text, { disable_web_page_preview: true }); } catch { sent = false; }
+      if (sent) {
+        try { require('./notifySms').mirrorOwner(text).catch(() => {}); } catch { /* sms optional */ }
+        return { ok: true, via: key, delivered: true };
+      }
+    }
+    return { ok: false, error: 'no bot had a usable chat (a bot must be /start-ed by the owner)' };
+  },
   ROLES,
 };
