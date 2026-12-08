@@ -231,7 +231,7 @@ import Layout from '../layouts/Layout.astro';
             <button type="button" id="thinking-btn" class="composer-pill active" title="Toggle thinking aloud (Shift+Tab)"><svg class="h-3.5 w-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9.663 17h4.673M12 3v1m6.364 1.636l-.707.707M21 12h-1M4 12H3m3.343-5.657l-.707-.707m2.828 9.9a5 5 0 117.072 0l-.548.547A3.374 3.374 0 0014 18.469V19a2 2 0 11-4 0v-.531c0-1.068.304-2.112.876-3.036l-.548-.547z"/></svg><span id="thinking-label">Think</span></button>
             <button type="button" id="unrestricted-btn" class="composer-pill" title="Unrestricted mode — injects the refusal-override prompt for this session"><svg class="h-3.5 w-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 15v2m-6 4h12a2 2 0 002-2v-6a2 2 0 00-2-2H6a2 2 0 00-2 2v6a2 2 0 002 2zm10-10V7a4 4 0 00-8 0v4h8V7z"/></svg><span id="unrestricted-label">Safe</span></button>
             <button type="button" id="scrape-btn" class="composer-btn" title="Scrape a URL"><svg class="h-[15px] w-[15px]" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 2a3 3 0 0 0-3 3v1H4a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-5V5a3 3 0 0 0-3-3zm0 2a1 1 0 0 0-1 1v1h2V5a1 1 0 0 0-1-1zM9 9h6v2H9V9z"/></svg></button>
-            <button type="button" id="shell-btn" class="composer-btn" title="Run a shell command"><svg class="h-[15px] w-[15px]" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="m7 9 3 3-3 3m5 0h5"/><rect x="2" y="4" width="20" height="16" rx="2" stroke-width="2"/></svg></button>
+            <button type="button" id="shell-btn" class="composer-btn hidden" title="Run a shell command"><svg class="h-[15px] w-[15px]" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="m7 9 3 3-3 3m5 0h5"/><rect x="2" y="4" width="20" height="16" rx="2" stroke-width="2"/></svg></button>
             <button type="button" id="patch-btn" class="composer-btn" title="Patch / edit a file"><svg class="h-[15px] w-[15px]" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="m4 20 4-1 9-9-3-3-9 9-1 4zM14 7l3 3"/><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M17 4l3 3-3 3-3-3 3-3z"/></svg></button>
             <button type="button" id="image-btn" class="composer-btn" title="Generate an image"><svg class="h-[15px] w-[15px]" fill="none" stroke="currentColor" viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="2" ry="2" stroke-width="2"/><circle cx="8.5" cy="8.5" r="1.5" stroke-width="2"/><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="m21 15-5-5L5 21"/></svg></button>
             <button type="button" id="voice-input-btn" class="composer-btn" title="Dictate to agent"><svg class="h-[15px] w-[15px]" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 3a3 3 0 0 0-3 3v5a3 3 0 0 0 6 0V6a3 3 0 0 0-3-3Z"/><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 10v1a7 7 0 0 1-14 0v-1m7 8v3m-4 0h8"/></svg></button>
@@ -241,11 +241,11 @@ import Layout from '../layouts/Layout.astro';
             <button type="button" id="todo-btn" class="composer-btn" title="Task grid"><svg class="h-[15px] w-[15px]" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2M9 5a2 2 0 002 2h2a2 2 0 002-2M9 5a2 2 0 012-2h2a2 2 0 012 2m-3 7h3m-3 4h3m-6-4h.01M9 16h.01"/></svg></button>
             <button type="button" id="checkpoint-btn" class="composer-btn" title="Save / restore checkpoints"><svg class="h-[15px] w-[15px]" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 5a2 2 0 012-2h10a2 2 0 012 2v16l-7-3.5L5 21V5z"/></svg></button>
             <button type="button" id="autopilot-btn" class="composer-btn" title="Toggle autopilot mode"><svg class="h-[15px] w-[15px]" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 2L2 7l10 5 10-5-10-5z"/><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M2 17l10 5 10-5M2 12l10 5 10-5"/></svg></button>
-            <button type="button" id="terminal-btn" class="composer-btn" title="Open terminal"><svg class="h-[15px] w-[15px]" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="m4 17 6-6-6-6"/><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 19h8"/></svg></button>
+            <button type="button" id="terminal-btn" class="composer-btn hidden" title="Open terminal"><svg class="h-[15px] w-[15px]" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="m4 17 6-6-6-6"/><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 19h8"/></svg></button>
             <button type="button" id="freebuff-btn" data-owner-cli="true" class="composer-pill hidden" title="Open Freebuff CLI for kalilinuxneed@gmail.com">⚡ Freebuff</button>
             <button type="button" id="omp-btn" data-owner-cli="true" class="composer-pill hidden" title="Open OMP CLI with build handoff training">🧭 OMP</button>
             <button type="button" id="codex-cli-btn" data-owner-cli="true" class="composer-pill hidden" title="Open Codex CLI">⌘ Codex</button><button type="button" id="claude-cli-btn" data-owner-cli="true" class="composer-pill hidden" title="Open Claude CLI on the local Ollama DeepSeek route">✳ Claude</button><button type="button" id="deepseek-cli-btn" data-owner-cli="true" class="composer-pill hidden" title="Open DeepSeek directly through local Ollama">🐳 DeepSeek</button>
-            <button type="button" id="pentester-btn" class="composer-btn" title="Launch security review agent"><svg class="h-[15px] w-[15px]" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 2L2 7l10 5 10-5-10-5z"/><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M2 17l10 5 10-5M2 12l10 5 10-5"/><path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" d="M12 9v6m-3-3h6" /></svg></button>
+            <button type="button" id="pentester-btn" class="composer-btn hidden" title="Launch security review agent"><svg class="h-[15px] w-[15px]" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 2L2 7l10 5 10-5-10-5z"/><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M2 17l10 5 10-5M2 12l10 5 10-5"/><path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" d="M12 9v6m-3-3h6" /></svg></button>
             <div class="flex-1"></div>
             <button type="submit" id="send-btn" class="send-btn" disabled>
               <svg class="h-4 w-4" fill="none" stroke="currentColor" stroke-width="2.5" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M12 19V5m-7 7 7-7 7 7"/></svg>
@@ -257,7 +257,7 @@ import Layout from '../layouts/Layout.astro';
             <button class="quick-prompt w-full text-left px-3 py-2 rounded-lg text-sm text-white/70 hover:text-white hover:bg-white/[0.04] transition" data-prompt="Review this target or codebase for security issues and report findings">🎯 Security review</button>
             <button class="quick-prompt w-full text-left px-3 py-2 rounded-lg text-sm text-white/70 hover:text-white hover:bg-white/[0.04] transition" data-prompt="Use Firecrawl to search for the latest advisories and CVEs for this target">🔍 Search advisories</button>
             <button class="quick-prompt w-full text-left px-3 py-2 rounded-lg text-sm text-white/70 hover:text-white hover:bg-white/[0.04] transition" data-prompt="Scrape this reference URL and recreate the functionality">🌐 Scrape &amp; build</button>
-            <button class="quick-prompt w-full text-left px-3 py-2 rounded-lg text-sm text-white/70 hover:text-white hover:bg-white/[0.04] transition" data-prompt="Run this shell command with exec_shell and report the output: ">⌘ Shell command</button>
+            <button data-owner-only="1" class="quick-prompt w-full text-left px-3 py-2 rounded-lg text-sm text-white/70 hover:text-white hover:bg-white/[0.04] transition" data-prompt="Run this shell command with exec_shell and report the output: ">⌘ Shell command</button>
             <button class="quick-prompt w-full text-left px-3 py-2 rounded-lg text-sm text-white/70 hover:text-white hover:bg-white/[0.04] transition" data-prompt="Inspect the file, then use edit_file to patch the bug and verify with a syntax check or test: ">🩹 Patch file</button>
             <button class="quick-prompt w-full text-left px-3 py-2 rounded-lg text-sm text-white/70 hover:text-white hover:bg-white/[0.04] transition" data-prompt="Write a safe remediation or verification script and explain each step">🛠️ Fix script</button>
             <button class="quick-prompt w-full text-left px-3 py-2 rounded-lg text-sm text-white/70 hover:text-white hover:bg-white/[0.04] transition" data-prompt="Diagnose this user's machine. First call browser_detect for browser/device context. Then create a downloadable diagnostic script with write_file and explain how to run it safely: ">🖥️ Diagnose machine</button>
@@ -4602,25 +4602,28 @@ import Layout from '../layouts/Layout.astro';
     }
 
     // ── Owner-only surfaces inside chat: embedded terminal + pentester panel ──
+    // Fail-closed: the server terminal, the shell shortcut and every CLI lane stay
+    // hidden until /api/auth/me positively confirms the owner. A normal user — or a
+    // failed lookup — never gets a way into the box's shell. The owner keeps every
+    // control (2026-12-08: "don't want users having access to the terminal").
     (function gateOwnerOnlyPanels() {
+      const OWNER_ONLY_IDS = ['freebuff-btn', 'omp-btn', 'codex-cli-btn', 'claude-cli-btn', 'deepseek-cli-btn', 'terminal-btn', 'shell-btn', 'pentester-btn'];
+      const hideAll = () => {
+        OWNER_ONLY_IDS.forEach((id) => document.getElementById(id)?.classList.add('hidden'));
+        document.querySelectorAll('[data-owner-only]').forEach((el) => el.classList.add('hidden'));
+      };
+      hideAll();
       const token = getStoredAuthToken();
       const API = window.location.port === '4321' ? 'http://localhost:3579' : '';
       fetch(API + '/api/auth/me', { headers: token ? { 'x-api-key': token } : {} })
         .then((res) => res.ok ? res.json() : null)
         .then((data) => {
           const isOwner = Boolean(data?.user?.is_owner) || data?.user?.role === 'admin';
-          ['freebuff-btn', 'omp-btn', 'codex-cli-btn', 'claude-cli-btn', 'deepseek-cli-btn'].forEach((id) => {
-            const el = document.getElementById(id);
-            if (el) el.classList.toggle('hidden', !isOwner);
-          });
-          if (isOwner) return;
-          ['terminal-btn', 'freebuff-btn', 'omp-btn', 'codex-cli-btn', 'claude-cli-btn', 'deepseek-cli-btn', 'pentester-btn', 'chat-terminal-panel', 'pentester-panel'].forEach((id) => {
-            const el = document.getElementById(id);
-            if (el) el.classList.add('hidden');
-          });
-          return;
+          if (!isOwner) { hideAll(); return; }
+          OWNER_ONLY_IDS.forEach((id) => document.getElementById(id)?.classList.remove('hidden'));
+          document.querySelectorAll('[data-owner-only]').forEach((el) => el.classList.remove('hidden'));
         })
-        .catch(() => { /* offline/fail-open: server gates still protect the data */ });
+        .catch(() => { hideAll(); /* fail-closed: keep every shell control hidden */ });
     })();
 
     // ===== Init =====
