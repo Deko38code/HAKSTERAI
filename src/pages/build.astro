@@ -3312,9 +3312,13 @@ import Layout from '../layouts/Layout.astro';
       recognition.interimResults = true;
       recognition.lang = navigator.language || 'en-US';
       let finalTranscript = '';
+      let dictationBase = '';
       recognition.onstart = () => {
         listening = true;
         finalTranscript = '';
+        // Capture what was already typed ONCE. Rebuilding the base from the live
+        // composer on every result re-appended interim words to themselves.
+        dictationBase = chatInput.value.replace(/\s*\[listening:.*?\]\s*$/i, '').trim();
         setVoiceStatus('Listening...');
         updateVoiceButtons();
       };
@@ -3325,8 +3329,11 @@ import Layout from '../layouts/Layout.astro';
           if (event.results[i].isFinal) finalTranscript += transcript;
           else interim += transcript;
         }
-        const base = chatInput.value.replace(/\s*\[listening:.*?\]\s*$/i, '').trim();
-        chatInput.value = `${base}${base && (finalTranscript || interim) ? ' ' : ''}${finalTranscript}${interim ? ` [listening: ${interim.trim()}]` : ''}`.trimStart();
+        // Final results usually end in a space; add one only when they don't, so
+        // "build" + "a page" reads as "build a page" and never "builda page".
+        const joined = finalTranscript && interim && !/\s$/.test(finalTranscript) ? `${finalTranscript} ` : finalTranscript;
+        const spoken = `${joined}${interim}`.trim();
+        chatInput.value = `${dictationBase}${dictationBase && spoken ? ' ' : ''}${spoken}`.trimStart();
         setReadyState();
       };
       recognition.onerror = (event: any) => {
@@ -3334,12 +3341,72 @@ import Layout from '../layouts/Layout.astro';
       };
       recognition.onend = () => {
         listening = false;
-        chatInput.value = chatInput.value.replace(/\s*\[listening:.*?\]\s*$/i, '').trim();
+        const spoken = finalTranscript.trim();
+        chatInput.value = `${dictationBase}${dictationBase && spoken ? ' ' : ''}${spoken}`.trim();
         setReadyState();
         updateVoiceButtons();
         setVoiceStatus('Mic ready.');
       };
     }
+
+    // ===== Voice wiring: mic dictation + spoken replies =====
+    // The voice engine above was added but never bound, so both composer
+    // buttons did nothing. This restores saved prefs, lists the system voices,
+    // and binds mic / speaker / stop / voice picker.
+    (function initVoice() {
+      const savedRate = localStorage.getItem('hakster-voice-rate');
+      const savedPitch = localStorage.getItem('hakster-voice-pitch');
+      if (savedRate) voiceRate.value = savedRate;
+      if (savedPitch) voicePitch.value = savedPitch;
+      populateVoices();
+      if ('speechSynthesis' in window) window.speechSynthesis.onvoiceschanged = populateVoices;
+      setupSpeechRecognition();
+      updateVoiceButtons();
+      setVoiceStatus(voiceEnabled ? 'Voice is on. Replies are read aloud.' : 'Mic uses your browser speech recognition.');
+
+      voiceInputBtn.addEventListener('click', () => {
+        if (!recognition) setupSpeechRecognition();
+        if (!recognition) return;
+        if (listening) {
+          try { recognition.stop(); } catch { /* already stopping */ }
+          setVoiceStatus('Stopping mic...');
+        } else {
+          try { recognition.start(); } catch (err: any) {
+            setVoiceStatus(`Mic error: ${err?.message || 'could not start'}`);
+          }
+        }
+        chatInput.focus();
+      });
+
+      voiceOutputBtn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        voiceEnabled = !voiceEnabled;
+        persistVoiceSettings();
+        updateVoiceButtons();
+        voicePanel.classList.toggle('hidden', !voiceEnabled);
+        if (!voiceEnabled && 'speechSynthesis' in window) window.speechSynthesis.cancel();
+        setVoiceStatus(voiceEnabled ? 'Voice is on. Replies are read aloud.' : 'Voice off.');
+      });
+
+      stopVoiceBtn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        if ('speechSynthesis' in window) window.speechSynthesis.cancel();
+        setVoiceStatus('Voice playback stopped.');
+      });
+
+      [voiceSelect, voiceRate, voicePitch].forEach((el) => {
+        el.addEventListener('change', persistVoiceSettings);
+        el.addEventListener('input', persistVoiceSettings);
+      });
+
+      voicePanel.addEventListener('click', (e) => e.stopPropagation());
+      document.addEventListener('click', (e) => {
+        const target = e.target as Node;
+        if (!voicePanel.classList.contains('hidden') && !voicePanel.contains(target) && !voiceOutputBtn.contains(target)) {
+          voicePanel.classList.add('hidden');
+        }
+      });
+    })();
 
     let chatAgent: 'hakster' | 'hakterm' = localStorage.getItem('hakster-chat-agent') === 'hakterm' ? 'hakterm' : 'hakster';
     const updateChatAgentButton = () => {
@@ -3435,6 +3502,8 @@ import Layout from '../layouts/Layout.astro';
       })();
       const attachedImages = [...pendingImages];
       const userPrompt = prompt || (attachedImages.length ? 'Analyze the attached image(s) and help me with them.' : '');
+      // A new turn silences the previous reply, so two answers never talk over each other.
+      if ('speechSynthesis' in window) window.speechSynthesis.cancel();
       setBusyState(true); chatInput.disabled = true; if (sendState) sendState.textContent = 'Running';
       const model = currentModel || modelSelect.value || 'glm-5.2:cloud';
       let activeId = getActiveId(); let convs = loadConversations(); let conv = convs.find(c => c.id === activeId);
@@ -3810,6 +3879,7 @@ import Layout from '../layouts/Layout.astro';
           if (!res.ok) throw new Error(data.error || 'Chat request failed');
           const content = data.content || data.message || data.result || JSON.stringify(data, null, 2);
           const reply: Message = { role: 'assistant', content };
+          assistantContent = content;
           conv.messages.push(reply); saveConversation(conv); addMessageBubble(reply);
         }
       } catch (err: any) {
@@ -3826,6 +3896,9 @@ import Layout from '../layouts/Layout.astro';
           conv.messages.push(errMsg); saveConversation(conv); addMessageBubble(errMsg);
         }
       } finally {
+        // Read the finished reply aloud when voice output is on (speakText is a
+        // no-op otherwise, and it strips code blocks/links before speaking).
+        if (assistantContent.trim()) speakText(assistantContent);
         setBusyState(false); if (sendState) sendState.textContent = 'Ready'; chatInput.disabled = false; chatInput.value = '';
         pendingImages = []; renderAttachments();
         setReadyState(); renderHistoryList();
