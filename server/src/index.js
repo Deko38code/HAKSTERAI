@@ -17709,4 +17709,48 @@ function startServer(delay = 2000) {
 // its own startup on that same trial/license check would eventually lock the
 // whole backend out. The gate belongs only in the customer-facing CLI (cli/index.js)
 // and TUI (haksterai-cli.cjs) entry points.
+// ── Process-level fault guards (added 2026-12-09) ─────────────────────────
+// The server had no unhandledRejection / uncaughtException listener, and
+// Node's default is to EXIT on either. With dozens of timers, 8 telegram
+// bots, MCP bridges and live SSE streams, a single stray async throw used to
+// take the WHOLE process down — which PM2 then restarts, reading to the owner
+// as "the server keeps crashing". These handlers log the fault with its stack
+// and keep serving. A burst of >5 in 60 s means real corruption, so it exits 1
+// to let PM2 start a clean process instead of limping. Purely additive: no
+// route, model, provider, rate or config changes (§19.3, §22.4, §26).
+let _fatalStrikes = { count: 0, since: 0 };
+function _fatalGuard(kind, err) {
+  const now = Date.now();
+  if (!_fatalStrikes.since || now - _fatalStrikes.since > 60000) _fatalStrikes = { count: 0, since: now };
+  _fatalStrikes.count++;
+  console.error(`[fatal-guard] ${kind} (#${_fatalStrikes.count} in 60s) — server kept alive:`, err && err.stack ? err.stack : err);
+  if (_fatalStrikes.count > 5) {
+    console.error('[fatal-guard] too many fatal errors in 60s — exiting for a clean PM2 restart');
+    try { process.exit(1); } catch { process.exit(1); }
+  }
+}
+process.on('unhandledRejection', (r) => _fatalGuard('unhandledRejection', r instanceof Error ? r : new Error(String(r))));
+process.on('uncaughtException', (e) => _fatalGuard('uncaughtException', e));
+
+// Graceful shutdown (added 2026-12-09). PM2 sends SIGINT on restart/deploy; a
+// clean exit stops accepting connections and drops keep-alive/SSE sockets so
+// the process leaves with code 0 in well under a second instead of being
+// SIGKILLed after PM2's kill_timeout. A SIGKILL mid-request is exactly what a
+// deploy-time "crash" looks like to a connected user. Bounded so a stuck
+// socket can never hang the restart.
+let _shuttingDown = false;
+function _gracefulShutdown(sig) {
+  if (_shuttingDown) return;
+  _shuttingDown = true;
+  console.log(`[fatal-guard] ${sig} received — shutting down cleanly`);
+  const done = () => { try { process.exit(0); } catch { process.exit(0); } };
+  try { if (typeof server.closeAllConnections === 'function') server.closeAllConnections(); } catch {}
+  try { wss && wss.close && wss.close(); } catch {}
+  try { ptyWss && ptyWss.close && ptyWss.close(); } catch {}
+  try { server.close(done); } catch { done(); }
+  setTimeout(done, 1200).unref();
+}
+process.on('SIGINT', () => _gracefulShutdown('SIGINT'));
+process.on('SIGTERM', () => _gracefulShutdown('SIGTERM'));
+
 startServer();
