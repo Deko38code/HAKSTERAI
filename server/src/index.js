@@ -289,6 +289,7 @@ const ipSignupGuard = require('./ipSignupGuard');
 const systemSensors = require('./systemSensors');
 const stripeCli = require('./stripeCli');
 const { runExposureScan, startGitExposureWatcher } = require('./gitExposure');
+const { startKeyExposureWatcher } = require('./keyExposure');
 const anomalyAgent = require('./anomalyAgent');
 const updateLog = require('./updateLog');
 const junkalotUpdate = require('./junkalotUpdate');
@@ -17658,6 +17659,16 @@ function startServer(delay = 2000) {
       console.log('  ✓ Git exposure watcher started (6h interval, reports changes to Telegram)');
     } catch (e) {
       console.warn('  ⚠ Git exposure watcher failed to start:', e.message);
+    }
+
+    // Start the SSH/GPG key exposure watcher (detection only; rotation stays
+    // owner-gated and OFF by default — §11/§3, autoRotate.ssh=false). Alerts to
+    // the owner only when the finding fingerprint changes, so it never spams.
+    try {
+      startKeyExposureWatcher(notifPush);
+      console.log('  ✓ Key exposure watcher started (detect-only; rotation owner-gated)');
+    } catch (e) {
+      console.warn('  ⚠ Key exposure watcher failed to start:', e.message);
     }
 
     // Start Telegram bot fleet
