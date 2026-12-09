@@ -1643,3 +1643,132 @@ Verified read-only at adoption, 2026-12-07T00:12–00:14Z over `ssh mint` on the
 directories above are present; no script or cron on the box referenced the SSD path, so the rule codifies
 the owner's standing convention rather than an existing automation. Nothing was written to the Lenovo and no
 mount, service or drive was touched during this verification.
+
+
+---
+
+## 66. Small Issues Get Every Layer Checked — Three Times, Not Once (2026-12-09)
+
+_Appended 2026-12-09 at the owner's direction ("add a rule so you know to always check the correct lines always
+need for small issues like this to always tripple check"). Nothing above this line was rewritten, reordered or
+removed — an appended entry, exactly as §35–§65 were. Backups taken and hash-verified identical before the
+append: `CLAUDE.md.bak-20261209T032336Z` (183,528 B, sha256 `2c39bcb840c01361…`),
+`AGENTS.md.bak-20261209T032336Z` (123,987 B, sha256 `dd4265b070e873df…`),
+`haksterAi/AGENTS.md.bak-20261209T032336Z` (124,303 B, sha256 `8b66d7a7b4f6796c…`)._
+
+`/home/ghost/CLAUDE.md` is now **§1–§66**. §66 is **"Small Issues Get Every Layer Checked — Three Times, Not
+Once"**. It exists because a small question got a wrong answer from a single correct file: asked whether
+closing the Dell's lid stops the movie servers, I read `/etc/systemd/logind.conf`, correctly found no
+`HandleLidSwitch` line, and reported "logind defaults to suspend" — while the desktop layer was overriding it
+(`lid-close-ac-action = nothing`) and `uptime` already showed 9 days without a suspend. The file was right; the
+answer was wrong, because only one layer was read and the observable proof was never checked.
+
+1. **Small does not mean obvious.** A one-line question about a setting, a counter, a version or a
+   "does it still work" gets the same evidence bar as a build: read the real source, read the effective
+   value, and read the observed behaviour. "It is only a small thing" is the exact condition where a
+   confident wrong answer slips through (§50.1).
+
+2. **A config file is the first layer, never the answer.** A setting can be decided at any of these, and
+   the last one that speaks wins — system default → `/etc` config → owner/user config → desktop or session
+   override → runtime daemon/supervisor state → the command actually executed. Before saying what a setting
+   is, name **which layer decides it** on this box. Reading `/etc` while a desktop override is live is
+   reading the wrong layer, not reading a file with a bug in it.
+
+3. **Check the correct lines, then the lines that can negate them.** Read the exact block, not the section
+   heading or the neighbouring example — and then read what can override, inherit or reset it (an override
+   file, an `!`/unset, a later assignment, a supervisor's own env, a `drop-in` directory). A line that is
+   present can still lose to a later one.
+
+4. **Three readings, and they must agree.** For any claim: (a) the source — the file, the code, the commit;
+   (b) the effective value — what the daemon/supervisor/runtime actually has (`systemctl show`, `dconf read`,
+   `gsettings get`, `pm2 describe`, `/proc`, a live API response); (c) the observed behaviour — uptime, a
+   counter that moved, a probe that answered. Two agreeing and one unread is a hypothesis, not a finding.
+   When they disagree, the disagreement is the answer and the work continues (§13, §47.3).
+
+5. **Observation outranks configuration.** If the box's own history contradicts what a file implies —
+   nine days of uptime with no suspend, a counter that is already moving, a service answering — the
+   observation wins and the config reading is what needs re-explaining. Never report a conclusion that the
+   machine's own behaviour already disproves.
+
+6. **Say which layers were read and which were not.** A report names the layers checked (system, `/etc`,
+   user, desktop, runtime, live probe) and marks any that were skipped as unverified. "Checked the config"
+   alone is one layer and is never presented as the whole answer (§10, §13, §50.6).
+
+7. **A triple check is a different reading, not the same one repeated.** Re-reading the same file, or
+   re-running the same command, is not a second check — it is the same check twice (§50.3, §64.6). The
+   second and third readings must come from different layers, or from the live box.
+
+8. **Nothing else moves.** No model, route, provider order, rate, plan or allowance changes (§19.3, §22.4,
+   §26); no service, process, mount or config is changed to "verify" something (§0, §11, §49.6, §64.3–4).
+   It is a standard of evidence, and it applies to every box and every project we serve (§16).
+
+Verified at adoption, 2026-12-09T03:23Z: both files backed up and hash-verified identical to the original
+(`sha256sum` returned 2 identical hashes per pair, byte counts unchanged at 183,528 B and 124,303 B);
+`/etc/systemd/logind.conf` carries no `HandleLidSwitch` line while `gsettings get
+org.cinnamon.settings-daemon.plugins.power lid-close-ac-action` reads `nothing` and `lid-close-battery-action`
+reads `nothing`; `uptime` reads up 9 days with no suspend — the three layers whose disagreement produced this
+rule.
+
+---
+
+## 67. Nothing Private Ever Reaches A Public Repo — Side Work Stays Out (2026-12-09)
+
+_Appended 2026-12-09 at the owner's direction ("that what i meant the public exposure add a rule to never
+expose stuuf we do like that to public repo's was side work"). Nothing above this line was rewritten,
+reordered or removed — an appended entry, exactly as §35–§66 were. Backups taken and hash-verified
+identical before the append: `CLAUDE.md.bak-20261209T040552Z` (188,388 B), `AGENTS.md.bak-20261209T040552Z` (128,846 B),
+`haksterAi/AGENTS.md.bak-20261209T040552Z` (129,163 B)._
+
+`/home/ghost/CLAUDE.md` is now **§1–§67**. §67 is **"Nothing Private Ever Reaches A Public Repo — Side Work
+Stays Out"**. It exists because the home-directory repo `/home/ghost` (`Deko38code/ghost-machine`) is
+**public** — measured 2026-12-09: `api.github.com/repos/Deko38code/ghost-machine` answers `"private": false`,
+`"visibility": "public"` — and it is also the auto-backup target, so its `git add -A` sweep carries whatever
+sits under `/home/ghost` straight into a public push. An Evolution address book
+(`.local/share/evolution/addressbook/system/contacts.db`) rode in **7 commits** of that public history
+(`2a265f82` … `401f5bee`), alongside 12 MB of iPhone-jailbreak binaries. All three were untracked on
+2026-12-09 (§49 allowed index-only `git rm --cached`, files kept on disk), but the history is public and
+stays public until the owner decides otherwise.
+
+1. **Know the destination before you push.** A repository is treated as public unless its visibility has
+   been read from the API in this session (`"private": false` / `"visibility": "public"`). "It is my own
+   repo" is not a visibility reading (§66.2–§66.4: source, effective value, observed behaviour).
+
+2. **A home-directory repo is a side-work trap.** `/home/ghost` backs up the whole home tree, so anything
+   that lands there — a downloaded address book, a chat or mail store, photos, client documents, portal
+   credentials, third-party binaries, a `.venv`, a cache — is one `git add -A` from a public push. The
+   auto-backup's own `git reset` + `git add -A` owns the index, so there is no "I left it unstaged" defence
+   in that repo; the only durable defence is an **ignore rule** plus a pre-push read.
+
+3. **Personal and client data never enter a public repo.** That covers address books and contact databases,
+   chat/mail/media stores, photos and documents, customer or client records, portal MACs and playlist
+   credentials, keys and tokens (§9, §23, §31), and any third-party binary or vendor tree that is not our
+   own source. It is untracked from the index **and** ignored by an anchored rule, and the ignore rule is
+   verified to actually match (`git check-ignore -v` plus a `git add -An` dry run that stages none of it) —
+   never assumed from the pattern (§13, §50.1).
+
+4. **History is permanent; untracking is not removal.** Removing a file from the tip stops future commits
+   and nothing else — the blob stays in every earlier commit, on GitHub, for as long as the repo exists. A
+   fact or file that reached a public commit is **exposed**: the only removal is a history rewrite plus a
+   force-push, which is a §49.2 destructive-git operation the owner must name exactly. Reporting the
+   exposure honestly outranks the tidier story of "I removed it" (§13, §47.2, §50.4).
+
+5. **Verify by pattern, never by eye.** Before any push to a public repo, the staged set is checked for
+   personal-data paths, binary blobs and key shapes — `git ls-files` for what is tracked, `git diff
+   --cached --stat` for what is about to go, and `~/bin/secret-scan.sh --staged` for key material (§48).
+   A clean scan is the floor, not the whole check: the scanner catches keys, not a contacts database.
+
+6. **Applies to every public repo we push to** (§16) — this home repo, `ghost-machine`, and any project
+   whose GitHub repo is public. A private repo still follows §9 and §31; a public one adds this section.
+
+7. **Nothing else moves.** No model, route, provider order, rate, plan or allowance changes (§19.3, §22.4,
+   §26); no service, process, mount or config is changed to apply it. It is a rule about what may enter a
+   public repository, and nothing more.
+
+Verified at adoption, 2026-12-09: `api.github.com/repos/Deko38code/ghost-machine` → `"private": false`,
+`"visibility": "public"`; `git log --all -- '.local/share/evolution/addressbook/system/contacts.db'` lists
+**7** commits and `git ls-files | grep -cE 'contacts\.db|iphone6s-tools|_cacache'` now returns **0**;
+`/.local/share/evolution/addressbook/system/contacts.db`, `/iphone6s-tools/` and `/.npm/_cacache/` are
+present in `.gitignore` (lines 239–251, anchored) and `git check-ignore -v` matches all three; the three
+rulebook files were backed up and hash-verified identical (`sha256sum` returned 2 identical hashes per pair,
+byte counts unchanged at 188,388 B / 128,846 B / 129,163 B) before this append. The public history exposure
+itself is **reported, not removed** — a history rewrite is the owner's decision (§49.2).
