@@ -9,6 +9,7 @@ require('dotenv').config({ path: require('path').join(__dirname, '../.env'), ove
 const crypto = require('crypto');
 const firecrawlApi = require('./firecrawl-api');
 const providerInstances = require('./providerInstances');
+const crashCatcher = require('./crashCatcher');
 const { agentRunGate } = require('./agent/run-gate');
 
 // Approval mode — bypass confirmation prompts in FULL_AUTO / AUTO_EDIT
@@ -5675,6 +5676,26 @@ async function* chatStreamTimed(opts) {
   }
 }
 
-module.exports = { chat: chatTimed, chatStream: chatStreamTimed, listModels, generateImage, analyzeImage, PROVIDERS, estimateCost, AGENT_TOOLS, AGENT_SYSTEM_PROMPT: AGENT_SYSTEM_PROMPT_BASE, buildAgentSystemPrompt, executeAgentTool, sanitizeMessagesForProvider, getFirecrawlKeys, firecrawlScrape, firecrawlSearch, getWaterfallProvider, markProviderRateLimited, isProviderRateLimited, markProviderAuthDead, isProviderAuthDead, WATERFALL_ORDER, clusterStatus, startClusterProbes, claudeCliEnv, isRefusal, GODMODE_PROMPT, UNRESTRICTED_SYSTEM_PROMPT, getOpenRouterKeys, nextOpenRouterKey, codexCliComplete, codexResponsesComplete, codexResponsesStream, isCodexNativeModel, isCliLane };
+// Crash catcher (2026-12-09): every agent tool passes through here, so this is
+// the one place that can record an in-flight tool — including the redacted bash
+// command — into the on-disk live state. If the process is killed mid-tool, the
+// next boot names that command. Observation only: the real function is untouched
+// and its return value (and any throw) passes straight through unchanged.
+const _executeAgentToolInner = executeAgentTool;
+const executeAgentToolObserved = async function executeAgentTool(name, args, cwd, provider, model, onStream, allowedCommands, approvalMode) {
+  let _ccId = null;
+  try { _ccId = crashCatcher.toolStarted(name, args); } catch { /* never blocks a tool */ }
+  let _ccOutcome = 'ok';
+  try {
+    return await _executeAgentToolInner(name, args, cwd, provider, model, onStream, allowedCommands, approvalMode);
+  } catch (e) {
+    _ccOutcome = 'error: ' + (e && e.message ? e.message : 'threw');
+    throw e;
+  } finally {
+    try { crashCatcher.toolFinished(_ccId, _ccOutcome); } catch { /* never blocks a tool */ }
+  }
+};
+
+module.exports = { chat: chatTimed, chatStream: chatStreamTimed, listModels, generateImage, analyzeImage, PROVIDERS, estimateCost, AGENT_TOOLS, AGENT_SYSTEM_PROMPT: AGENT_SYSTEM_PROMPT_BASE, buildAgentSystemPrompt, executeAgentTool: executeAgentToolObserved, sanitizeMessagesForProvider, getFirecrawlKeys, firecrawlScrape, firecrawlSearch, getWaterfallProvider, markProviderRateLimited, isProviderRateLimited, markProviderAuthDead, isProviderAuthDead, WATERFALL_ORDER, clusterStatus, startClusterProbes, claudeCliEnv, isRefusal, GODMODE_PROMPT, UNRESTRICTED_SYSTEM_PROMPT, getOpenRouterKeys, nextOpenRouterKey, codexCliComplete, codexResponsesComplete, codexResponsesStream, isCodexNativeModel, isCliLane };
 
 try { startClusterProbes(); } catch (_) { /* the cluster picker never blocks startup */ }

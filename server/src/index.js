@@ -15,6 +15,7 @@ const userProviderKeys = require('./userProviderKeys');
 const providerInstances = require('./providerInstances');
 const clientDesk = require('./clientDesk');
 const crashDiagnostics = require('./crashDiagnostics');
+const crashCatcher = require('./crashCatcher');
 
 
 const express = require('express');
@@ -7001,6 +7002,15 @@ app.post('/api/agent/run', requireSignedIn, requireCliEntitlement, async (req, r
   // here until its response closes, whichever way it ends.
   const activeKey = `run-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
   activeAgentRuns.set(activeKey, { userId: req.user && req.user.id, startedAt: Date.now() });
+  // Crash catcher (2026-12-09): mirror this run into the on-disk live state so a
+  // process that is SIGKILLed mid-run still leaves evidence the next boot can
+  // read. The close handler fires whenever the response ends while the server
+  // lives (completed or client-dropped), so state left "active" on disk means
+  // the server itself died with the run still going.
+  try {
+    crashCatcher.runStarted(activeKey, req.user && req.user.id, { cwd, clientMachine });
+    res.on('close', () => { try { crashCatcher.runFinished(activeKey, 'closed'); } catch {} });
+  } catch { /* diagnostics never break a run */ }
   res.on('close', () => { activeAgentRuns.delete(activeKey); });
   // Live steering: register this run's inbox so POST /api/agent/steer can land
   // a message inside the run. It is removed the moment the response closes, so
@@ -17743,6 +17753,9 @@ function _gracefulShutdown(sig) {
   if (_shuttingDown) return;
   _shuttingDown = true;
   console.log(`[fatal-guard] ${sig} received — shutting down cleanly`);
+  // Mark the exit as owned BEFORE closing sockets: if the shutdown then hangs
+  // and PM2 SIGKILLs us, the on-disk state must not read as a crash next boot.
+  try { crashCatcher.noteCleanStop(sig); } catch { /* never blocks the exit */ }
   const done = () => { try { process.exit(0); } catch { process.exit(0); } };
   try { if (typeof server.closeAllConnections === 'function') server.closeAllConnections(); } catch {}
   try { wss && wss.close && wss.close(); } catch {}
@@ -17752,5 +17765,9 @@ function _gracefulShutdown(sig) {
 }
 process.on('SIGINT', () => _gracefulShutdown('SIGINT'));
 process.on('SIGTERM', () => _gracefulShutdown('SIGTERM'));
+
+// Start the crash recorder before serving: it writes this process's live state
+// and diagnoses whatever the previous process left behind (a mid-work death).
+try { crashCatcher.start(); } catch { /* diagnostics never block startup */ }
 
 startServer();
