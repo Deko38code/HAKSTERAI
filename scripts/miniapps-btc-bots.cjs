@@ -57,8 +57,32 @@ const CATEGORY_ONLY = args.includes('--category-only');
 // applies. All three kinds are finance, which is where the cards put them.
 const MINIFORGE_DB = process.env.MINIFORGE_DB || '/home/ghost/miniforge/db/miniforge.db';
 const CATEGORY_BY_KIND = { BTC: 'finance-business', TRADING: 'finance-business', CRYPTO: 'finance-business' };
+// Some older gallery cards store the display label ("💰 Finance & Business")
+// instead of the filter slug, which makes /api/categories show two chips for
+// one category. The list is normalised to the slug so one category reads as
+// one; the card rows themselves are left exactly as they are.
+const CATEGORY_ALIASES = {
+  '💰 Finance & Business': 'finance-business',
+  '🤖 Character.AI': 'character-ai',
+  '🎮 Gaming': 'gaming',
+  '🔬 Science & Technology': 'science-technology',
+  '🎭 Entertainment': 'entertainment',
+  '📚 Writing & Literature': 'writing-literature',
+  '🌱 Personal Development': 'productivity',
+  '💻 Programming': 'programming',
+  '🎓 Education': 'education',
+  '⏰ Productivity': 'productivity',
+  '💬 Social Media': 'social-media',
+  '💊 Health': 'health',
+  '📸 Photography': 'creative',
+};
+function normaliseCategory(c) {
+  if (!c) return c;
+  return CATEGORY_ALIASES[String(c).trim()] || c;
+}
 function categoryFor(slug, kind, cardMap) {
-  return (cardMap && cardMap.get(slug)) || CATEGORY_BY_KIND[kind] || 'finance-business';
+  const card = cardMap && cardMap.get(slug);
+  return normaliseCategory(card) || CATEGORY_BY_KIND[kind] || 'finance-business';
 }
 function readCardCategories() {
   const map = new Map();
