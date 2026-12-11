@@ -230,6 +230,11 @@ function applyNow(reason, notify) {
   }
   setTimeout(() => {
     try {
+      // Mark this exit as owned before leaving, exactly as the graceful SIGINT
+      // path does — a deploy must never be read back as a crash by the
+      // watchdog (§45.5, §50). Lazy require so this module keeps no load-time
+      // dependency on the catcher; it can never block the restart.
+      try { require('./crashCatcher').noteCleanStop('server-build'); } catch (_) {}
       // Own process only. pm2 (autorestart: true) starts it again on the new code.
       process.exit(0);
     } catch (_) {
