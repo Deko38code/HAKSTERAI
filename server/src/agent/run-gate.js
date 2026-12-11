@@ -76,6 +76,7 @@ function readMemInfo() {
     return {
       availMb: availKb == null ? null : Math.round(availKb / 1024),
       swapUsedMb: Math.max(0, Math.round((swapTotalKb - swapFreeKb) / 1024)),
+      swapTotalMb: Math.round(swapTotalKb / 1024),
     };
   } catch {
     return { availMb: null, swapUsedMb: 0 };
@@ -95,16 +96,34 @@ function samplePressure(env = {}) {
   const mem = readMemInfo();
   const availMb = mem.availMb == null ? Math.round(os.freemem() / 1048576) : mem.availMb;
   const swapUsedMb = mem.swapUsedMb;
+  const swapTotalMb = mem.swapTotalMb || 0;
+
+  // ── Swap USED is a watermark, not a reading of current pressure (2026-12-12) ──
+  // Pages a past spike pushed into swap are not reclaimed just because memory
+  // freed up, so a box that has been up for days can sit on gigabytes of cold
+  // swap while MemAvailable is comfortably high. A flat `swapUsedMb > 1024`
+  // therefore latched this Dell into `constrained` permanently: measured that
+  // day with load/core 0.24, 5,091 MB available and 2,527 MB idle swap, the
+  // derived ceiling of 3 was cut to 1, so every turn after the first queued for
+  // the whole 5-minute window and failed as "all agent slots are busy" — what
+  // reads to the operator as the server timing out. Swap now counts as pressure
+  // only when it is BOTH a large share of the swap area AND paired with
+  // genuinely short available memory: the moment it would actually matter to a
+  // new 635 MB turn. Nothing here changes the ceiling itself, only when it
+  // applies (CLAUDE.md §19.3, §22.4, §26 are untouched).
+  const swapPressure = swapTotalMb > 0 ? swapUsedMb / swapTotalMb : 0;
 
   let mode = 'calm';
-  if (loadPerCore >= 1.75 || availMb < 1000 || swapUsedMb > 1024) mode = 'constrained';
-  else if (loadPerCore >= 1.0 || availMb < 1800 || swapUsedMb > 256) mode = 'guarded';
+  if (loadPerCore >= 1.75 || availMb < 1000) mode = 'constrained';
+  else if (loadPerCore >= 1.0 || availMb < 1800 || (swapPressure >= 0.5 && availMb < 2600)) mode = 'guarded';
 
   return {
     mode,
     loadPerCore: Math.round(loadPerCore * 100) / 100,
     availMb,
     swapUsedMb,
+    swapTotalMb,
+    swapPressure: Math.round(swapPressure * 100) / 100,
     sampledAt: new Date().toISOString(),
   };
 }
