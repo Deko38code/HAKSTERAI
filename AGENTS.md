@@ -1772,3 +1772,61 @@ present in `.gitignore` (lines 239–251, anchored) and `git check-ignore -v` ma
 rulebook files were backed up and hash-verified identical (`sha256sum` returned 2 identical hashes per pair,
 byte counts unchanged at 188,388 B / 128,846 B / 129,163 B) before this append. The public history exposure
 itself is **reported, not removed** — a history rewrite is the owner's decision (§49.2).
+
+---
+
+## 68. Live TV's Working Config Is Locked — Checked, Never Drifted (2026-12-11)
+
+_Appended 2026-12-11 at the owner's direction ("cinevaults live tv is working great now we need to make
+sure config always stays like it is for iptv live tv its working great"). Nothing above this line was
+rewritten, reordered or removed — an appended entry, exactly as §35–§67 were. Backups taken and
+hash-verified identical before the append: `CLAUDE.md.bak-20261211T123608Z` (193,499 B, sha256
+`cac1a43b592d…`), `AGENTS.md.bak-20261211T123608Z` (133,957 B, sha256 `bff4a9403794…`),
+`haksterAi/AGENTS.md.bak-20261211T123608Z` (134,274 B, sha256 `6999f7f7d6c4…`)._
+
+`/home/ghost/CLAUDE.md` is now **§1–§68**. §68 is **"Live TV's Working Config Is Locked — Checked, Never
+Drifted"**. It is §57's companion: §57 protects a live stream from a restart, §68 protects the
+configuration that makes the stream work at all.
+
+1. **The working path is fixed, and it is documented.** `flixchill.link` (tunnel) → Lenovo
+   `10.0.0.210:8081` (pm2 `cinevault`, the origin, dir `/home/ghost/cine-vault-live-20261129`) →
+   `STALKERHEK_BASE=http://10.0.0.131:9999` → Dell `10.0.0.131:9999` (pm2 `stalkerhek`, id 8) → provider
+   portal → the channel list. The Dell's own `~/cine-vault-live` is **source only**; its pm2 `cinevault`
+   entry is stopped and `:8081` is not served there. That is correct and is never "fixed" by starting it.
+
+2. **The values are locked and the check is read-only.** `scripts/iptv-config-lock.sh` in this project
+   measures 14 items — process, port, `stalkerhek.yml` and binary SHA-256, playlist status and channel
+   count, `STALKERHEK_BASE`, required `CV_*` env key names, Lenovo→Dell reachability, `server.js` parity
+   across both boxes, live-TV route count and the public door — and reports `OK` / `DRIFT` per item with
+   exit 1 on drift. It never starts, stops, restarts, edits or prints a secret; `stalkerhek.yml` and
+   `.env` are reported by hash and by key name only (§9, §23, §31). The full baseline is
+   `IPTV-CONFIG-LOCK.md` in the same project.
+
+3. **A config change is a deliberate act, never a side effect.** Editing `stalkerhek.yml` (portal URL,
+   MAC, device profile, `bind`), moving `STALKERHEK_BASE`, removing a `CV_*` key, changing which box is
+   the origin, or reordering the path is the owner's separate decision, recorded with a new date and new
+   hashes in `IPTV-CONFIG-LOCK.md`. Another fix — a movie source, a UI change, a resolver tweak — must
+   never move any of it (§49.1, §50.5).
+
+4. **`server.js` parity is the rule, not its hash.** The two copies must stay byte-identical to each
+   other; the exact hash moves with legitimate code and is not itself locked. The Lenovo is what viewers
+   run, so a sync moves **to** the Lenovo deliberately — never a Lenovo change pulled backwards to
+   "match" the Dell.
+
+5. **Verification is on both boxes and on the public door.** A live-TV claim is made only after the
+   checker passes and, where the change touched it, `https://flixchill.link/` answers `200` (§13, §50.1,
+   §66.4). A reading from the Dell alone is not the whole picture — the Dell serves the Dell, the Lenovo
+   serves the viewers.
+
+6. **Restarts still obey §57.** Nothing here authorises a bounce: the idle guard (`RESTART_IDLE_MS` 30 s,
+   armed then fired) applies unchanged, and `scripts/idle-restart-probe.mjs` remains the proof.
+
+7. **Nothing else moves.** No model, route, provider order, rate, plan or allowance changes (§19.3,
+   §22.4, §26). This section governs one project's live-TV configuration; nothing is written into
+   Junkalot, PhantomIDE or another project (§16).
+
+Verified at adoption, 2026-12-11T12:35Z: `scripts/iptv-config-lock.sh` **14/14 OK**, exit 0 (playlist
+`200` / 10,252 channels from both boxes; both `server.js` sha256
+`c3c4ac99da38e3ec1dc3d2140a970c4e7f5c4e52ade5983e41e4ab317b88c98e`; Lenovo `:8081` `200`; public door
+`200`); a negative run with a deliberately wrong locked `STALKERHEK_BASE` reported exactly one `✗` and
+exited 1. Nothing was started, stopped or restarted to produce these readings.
