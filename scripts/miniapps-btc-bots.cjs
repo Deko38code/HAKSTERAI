@@ -19,6 +19,10 @@
  * CLASSIFY BTC (bitcoin/btc) → TRADING (trade/signal/scalp/futures/scanner/…)
  *          → CRYPTO. Anything else is discarded.
  *
+ * CATEGORY every row carries the SAME category its Miniforge card uses (read-only
+ *          from the gallery DB, falling back to finance-business per kind), so the
+ *          list and the cards can never disagree.
+ *
  * Writes ONLY  server/data/btc-bots-list.json  and  outputs/btc-bots-<date>.md.
  * The JSON is append-merge by slug: firstSeen is preserved forever, lastSeen and
  * the title/desc are refreshed, so a rerun answers "what's new" honestly.
@@ -27,6 +31,7 @@
  *   node scripts/miniapps-btc-bots.cjs --dry-run   print, write nothing
  *   node scripts/miniapps-btc-bots.cjs --json      machine output only
  *   node scripts/miniapps-btc-bots.cjs --concurrency 4
+ *   node scripts/miniapps-btc-bots.cjs --category-only  re-stamp categories, no network
  */
 
 const fs = require('fs');
@@ -43,6 +48,33 @@ const DRY = args.includes('--dry-run');
 const JSON_ONLY = args.includes('--json');
 const CI = args.indexOf('--concurrency');
 const CONCURRENCY = CI !== -1 ? Math.max(1, Math.min(8, Number(args[CI + 1]) || 4)) : 4;
+const CATEGORY_ONLY = args.includes('--category-only');
+
+// ── Category ─────────────────────────────────────────────────────────────────
+// A bot's category is the one its Miniforge card uses, so the list and the
+// gallery cannot drift apart. The card row is the source of truth (read-only,
+// never written); with no gallery on the box, the importer's own fallback rule
+// applies. All three kinds are finance, which is where the cards put them.
+const MINIFORGE_DB = process.env.MINIFORGE_DB || '/home/ghost/miniforge/db/miniforge.db';
+const CATEGORY_BY_KIND = { BTC: 'finance-business', TRADING: 'finance-business', CRYPTO: 'finance-business' };
+function categoryFor(slug, kind, cardMap) {
+  return (cardMap && cardMap.get(slug)) || CATEGORY_BY_KIND[kind] || 'finance-business';
+}
+function readCardCategories() {
+  const map = new Map();
+  try {
+    if (!fs.existsSync(MINIFORGE_DB)) return map;
+    let Database;
+    try { Database = require('better-sqlite3'); }
+    catch { Database = require(path.join(path.dirname(MINIFORGE_DB), '..', 'node_modules', 'better-sqlite3')); }
+    const db = new Database(MINIFORGE_DB, { readonly: true, fileMustExist: true });
+    for (const r of db.prepare('SELECT slug, category FROM apps WHERE miniapps_source_id IS NOT NULL').all()) {
+      if (r.slug && r.category) map.set(r.slug, r.category);
+    }
+    db.close();
+  } catch { /* no gallery reachable — categoryFor falls back per kind */ }
+  return map;
+}
 
 // Strong crypto / trading lexicon. Broad on purpose, then classified by the
 // page's own words; noise words below remove the obvious false positives.
@@ -137,7 +169,55 @@ async function fetchApp(url) {
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
+function writeOutputs(list, now) {
+  fs.mkdirSync(path.dirname(DATA_FILE), { recursive: true });
+  fs.writeFileSync(DATA_FILE, JSON.stringify(list, null, 2) + '\n');
+  const { text, byKind, byCategory } = renderMarkdown(list, now);
+  fs.mkdirSync(OUT_DIR, { recursive: true });
+  const md = path.join(OUT_DIR, `btc-bots-${now.slice(0, 10)}.md`);
+  fs.writeFileSync(md, text);
+  return { md, byKind, byCategory };
+}
+
+function renderMarkdown(list, now) {
+  const byKind = {}, byCategory = {};
+  for (const x of list) {
+    byKind[x.kind] = (byKind[x.kind] || 0) + 1;
+    const c = x.category || 'uncategorised';
+    byCategory[c] = (byCategory[c] || 0) + 1;
+  }
+  const lines = [
+    `# BTC / crypto bots on miniapps.ai — ${now.slice(0, 10)}`,
+    '',
+    `Source: ${SITE} (miniappsai.co). ${list.length} live bots. Each category is the same one its Miniforge card carries.`,
+    '',
+  ];
+  for (const k of ['BTC', 'TRADING', 'CRYPTO']) {
+    lines.push(`## ${k} (${byKind[k] || 0})`, '');
+    for (const x of list.filter((y) => y.kind === k)) {
+      lines.push(`- **${x.title}** \`${x.category || 'uncategorised'}\` — ${x.desc}`, `  ${x.url}`);
+    }
+    lines.push('');
+  }
+  return { text: lines.join('\n'), byKind, byCategory };
+}
+
 async function run() {
+  if (CATEGORY_ONLY) {
+    let list = [];
+    try { list = JSON.parse(fs.readFileSync(DATA_FILE, 'utf8')); }
+    catch { console.error(`no list at ${path.relative(ROOT, DATA_FILE)}`); process.exit(1); }
+    const cardMap = readCardCategories();
+    for (const r of list) r.category = categoryFor(r.slug, r.kind, cardMap);
+    list.sort((a, b) => a.kind.localeCompare(b.kind) || a.title.localeCompare(b.title));
+    const now = new Date().toISOString();
+    const { md, byCategory } = writeOutputs(list, now);
+    console.log(`categories stamped from ${cardMap.size} card(s):`);
+    for (const [c, n] of Object.entries(byCategory).sort((a, b) => b[1] - a[1])) console.log(`  ${c}: ${n}`);
+    console.log(`\nwrote ${path.relative(ROOT, DATA_FILE)} and ${path.relative(ROOT, md)}`);
+    return { total: list.length, byCategory };
+  }
+
   const all = await mapSitemapUrls();
   const slugs = all
     .filter((u) => !u.includes('/feed/') && !u.includes('/search'))
@@ -175,15 +255,19 @@ async function run() {
     try { list = JSON.parse(fs.readFileSync(DATA_FILE, 'utf8')); } catch { list = []; }
   }
   const bySlug = new Map(list.map((x) => [x.slug, x]));
+  const cardMap = readCardCategories();
   const added = [];
   for (const x of found) {
+    const cat = categoryFor(x.slug, x.kind, cardMap);
     const prev = bySlug.get(x.slug);
-    if (prev) { prev.lastSeen = now; prev.title = x.title; prev.desc = x.desc; prev.kind = x.kind; }
+    if (prev) { prev.lastSeen = now; prev.title = x.title; prev.desc = x.desc; prev.kind = x.kind; prev.category = cat; }
     else {
-      const row = { slug: x.slug, url: x.url, title: x.title, desc: x.desc, kind: x.kind, source: 'miniapps.ai', firstSeen: now, lastSeen: now };
+      const row = { slug: x.slug, url: x.url, title: x.title, desc: x.desc, kind: x.kind, category: cat, source: 'miniapps.ai', firstSeen: now, lastSeen: now };
       list.push(row); bySlug.set(x.slug, row); added.push(row);
     }
   }
+  // Any row kept from an older run still gets a category on this pass.
+  for (const r of list) if (!r.category) r.category = categoryFor(r.slug, r.kind, cardMap);
   list.sort((a, b) => a.kind.localeCompare(b.kind) || a.title.localeCompare(b.title));
 
   const summary = {
@@ -191,6 +275,7 @@ async function run() {
     live: found.length,
     total: list.length,
     byKind: list.reduce((acc, x) => ((acc[x.kind] = (acc[x.kind] || 0) + 1), acc), {}),
+    byCategory: list.reduce((acc, x) => ((acc[x.category] = (acc[x.category] || 0) + 1), acc), {}),
     new: added.map((x) => ({ slug: x.slug, title: x.title, kind: x.kind })),
     at: now,
   };
@@ -199,29 +284,13 @@ async function run() {
 
   console.log(`miniapps.ai BTC/crypto bots — scanned ${summary.scanned}, live ${summary.live}, list ${summary.total}`);
   for (const k of ['BTC', 'TRADING', 'CRYPTO']) console.log(`  ${k}: ${summary.byKind[k] || 0}`);
+  console.log(`  categories: ${Object.entries(summary.byCategory).map(([c, n]) => `${c} ${n}`).join(' · ')}`);
   console.log(`NEW since last run: ${added.length}`);
   for (const a of added) console.log(`  + [${a.kind}] ${a.title}  (${SITE}/${a.slug})`);
 
   if (DRY) { console.log('\n(--dry-run: nothing written)'); return summary; }
 
-  fs.mkdirSync(path.dirname(DATA_FILE), { recursive: true });
-  fs.writeFileSync(DATA_FILE, JSON.stringify(list, null, 2) + '\n');
-  fs.mkdirSync(OUT_DIR, { recursive: true });
-  const md = path.join(OUT_DIR, `btc-bots-${now.slice(0, 10)}.md`);
-  const lines = [
-    `# BTC / crypto bots on miniapps.ai — ${now.slice(0, 10)}`,
-    '',
-    `Source: ${SITE} (miniappsai.co). Scanned ${summary.scanned} crypto-slug miniapps, ${summary.live} live.`,
-    '',
-  ];
-  for (const k of ['BTC', 'TRADING', 'CRYPTO']) {
-    lines.push(`## ${k} (${summary.byKind[k] || 0})`, '');
-    for (const x of list.filter((y) => y.kind === k)) {
-      lines.push(`- **${x.title}** — ${x.desc}`, `  ${x.url}`);
-    }
-    lines.push('');
-  }
-  fs.writeFileSync(md, lines.join('\n'));
+  const { md } = writeOutputs(list, now);
   console.log(`\nwrote ${path.relative(ROOT, DATA_FILE)} and ${path.relative(ROOT, md)}`);
   return summary;
 }
