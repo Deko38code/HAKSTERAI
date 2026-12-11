@@ -84,12 +84,26 @@ function readMemInfo() {
 }
 
 /**
- * Read the box once and classify it. `calm` keeps the base ceiling; `guarded`
- * drops one slot; `constrained` runs a single turn. Thresholds are measured
- * against what this host carries: ~7.8 GB total with the other PM2 services and
- * the desktop already holding ~2.6 GB, so 1.8 GB available is the point where
- * another turn starts trading swap for throughput.
+ * The rule itself, with no host read of its own: given one reading, say how the
+ * box is classified. `calm` keeps the base ceiling; `guarded` drops one slot;
+ * `constrained` runs a single turn. Thresholds are measured against what this
+ * host carries: ~7.8 GB total with the other PM2 services and the desktop
+ * already holding ~2.6 GB, so 1.8 GB available is the point where another turn
+ * starts trading swap for throughput. Pure, so a probe can pin the exact
+ * thresholds — including the swap-watermark condition — instead of trusting the
+ * live host to happen to sit in the interesting state.
  */
+function classifyPressure({ loadPerCore = 0, availMb = Infinity, swapUsedMb = 0, swapTotalMb = 0 } = {}) {
+  const swapPressure = swapTotalMb > 0 ? swapUsedMb / swapTotalMb : 0;
+
+  let mode = 'calm';
+  if (loadPerCore >= 1.75 || availMb < 1000) mode = 'constrained';
+  else if (loadPerCore >= 1.0 || availMb < 1800 || (swapPressure >= 0.5 && availMb < 2600)) mode = 'guarded';
+
+  return { mode, swapPressure };
+}
+
+/** Read the box once and classify it with the rule above. */
 function samplePressure(env = {}) {
   const cores = Number(env.cpus) > 0 ? Number(env.cpus) : (os.cpus().length || 2);
   const loadPerCore = os.loadavg()[0] / cores;
@@ -111,11 +125,7 @@ function samplePressure(env = {}) {
   // genuinely short available memory: the moment it would actually matter to a
   // new 635 MB turn. Nothing here changes the ceiling itself, only when it
   // applies (CLAUDE.md §19.3, §22.4, §26 are untouched).
-  const swapPressure = swapTotalMb > 0 ? swapUsedMb / swapTotalMb : 0;
-
-  let mode = 'calm';
-  if (loadPerCore >= 1.75 || availMb < 1000) mode = 'constrained';
-  else if (loadPerCore >= 1.0 || availMb < 1800 || (swapPressure >= 0.5 && availMb < 2600)) mode = 'guarded';
+  const { mode, swapPressure } = classifyPressure({ loadPerCore, availMb, swapUsedMb, swapTotalMb });
 
   return {
     mode,
@@ -294,4 +304,4 @@ const agentRunGate = createRunGate({
   totalMemMb: Math.round(os.totalmem() / 1048576),
 });
 
-module.exports = { createRunGate, deriveLimits, samplePressure, effectiveLimit, agentRunGate };
+module.exports = { createRunGate, deriveLimits, samplePressure, classifyPressure, effectiveLimit, agentRunGate };

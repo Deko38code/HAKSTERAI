@@ -110,7 +110,7 @@ console.log('ok 8/8');
 // lane spawns the same ~635 MB process, so it must not have a private budget.
 const providerBody = `
 const assert = require('node:assert');
-const { agentRunGate, createRunGate, effectiveLimit, samplePressure } = require(${JSON.stringify(MOD)});
+const { agentRunGate, createRunGate, effectiveLimit, samplePressure, classifyPressure } = require(${JSON.stringify(MOD)});
 const providers = require(${JSON.stringify(path.join(HERE, '..', 'src', 'providers.js'))});
 
 (async () => {
@@ -181,7 +181,54 @@ const providers = require(${JSON.stringify(path.join(HERE, '..', 'src', 'provide
   assert.ok(['calm', 'guarded', 'constrained'].includes(real.mode), '14: mode is one of the three states');
   assert.ok(Number.isFinite(real.loadPerCore) && real.loadPerCore >= 0, '14: load is a real number');
   assert.ok(Number.isFinite(real.availMb), '14: available memory is a real number');
-  console.log('ok 14/14');
+  // 16–20. swap USED is a watermark, not a reading of current pressure.
+  // 2026-12-12: a flat "swapUsedMb > 1024 -> constrained" latched this Dell into
+  // "constrained" permanently (2,527 MB of cold swap with 5,091 MB available),
+  // cutting the ceiling of 3 to 1 so every turn after the first queued the full
+  // 5 minutes and died — what reads as "the server keeps timing out". These pin
+  // the rule that replaced it: swap counts only as a large SHARE of the swap
+  // area AND with genuinely short available memory.
+
+  // 16. cold swap with plenty of memory is calm, not constrained.
+  assert.strictEqual(
+    classifyPressure({ loadPerCore: 0.24, availMb: 5091, swapUsedMb: 2527, swapTotalMb: 10240 }).mode,
+    'calm',
+    '16: 2.5 GB cold swap under 5 GB available must not constrain');
+
+  // 17. the same swap with short memory is guarded — swap alone is not enough,
+  // but it tips a borderline box one slot down.
+  assert.strictEqual(
+    classifyPressure({ loadPerCore: 0.2, availMb: 1300, swapUsedMb: 2527, swapTotalMb: 10240 }).mode,
+    'guarded',
+    '17: swap share with short memory guards the box');
+
+  // 18. a mostly-full swap area with still-usable memory is guarded.
+  assert.strictEqual(
+    classifyPressure({ loadPerCore: 0.2, availMb: 2400, swapUsedMb: 8000, swapTotalMb: 10240 }).mode,
+    'guarded',
+    '18: 78% swap used with 2.4 GB available guards the box');
+
+  // 19. genuinely short memory is constrained regardless of swap.
+  assert.strictEqual(
+    classifyPressure({ loadPerCore: 0.2, availMb: 900, swapUsedMb: 0, swapTotalMb: 10240 }).mode,
+    'constrained',
+    '19: under 1 GB available is constrained even with no swap');
+
+  // 20. unchanged thresholds: the load/available rule is exactly as before, and
+  // no swap area means zero swap pressure — never a divide-by-zero NaN.
+  assert.strictEqual(classifyPressure({ loadPerCore: 1.75, availMb: 8000 }).mode, 'constrained',
+    '20: load/core 1.75 is still the constrained line');
+  assert.strictEqual(classifyPressure({ loadPerCore: 1.0, availMb: 8000 }).mode, 'guarded',
+    '20: load/core 1.0 is still the guarded line');
+  assert.strictEqual(classifyPressure({ loadPerCore: 0.1, availMb: 1799 }).mode, 'guarded',
+    '20: under 1.8 GB available is still guarded');
+  assert.strictEqual(classifyPressure({ loadPerCore: 0.1, availMb: 8000, swapUsedMb: 0, swapTotalMb: 0 }).mode,
+    'calm', '20: no swap area never constrains');
+  assert.strictEqual(
+    classifyPressure({ loadPerCore: 0.1, availMb: 8000, swapUsedMb: 0, swapTotalMb: 0 }).swapPressure,
+    0, '20: no swap area yields zero pressure, not NaN');
+
+  console.log('ok 20/20');
   process.exit(0);
 })().catch((e) => { console.error(e.message); process.exit(1); });
 `;
