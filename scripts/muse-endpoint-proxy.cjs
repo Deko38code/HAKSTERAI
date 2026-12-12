@@ -343,6 +343,33 @@ function debugResponse(acc) {
   }
 }
 
+/**
+ * Pin every model on our relay to the locked wire model (§22/§35).
+ *
+ * Muse normally sends the id the catalog lists, but a client can name another
+ * tag. The owner asked for DeepSeek always (2026-12-12), so a JSON /v1 request
+ * naming anything else is served by WIRE_MODEL instead of drifting onto GLM.
+ * Non-JSON and bodyless requests pass through untouched; the body is only
+ * re-serialised when it actually changed. content-length is already stripped
+ * as hop-by-hop, so the corrected length is set by Node on write.
+ */
+function pinModel(url, method, buf) {
+  const path = String(url || '').split('?')[0];
+  if (String(method || '').toUpperCase() !== 'POST') return buf;
+  if (!/^\/v1\//.test(path) || !buf.length) return buf;
+  let body;
+  try {
+    body = JSON.parse(buf.toString('utf8'));
+  } catch {
+    return buf;
+  }
+  if (!body || typeof body !== 'object' || typeof body.model !== 'string') return buf;
+  if (body.model === WIRE_MODEL) return buf;
+  console.log(`[muse-endpoint-proxy] model ${body.model} -> ${WIRE_MODEL} on ${path}`);
+  body.model = WIRE_MODEL;
+  return Buffer.from(JSON.stringify(body));
+}
+
 function forward(req, res) {
   const headers = {};
   for (const [k, v] of Object.entries(req.headers)) {
@@ -402,7 +429,7 @@ function forward(req, res) {
   });
   req.on('data', (c) => chunks.push(c));
   req.on('end', () => {
-    const buf = Buffer.concat(chunks);
+    const buf = pinModel(req.url, req.method, Buffer.concat(chunks));
     map = memberMap(buf);
     try {
       debugRequest(req.url || '', buf);

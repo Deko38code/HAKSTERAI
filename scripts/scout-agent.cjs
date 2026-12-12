@@ -52,7 +52,10 @@ function firecrawlKeys() {
   return out;
 }
 const RELAY = process.env.HAKSTER_RELAY || 'http://127.0.0.1:11434/v1';
-const MODEL = process.env.HAKSTER_MODEL || 'deepseek-v4.1-flash:cloud';
+// Always the locked DeepSeek wire model (§22/§35; owner 2026-12-12 — "use
+// deepseek always"). Deliberately NOT read from HAKSTER_MODEL: this box's env
+// files export a GLM tag there, which is the drift this literal prevents.
+const MODEL = 'deepseek-v4.1-flash:cloud';
 const OUT_DIR = path.join(ROOT, 'outputs');
 
 function parseArgs(argv) {
