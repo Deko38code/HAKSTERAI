@@ -406,6 +406,37 @@ import Layout from '../layouts/Layout.astro';
           </div>
         </div>
       </form>
+
+      <!-- Live call view (added 2026-12-12). Clicking the agent avatar opens
+           this instead of navigating anywhere: the call stays on this page.
+           It is fixed bottom-left so the Phantom server applet keeps the
+           bottom-right corner; on phones it docks full width above the applet.
+           Its data-state rides the same haksterAgent() machine as the header. -->
+      <div id="hakster-call-panel" data-hakster-agent data-state="idle"
+           role="dialog" aria-modal="false" aria-label="Live voice call with HaksterAI"
+           aria-hidden="true">
+        <div class="hk-call-head">
+          <span class="hk-call-dot" aria-hidden="true"></span>
+          <span class="hk-call-title">Live call</span>
+          <span class="hk-call-timer" id="hakster-call-timer">00:00</span>
+        </div>
+        <div class="hk-call-stage">
+          <button type="button" id="hakster-call-panel-avatar" class="hk-call-avatar"
+                  aria-label="Mute or unmute the microphone" aria-pressed="false">
+            <img src="/haksterai-logo.png" alt="HaksterAI at his computer" />
+            <span class="hk-call-glow" aria-hidden="true"></span>
+            <span class="hk-call-ring" aria-hidden="true"></span>
+            <span class="hk-call-bars" aria-hidden="true"><i></i><i></i><i></i><i></i></span>
+            <span class="hk-call-dots" aria-hidden="true"><i></i><i></i><i></i></span>
+          </button>
+          <div class="hk-call-name">haksterai.agent</div>
+          <div class="hk-call-status"><span class="hakster-status-text"></span></div>
+        </div>
+        <div class="hk-call-actions">
+          <button type="button" id="hakster-call-mute" class="hk-call-btn" aria-pressed="false">Mute</button>
+          <button type="button" id="hakster-call-end" class="hk-call-btn hk-call-end">End call</button>
+        </div>
+      </div>
     </div>
 
     <!-- Image Modal -->
@@ -1600,6 +1631,116 @@ import Layout from '../layouts/Layout.astro';
       background: #0f2314; border-color: rgba(0, 255, 65, .45); color: #b8ffcb;
     }
     .hakster-top-pill svg { height: 15px; width: 15px; flex: 0 0 auto; }
+    /* ── Live call view (added 2026-12-12) ─────────────────────────────────
+       Bottom-left fixed card: the avatar click opens a call, it never leaves
+       the page. The green-on-black live states mirror the conversation
+       avatar (idle · listening · typing · working · speaking · done · error)
+       and are driven by the same data-state machine. */
+    #hakster-call-panel {
+      position: fixed; left: 18px; bottom: 18px; z-index: 60;
+      width: 320px; max-width: calc(100vw - 36px);
+      padding: 14px 16px 15px; border-radius: 20px;
+      background: #121212; border: 1px solid #2c2c2c;
+      box-shadow: 0 18px 44px rgba(0, 0, 0, .55);
+      font-family: var(--hakster-sans); color: #e8e8e8;
+      opacity: 0; visibility: hidden; transform: translateY(10px) scale(.98);
+      transition: opacity .18s ease, transform .18s ease, visibility .18s ease;
+    }
+    #hakster-call-panel.is-open { opacity: 1; visibility: visible; transform: none; }
+    .hk-call-head { display: flex; align-items: center; gap: 8px; margin-bottom: 12px; }
+    .hk-call-dot {
+      width: 7px; height: 7px; border-radius: 50%; background: #00ff41;
+      box-shadow: 0 0 8px rgba(0, 255, 65, .7); animation: hk-call-pulse 1.6s infinite;
+    }
+    .hk-call-title { font-size: 11px; font-weight: 700; letter-spacing: .16em; text-transform: uppercase; color: #9ca3af; }
+    .hk-call-timer { margin-left: auto; font-size: 12px; color: #6f6f6f; font-variant-numeric: tabular-nums; }
+    .hk-call-stage { display: flex; flex-direction: column; align-items: center; gap: 7px; padding: 2px 0 12px; }
+    .hk-call-avatar {
+      position: relative; display: block; padding: 0; margin: 0; border: 0;
+      background: transparent; cursor: pointer; line-height: 0; color: inherit;
+      -webkit-tap-highlight-color: transparent;
+    }
+    .hk-call-avatar:focus-visible { outline: 2px solid #00ff41; outline-offset: 5px; border-radius: 50%; }
+    .hk-call-avatar img {
+      height: 92px; width: 92px; border-radius: 50%; object-fit: cover; display: block;
+      border: 1px solid #2e2e2e; box-shadow: 0 0 0 7px rgba(255, 255, 255, .02);
+      position: relative; z-index: 1;
+    }
+    .hk-call-glow {
+      position: absolute; inset: 4px; border-radius: 50%; z-index: 0; pointer-events: none;
+      background: radial-gradient(circle, rgba(0, 255, 65, .28), transparent 68%);
+      opacity: .3; animation: hk-call-glow 3.6s ease-in-out infinite;
+    }
+    .hk-call-ring {
+      position: absolute; inset: -6px; border-radius: 50%; z-index: 2; pointer-events: none;
+      border: 2px solid rgba(0, 255, 65, .45); transition: border-color .2s ease;
+    }
+    .hk-call-bars {
+      position: absolute; left: 50%; bottom: -14px; transform: translateX(-50%); z-index: 3;
+      display: none; gap: 3px; align-items: flex-end; height: 18px;
+    }
+    .hk-call-bars i { width: 4px; height: 6px; border-radius: 2px; background: #00ff41; }
+    .hk-call-dots { position: absolute; right: 4px; bottom: 2px; z-index: 3; display: none; gap: 3px; }
+    .hk-call-dots i {
+      width: 5px; height: 5px; border-radius: 50%; background: #00ff41;
+      animation: hakster-bounce 1s infinite ease-in-out;
+    }
+    .hk-call-dots i:nth-child(2) { animation-delay: .15s; }
+    .hk-call-dots i:nth-child(3) { animation-delay: .3s; }
+    .hk-call-name { font-size: 14px; font-weight: 700; line-height: 1.1; }
+    .hk-call-status {
+      display: flex; align-items: center; min-height: 1.2em;
+      font-size: 12px; color: #9ca3af; max-width: 100%; overflow: hidden;
+    }
+    .hk-call-actions { display: flex; gap: 8px; }
+    .hk-call-btn {
+      flex: 1; padding: 10px 12px; border-radius: 12px; cursor: pointer;
+      background: #1d1d1d; border: 1px solid #2c2c2c; color: #e5e5e5;
+      font-size: 13px; font-family: var(--hakster-sans);
+      transition: background .15s, border-color .15s, color .15s;
+    }
+    .hk-call-btn:hover { background: #262626; }
+    .hk-call-btn[aria-pressed="true"] { background: #2a1d1d; border-color: rgba(239, 68, 68, .5); color: #fca5a5; }
+    .hk-call-end { background: #2a1414; border-color: rgba(239, 68, 68, .45); color: #fca5a5; }
+    .hk-call-end:hover { background: #3a1a1a; }
+    /* Live states — mirror of the conversation avatar */
+    #hakster-call-panel[data-state="listening"] .hk-call-ring {
+      border-color: #00ff41; box-shadow: 0 0 12px rgba(0, 255, 65, .45); animation: hakster-pulse 1s infinite;
+    }
+    #hakster-call-panel[data-state="listening"] .hk-call-bars { display: flex; }
+    #hakster-call-panel[data-state="listening"] .hk-call-bars i { animation: hk-call-bar .8s ease-in-out infinite; }
+    #hakster-call-panel[data-state="working"] .hk-call-ring,
+    #hakster-call-panel[data-state="typing"] .hk-call-ring {
+      border-color: rgba(0, 255, 65, .75); box-shadow: 0 0 10px rgba(0, 255, 65, .35); animation: hakster-pulse 1.4s infinite;
+    }
+    #hakster-call-panel[data-state="working"] .hk-call-dots,
+    #hakster-call-panel[data-state="typing"] .hk-call-dots { display: flex; }
+    #hakster-call-panel[data-state="speaking"] .hk-call-ring {
+      border-color: #00ff41; box-shadow: 0 0 14px rgba(0, 255, 65, .55); animation: hakster-pulse .7s infinite;
+    }
+    #hakster-call-panel[data-state="speaking"] .hk-call-bars { display: flex; }
+    #hakster-call-panel[data-state="speaking"] .hk-call-bars i { animation: hk-call-bar .45s ease-in-out infinite; }
+    #hakster-call-panel[data-state="speaking"] .hk-call-bars i:nth-child(2) { animation-delay: .1s; }
+    #hakster-call-panel[data-state="speaking"] .hk-call-bars i:nth-child(3) { animation-delay: .2s; }
+    #hakster-call-panel[data-state="speaking"] .hk-call-bars i:nth-child(4) { animation-delay: .3s; }
+    #hakster-call-panel[data-state="error"] .hk-call-avatar img { animation: hk-call-shake .35s ease-in-out 2; }
+    #hakster-call-panel[data-state="error"] .hk-call-status { color: #fca5a5; }
+    #hakster-call-panel[data-state="done"] .hk-call-status { color: #86efac; }
+    @keyframes hk-call-pulse { 0%, 100% { transform: scale(1); opacity: .9; } 50% { transform: scale(1.06); opacity: .4; } }
+    @keyframes hk-call-glow { 0%, 100% { opacity: .25; } 50% { opacity: .55; } }
+    @keyframes hk-call-bar { 0%, 100% { height: 5px; } 50% { height: 17px; } }
+    @keyframes hk-call-shake { 0%, 100% { transform: translateX(0); } 25% { transform: translateX(-3px); } 75% { transform: translateX(3px); } }
+    @media (max-width: 640px) {
+      #hakster-call-panel {
+        left: 20px; right: 20px; bottom: calc(12px + var(--phantom-applet-h, 0px));
+        width: auto; max-width: none;
+      }
+      .hk-call-avatar img { height: 78px; width: 78px; }
+    }
+    @media (prefers-reduced-motion: reduce) {
+      .hk-call-dot, .hk-call-glow, .hk-call-ring,
+      .hk-call-bars i, .hk-call-dots i { animation: none !important; }
+    }
     .chat-ink-frame::before, .chat-ink-frame::after,
     .chat-ink-frame > .ink-corner-tr, .chat-ink-frame > .ink-corner-bl { display: none !important; }
 
@@ -5488,6 +5629,71 @@ import Layout from '../layouts/Layout.astro';
         }
       }
 
+      // ── Live call view (added 2026-12-12) ────────────────────────────────
+      // The avatar click opens this panel instead of leaving the page. Its
+      // data-hakster-agent attribute means the existing haksterAgent() state
+      // machine drives the ring, bars, dots and status text here too — no
+      // second state machine, no duplicated wiring.
+      const callPanel = document.getElementById('hakster-call-panel');
+      const callMuteBtn = document.getElementById('hakster-call-mute') as HTMLButtonElement | null;
+      const callEndBtn = document.getElementById('hakster-call-end') as HTMLButtonElement | null;
+      const callPanelAvatar = document.getElementById('hakster-call-panel-avatar') as HTMLButtonElement | null;
+      const callTimerEl = document.getElementById('hakster-call-timer');
+      let callTimer: number | undefined;
+      let callStart = 0;
+      let callMuted = false;
+
+      function paintCallTimer() {
+        if (!callTimerEl) return;
+        const secs = Math.max(0, Math.floor((Date.now() - callStart) / 1000));
+        const mm = String(Math.floor(secs / 60)).padStart(2, '0');
+        const ss = String(secs % 60).padStart(2, '0');
+        callTimerEl.textContent = `${mm}:${ss}`;
+      }
+
+      function startCallPanel() {
+        if (!callPanel) return;
+        callMuted = false;
+        callMuteBtn?.setAttribute('aria-pressed', 'false');
+        if (callMuteBtn) callMuteBtn.textContent = 'Mute';
+        callPanel.classList.add('is-open');
+        callPanel.setAttribute('aria-hidden', 'false');
+        callStart = Date.now();
+        paintCallTimer();
+        window.clearInterval(callTimer);
+        callTimer = window.setInterval(paintCallTimer, 1000);
+      }
+
+      function endCallPanel() {
+        if (!callPanel) return;
+        callPanel.classList.remove('is-open');
+        callPanel.setAttribute('aria-hidden', 'true');
+        window.clearInterval(callTimer);
+        callTimer = undefined;
+        callMuted = false;
+        callMuteBtn?.setAttribute('aria-pressed', 'false');
+        if (callMuteBtn) callMuteBtn.textContent = 'Mute';
+        callPanelAvatar?.setAttribute('aria-pressed', 'false');
+        if (callTimerEl) callTimerEl.textContent = '00:00';
+      }
+
+      // Mute only stops the microphone; the call and the speaker stay on.
+      function setCallMuted(muted: boolean) {
+        callMuted = muted;
+        const inBtn = document.getElementById('voice-input-btn') as HTMLButtonElement | null;
+        if (muted) {
+          if (dictating) stopServerDictation();
+          if (inBtn?.classList.contains('active')) inBtn.click();
+          haksterAgent('idle', 'Muted');
+        } else if (callMode) {
+          if (serverStt) { if (!dictating) void startServerDictation(); }
+          else if (inBtn && !inBtn.classList.contains('active')) inBtn.click();
+        }
+        callMuteBtn?.setAttribute('aria-pressed', String(muted));
+        if (callMuteBtn) callMuteBtn.textContent = muted ? 'Unmute' : 'Mute';
+        callPanelAvatar?.setAttribute('aria-pressed', String(muted));
+      }
+
       function toggleCallMode() {
         const outBtn = document.getElementById('voice-output-btn') as HTMLButtonElement | null;
         const inBtn = document.getElementById('voice-input-btn') as HTMLButtonElement | null;
@@ -5498,10 +5704,12 @@ import Layout from '../layouts/Layout.astro';
           if ('speechSynthesis' in window) window.speechSynthesis.cancel();
           haksterAgent('idle', '');
           flash('Voice call ended');
+          endCallPanel();
           syncCallUi();
           return;
         }
         callMode = true;
+        startCallPanel();
         if (outBtn && !outBtn.classList.contains('active')) outBtn.click();
         if (serverStt) { if (!dictating) void startServerDictation(); }
         else if (inBtn && !inBtn.classList.contains('active')) inBtn.click();
@@ -5515,6 +5723,18 @@ import Layout from '../layouts/Layout.astro';
       for (const el of [callAvatar, heroAvatar]) {
         el?.addEventListener('click', (e) => { e.preventDefault(); toggleCallMode(); });
       }
+      // Panel controls: the avatar toggles mute (like a phone call), End hangs up,
+      // Escape ends the call only when the panel is open (the drawer keeps its own).
+      callEndBtn?.addEventListener('click', () => { if (callMode) toggleCallMode(); });
+      const toggleMute = () => {
+        if (!callMode) { toggleCallMode(); return; }
+        setCallMuted(!callMuted);
+      };
+      callMuteBtn?.addEventListener('click', toggleMute);
+      callPanelAvatar?.addEventListener('click', toggleMute);
+      document.addEventListener('keydown', (e) => {
+        if (e.key === 'Escape' && callMode && callPanel?.classList.contains('is-open')) toggleCallMode();
+      });
 
       // "Invite" copies the real referral link the sidebar already loaded.
       inviteBtn?.addEventListener('click', async () => {
