@@ -1,0 +1,202 @@
+<!doctype html>
+<!--
+  HaksterAI Avatar + Live Typing — standalone demo
+  Added: 2026-12-12 by Deke's agent.
+
+  This is the same component that now lives in src/pages/build.astro (the Muse-style
+  chat header), extracted so every state can be exercised on its own. Patch, add,
+  fix only — nothing here touches site code; the live page is the source.
+
+  States: idle | listening | typing | working | speaking | done | error
+  - One data-state attribute drives the ring, badge, dots and status line.
+  - Every terminal state clears itself; no stale indicator is left behind.
+  - prefers-reduced-motion: static "Working…", dots hold still, ring does not pulse.
+  - Class names are prefixed hakster- and only HaksterAI is shown here.
+-->
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>HaksterAI avatar — live typing states</title>
+<style>
+  :root { color-scheme: dark; }
+  body {
+    margin: 0; min-height: 100vh; display: grid; place-items: center;
+    background: #07110b; color: #d7f5df;
+    font-family: ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+  }
+  .demo { display: flex; flex-direction: column; align-items: center; gap: 34px; padding: 32px 20px; }
+  .demo h1 { font-size: 15px; font-weight: 600; letter-spacing: .04em; margin: 0; color: #8fdc9f; }
+  .demo .hint { font-size: 12px; color: #6f9b7c; margin: -22px 0 0; text-align: center; max-width: 42ch; }
+
+  /* ---- the component (mirrors build.astro) ---- */
+  #hakster-agent {
+    position: relative; display: flex; flex-direction: column; align-items: center;
+    gap: 10px;
+  }
+  .hakster-avatar {
+    position: relative; display: block; width: 84px; height: 84px; border-radius: 50%;
+    overflow: visible; text-decoration: none;
+  }
+  .hakster-avatar img {
+    width: 100%; height: 100%; border-radius: 50%; object-fit: cover; display: block;
+    border: 2px solid rgba(0, 255, 65, .35); background: #0b1a10;
+  }
+  .hakster-ring {
+    position: absolute; inset: -6px; border-radius: 50%;
+    border: 2px solid transparent; transition: border-color .25s ease;
+    pointer-events: none;
+  }
+  .hakster-badge {
+    position: absolute; right: 2px; bottom: 2px; width: 13px; height: 13px;
+    border-radius: 50%; background: #00ff41; border: 2px solid #07110b;
+    box-shadow: 0 0 8px rgba(0, 255, 65, .8); transition: background .2s ease, box-shadow .2s ease;
+  }
+  .hakster-name { font-size: 13px; font-weight: 600; letter-spacing: .03em; color: #cfeeda; }
+  .hakster-status {
+    position: absolute; top: calc(100% + 3px); left: 50%; transform: translateX(-50%);
+    display: none; align-items: center; gap: 6px;
+    font-size: 11px; color: #8fdc9f; white-space: nowrap;
+    max-width: 78vw; overflow: hidden; text-overflow: ellipsis;
+  }
+  .hakster-status-text { overflow: hidden; text-overflow: ellipsis; }
+  .hakster-dots { display: inline-flex; gap: 3px; }
+  .hakster-dots i {
+    width: 4px; height: 4px; border-radius: 50%; background: currentColor;
+    animation: hakster-bounce 1s infinite ease-in-out;
+  }
+  .hakster-dots i:nth-child(2) { animation-delay: .15s; }
+  .hakster-dots i:nth-child(3) { animation-delay: .3s; }
+
+  /* idle: nothing shown */
+  [data-hakster-agent][data-state="idle"] .hakster-status { display: none; }
+
+  /* typing / working: dots + green ring pulse */
+  [data-hakster-agent][data-state="typing"] .hakster-status,
+  [data-hakster-agent][data-state="working"] .hakster-status { display: inline-flex; }
+  [data-hakster-agent][data-state="typing"] .hakster-ring,
+  [data-hakster-agent][data-state="working"] .hakster-ring {
+    border-color: rgba(0, 255, 65, .55); animation: hakster-pulse 1.4s ease-in-out infinite;
+  }
+
+  /* listening: tighter, faster ring */
+  [data-hakster-agent][data-state="listening"] .hakster-status { display: inline-flex; }
+  [data-hakster-agent][data-state="listening"] .hakster-ring {
+    border-color: rgba(0, 255, 65, .7); animation: hakster-pulse 1s ease-in-out infinite;
+  }
+
+  /* speaking: solid ring */
+  [data-hakster-agent][data-state="speaking"] .hakster-status { display: inline-flex; }
+  [data-hakster-agent][data-state="speaking"] .hakster-ring {
+    border-color: rgba(0, 255, 65, .85); animation: hakster-pulse 1.6s ease-in-out infinite;
+  }
+  [data-hakster-agent][data-state="speaking"] .hakster-dots { display: none; }
+
+  /* done: green text, steady ring */
+  [data-hakster-agent][data-state="done"] .hakster-status { display: inline-flex; color: #00ff41; }
+  [data-hakster-agent][data-state="done"] .hakster-ring { border-color: rgba(0, 255, 65, .5); }
+  [data-hakster-agent][data-state="done"] .hakster-dots { display: none; }
+
+  /* error: red badge + red text */
+  [data-hakster-agent][data-state="error"] .hakster-status { display: inline-flex; color: #ff6b6b; }
+  [data-hakster-agent][data-state="error"] .hakster-badge {
+    background: #ff3b3b; box-shadow: 0 0 10px rgba(255, 59, 59, .9);
+  }
+  [data-hakster-agent][data-state="error"] .hakster-ring { border-color: rgba(255, 59, 59, .55); }
+  [data-hakster-agent][data-state="error"] .hakster-dots { display: none; }
+
+  @keyframes hakster-bounce {
+    0%, 100% { transform: translateY(0); opacity: .45; }
+    50% { transform: translateY(-3px); opacity: 1; }
+  }
+  @keyframes hakster-pulse {
+    0%, 100% { opacity: .45; transform: scale(1); }
+    50% { opacity: 1; transform: scale(1.03); }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .hakster-dots i, .hakster-ring { animation: none !important; }
+    .hakster-dots i { opacity: .7; }
+  }
+  @media (max-width: 480px) {
+    .hakster-status { font-size: 10px; max-width: 86vw; }
+    .hakster-badge { width: 11px; height: 11px; }
+  }
+
+  /* ---- demo-only controls ---- */
+  .controls { display: flex; flex-wrap: wrap; gap: 8px; justify-content: center; max-width: 92vw; }
+  .controls button {
+    font: inherit; font-size: 12px; padding: 7px 12px; border-radius: 999px; cursor: pointer;
+    color: #cfeeda; background: rgba(0, 255, 65, .06);
+    border: 1px solid rgba(0, 255, 65, .25);
+  }
+  .controls button:hover { background: rgba(0, 255, 65, .12); }
+  .controls button[aria-pressed="true"] { border-color: rgba(0, 255, 65, .7); background: rgba(0, 255, 65, .16); }
+</style>
+</head>
+<body>
+  <div class="demo">
+    <h1>HaksterAI — avatar states</h1>
+    <p class="hint">Same component as the chat header. Pick a state; typing/working show the bouncing dots and status text.</p>
+
+    <div id="hakster-agent" data-hakster-agent data-state="idle" aria-live="polite">
+      <a href="/" class="hakster-avatar" title="haksterAi">
+        <img src="../public/haksterai-logo.png" alt="HaksterAI at his computer"
+             onerror="this.onerror=null;this.src='/haksterai-logo.png'" />
+        <span class="hakster-ring" aria-hidden="true"></span>
+        <span class="hakster-badge" aria-hidden="true"></span>
+      </a>
+      <span class="hakster-name">haksterai.agent</span>
+      <div class="hakster-status">
+        <span class="hakster-status-text"></span>
+        <span class="hakster-dots" aria-hidden="true"><i></i><i></i><i></i></span>
+      </div>
+    </div>
+
+    <div class="controls" id="controls"></div>
+  </div>
+
+<script>
+  // Added 2026-12-12 — demo harness only; the widget itself is CSS-driven.
+  var STATES = [
+    ['idle', ''],
+    ['listening', 'Listening…'],
+    ['typing', 'Working…'],
+    ['working', 'Checking your email…'],
+    ['speaking', 'Speaking…'],
+    ['done', 'Done'],
+    ['error', '✗ Something went wrong']
+  ];
+  var el = document.getElementById('hakster-agent');
+  var textEl = el.querySelector('.hakster-status-text');
+  var controls = document.getElementById('controls');
+  var resetTimer;
+
+  function setState(state, text) {
+    window.clearTimeout(resetTimer);
+    el.setAttribute('data-state', state);
+    textEl.textContent = text || '';
+    controls.querySelectorAll('button').forEach(function (b) {
+      b.setAttribute('aria-pressed', String(b.dataset.state === state));
+    });
+  }
+
+  STATES.forEach(function (pair) {
+    var b = document.createElement('button');
+    b.type = 'button';
+    b.textContent = pair[0];
+    b.dataset.state = pair[0];
+    b.addEventListener('click', function () {
+      setState(pair[0], pair[1]);
+      // Terminal states clear themselves exactly as the real run does.
+      if (pair[0] === 'done' || pair[0] === 'error') {
+        resetTimer = window.setTimeout(function () { setState('idle', ''); }, 2800);
+      }
+    });
+    controls.appendChild(b);
+  });
+
+  setState('idle', '');
+</script>
+</body>
+</html>
