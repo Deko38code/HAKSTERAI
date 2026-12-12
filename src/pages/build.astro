@@ -234,11 +234,13 @@ import Layout from '../layouts/Layout.astro';
             <!-- HaksterAI avatar + live state (added 2026-12-12). One data-state
                  drives the ring, badge, dots and status line. -->
             <div id="hakster-agent" data-hakster-agent data-state="idle" aria-live="polite">
-              <a href="/" class="hakster-conv-avatar" title="haksterAi">
+              <button type="button" id="hakster-call-avatar" class="hakster-conv-avatar"
+                      title="Start a voice call with haksterai.agent" aria-label="Start a voice call with HaksterAI"
+                      aria-pressed="false">
                 <img src="/haksterai-logo.png" alt="HaksterAI at his computer" />
                 <span class="hakster-ring" aria-hidden="true"></span>
                 <span class="hakster-badge" aria-hidden="true"></span>
-              </a>
+              </button>
               <span class="hakster-conv-name">haksterai.agent</span>
               <div class="hakster-status">
                 <span class="hakster-status-text"></span>
@@ -266,9 +268,11 @@ import Layout from '../layouts/Layout.astro';
 
       <!-- Hero area -->
       <div id="hero-area" class="relative flex-1 flex flex-col items-center justify-center px-4 sm:px-6 w-full">
-        <a href="/" id="hakster-hero-avatar" class="mb-4" title="haksterAi">
+        <button type="button" id="hakster-hero-avatar" class="mb-4"
+                title="Start a voice call with haksterai.agent" aria-label="Start a voice call with HaksterAI"
+                aria-pressed="false">
           <img src="/haksterai-logo.png" alt="Hakster-AI" />
-        </a>
+        </button>
         <div id="hakster-hero-name" class="hakster-hero-name">haksterai.agent</div>
         <h1 id="hero-heading" class="text-balance text-center text-xl font-medium leading-snug tracking-tight text-white/45 sm:text-2xl mb-7">What will you build today?</h1>
         <div class="flex items-center gap-3">
@@ -1482,7 +1486,18 @@ import Layout from '../layouts/Layout.astro';
       grid-column: 2; display: flex; flex-direction: column; align-items: center;
       margin-bottom: -34px;
     }
-    .hakster-conv-avatar { display: block; }
+    .hakster-conv-avatar {
+      display: block; padding: 0; margin: 0; border: 0; background: transparent;
+      cursor: pointer; line-height: 0; color: inherit; -webkit-tap-highlight-color: transparent;
+    }
+    .hakster-conv-avatar:focus-visible, #hakster-hero-avatar:focus-visible {
+      outline: 2px solid #00ff41; outline-offset: 4px; border-radius: 50%;
+    }
+    /* Live call: the avatar keeps a green ring even while he is idle, so the
+       operator can see the call is open (and click again to end it). */
+    .hakster-conv-avatar.is-live .hakster-ring {
+      border-color: rgba(0, 255, 65, .55); box-shadow: 0 0 10px rgba(0, 255, 65, .3);
+    }
     .hakster-conv-avatar img {
       height: 76px; width: 76px; border-radius: 50%; object-fit: cover; display: block;
       border: 1px solid #2e2e2e; box-shadow: 0 0 0 6px rgba(255, 255, 255, .02);
@@ -1581,6 +1596,9 @@ import Layout from '../layouts/Layout.astro';
       font-family: var(--hakster-sans);
     }
     .hakster-top-pill:hover { background: #262626; color: #fff; }
+    .hakster-top-pill.is-live {
+      background: #0f2314; border-color: rgba(0, 255, 65, .45); color: #b8ffcb;
+    }
     .hakster-top-pill svg { height: 15px; width: 15px; flex: 0 0 auto; }
     .chat-ink-frame::before, .chat-ink-frame::after,
     .chat-ink-frame > .ink-corner-tr, .chat-ink-frame > .ink-corner-bl { display: none !important; }
@@ -1659,7 +1677,15 @@ import Layout from '../layouts/Layout.astro';
     .msg-search > div:first-child { border-bottom: 0 !important; }
 
     /* Empty state */
-    #hakster-hero-avatar { display: block; }
+    #hakster-hero-avatar {
+      display: block; padding: 0; margin: 0; border: 0; background: transparent;
+      cursor: pointer; line-height: 0; -webkit-tap-highlight-color: transparent;
+    }
+    #hakster-hero-avatar img { transition: border-color .2s ease, box-shadow .2s ease; }
+    #hakster-hero-avatar.is-live img {
+      border-color: rgba(0, 255, 65, .55);
+      box-shadow: 0 0 0 6px rgba(0, 255, 65, .10), 0 0 16px rgba(0, 255, 65, .30);
+    }
     #hakster-hero-avatar img {
       height: 76px; width: 76px; border-radius: 50%; object-fit: cover;
       border: 1px solid #2e2e2e; box-shadow: 0 0 0 6px rgba(255,255,255,.02);
@@ -5449,8 +5475,20 @@ import Layout from '../layouts/Layout.astro';
 
       // "Call" is a hands-free loop: speak → send → reply read aloud → mic re-arms.
       // (2026-12-12) It works on browsers with SpeechRecognition and on Firefox
-      // via the server dictation fallback.
-      callBtn?.addEventListener('click', () => {
+      // via the server dictation fallback. The agent avatar is the SAME control:
+      // clicking him starts (or ends) the live call instead of leaving the page —
+      // the header avatar used to be <a href="/">, which navigated home.
+      const callAvatar = document.getElementById('hakster-call-avatar') as HTMLButtonElement | null;
+      const heroAvatar = document.getElementById('hakster-hero-avatar') as HTMLButtonElement | null;
+
+      function syncCallUi() {
+        for (const el of [callBtn, callAvatar, heroAvatar]) {
+          el?.classList.toggle('is-live', callMode);
+          el?.setAttribute('aria-pressed', String(callMode));
+        }
+      }
+
+      function toggleCallMode() {
         const outBtn = document.getElementById('voice-output-btn') as HTMLButtonElement | null;
         const inBtn = document.getElementById('voice-input-btn') as HTMLButtonElement | null;
         if (callMode) {
@@ -5458,7 +5496,9 @@ import Layout from '../layouts/Layout.astro';
           if (dictating) stopServerDictation();
           if (inBtn?.classList.contains('active')) inBtn.click();
           if ('speechSynthesis' in window) window.speechSynthesis.cancel();
+          haksterAgent('idle', '');
           flash('Voice call ended');
+          syncCallUi();
           return;
         }
         callMode = true;
@@ -5466,7 +5506,15 @@ import Layout from '../layouts/Layout.astro';
         if (serverStt) { if (!dictating) void startServerDictation(); }
         else if (inBtn && !inBtn.classList.contains('active')) inBtn.click();
         flash('Voice call on — speak, pause to send');
-      });
+        syncCallUi();
+      }
+
+      callBtn?.addEventListener('click', toggleCallMode);
+      // The avatar is a <button>, so no navigation can happen; preventDefault is
+      // belt-and-braces for any inherited anchor styling.
+      for (const el of [callAvatar, heroAvatar]) {
+        el?.addEventListener('click', (e) => { e.preventDefault(); toggleCallMode(); });
+      }
 
       // "Invite" copies the real referral link the sidebar already loaded.
       inviteBtn?.addEventListener('click', async () => {
