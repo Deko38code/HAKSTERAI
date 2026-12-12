@@ -42,6 +42,39 @@ const STATE_FILE = path.join(DATA_DIR, 'state.json');
 const DEX = 'https://api.dexscreener.com';
 const JUP = 'https://lite-api.jup.ag/swap/v1';
 
+const SECRETS_FILE = path.join(require('os').homedir(), '.secrets.env');
+
+// Owner's silent secret store (~/.secrets.env, mode 600). Read at call time so a
+// rotated key is picked up without a restart, and never echoed. A missing file
+// or missing name simply means a keyless request — the public DexScreener
+// endpoints need no auth, so behaviour is unchanged when no key is present.
+function readSecretsFile() {
+  const out = {};
+  let raw = '';
+  try { raw = fs.readFileSync(SECRETS_FILE, 'utf8'); } catch { return out; }
+  for (const line of raw.split('\n')) {
+    const m = /^\s*(?:export\s+)?([A-Za-z_][A-Za-z0-9_]*)\s*=\s*(.*)$/.exec(line);
+    if (!m) continue;
+    let value = m[2].trim();
+    if ((value.startsWith('"') && value.endsWith('"')) || (value.startsWith("'") && value.endsWith("'"))) {
+      value = value.slice(1, -1);
+    }
+    out[m[1]] = value;
+  }
+  return out;
+}
+
+// DexScreener's official API takes a Bearer token on every request. Store
+// first, environment second (§23) so a frozen pm2 env cannot shadow a token the
+// owner has already rotated. An absent key returns {} — the request stays
+// exactly as it was before this key existed.
+function dexHeaders() {
+  let key = '';
+  try { key = String(readSecretsFile().DEXSCREENER_API_KEY || '').trim(); } catch { /* keyless */ }
+  if (!key) key = String(process.env.DEXSCREENER_API_KEY || '').trim();
+  return key ? { authorization: `Bearer ${key}` } : {};
+}
+
 const TTL = {
   trending: 60 * 1000,   // token-profiles is 60 req/min; one shared snapshot
   token: 15 * 1000,      // pairs endpoint is generous; 15 s is plenty fresh
@@ -67,7 +100,7 @@ function writeJsonAtomic(file, obj) {
 // ---- fetch with a bounded timeout ---------------------------------------
 async function fetchJson(url, ms = 10000) {
   const res = await fetch(url, {
-    headers: { 'accept': 'application/json' },
+    headers: { 'accept': 'application/json', ...dexHeaders() },
     signal: AbortSignal.timeout(ms),
   });
   if (!res.ok) throw new Error('http ' + res.status);
