@@ -57,6 +57,10 @@ import Layout from '../layouts/Layout.astro';
         <input id="plugins-search" type="search" placeholder="Search plugins" autocomplete="off" aria-label="Search plugins" />
       </label>
       <div id="plugins-body" class="plugins-body">
+        <!-- Quick sign-in (added 2026-12-12) — the shortest path back in when the
+             sheet opens signed out. Rendered only from a real auth answer, and
+             removed the moment the account is signed in. -->
+        <div id="plugins-quick" class="plugins-quick" hidden></div>
         <div class="plugins-group-label">Connectors</div>
         <div id="plugins-list" aria-live="polite"></div>
         <p id="plugins-foot" class="plugins-foot">A connector appears here only when this account can actually use it.</p>
@@ -431,6 +435,10 @@ import Layout from '../layouts/Layout.astro';
           </button>
           <div class="hk-call-name">haksterai.agent</div>
           <div class="hk-call-status"><span class="hakster-status-text"></span></div>
+          <div class="hk-call-transcript" id="hakster-call-transcript" aria-live="polite" aria-label="Live call transcript">
+            <div class="hk-call-line is-you" hidden><span class="hk-call-who">You</span><span class="hk-call-what" id="hakster-call-you"></span></div>
+            <div class="hk-call-line is-agent" hidden><span class="hk-call-who">HaksterAI</span><span class="hk-call-what" id="hakster-call-agent"></span></div>
+          </div>
         </div>
         <div class="hk-call-actions">
           <button type="button" id="hakster-call-mute" class="hk-call-btn" aria-pressed="false">Mute</button>
@@ -1442,6 +1450,9 @@ import Layout from '../layouts/Layout.astro';
     .plugins-action.primary { background: #0f2a17; border-color: rgba(0, 255, 65, .4); color: #7dffb3; }
     .plugins-action.primary:hover:not(:disabled) { background: #133a1f; }
     .plugins-action:disabled { opacity: .5; cursor: default; }
+    .plugins-quick { display: flex; gap: 8px; margin: 2px 0 12px; }
+    .plugins-quick[hidden] { display: none; }
+    .plugins-quick .plugins-action { flex: 1 1 auto; padding: 10px 12px; min-height: 38px; font-size: 12.5px; }
     .plugins-foot { margin: 10px 0 0; font-size: 11px; line-height: 1.5; color: #6f6f6f; }
     .plugins-skeleton {
       height: 66px; margin-bottom: 8px; border-radius: 12px;
@@ -1702,6 +1713,28 @@ import Layout from '../layouts/Layout.astro';
       display: flex; align-items: center; min-height: 1.2em;
       font-size: 12px; color: #9ca3af; max-width: 100%; overflow: hidden;
     }
+    /* Live call transcript (added 2026-12-12) — word-for-word captions of what
+       the speaker says and what the agent streams back, inside the call panel. */
+    .hk-call-transcript {
+      display: none; flex-direction: column; gap: 6px;
+      margin: 0 0 12px; max-height: 132px; overflow-y: auto;
+      padding: 8px 10px; border-radius: 12px;
+      background: #0d0d0d; border: 1px solid #242424;
+      font-size: 12px; line-height: 1.45; text-align: left;
+    }
+    .hk-call-transcript.is-active { display: flex; }
+    .hk-call-line { display: flex; gap: 7px; align-items: baseline; }
+    .hk-call-line[hidden] { display: none; }
+    .hk-call-who {
+      flex: 0 0 auto; font-size: 9.5px; letter-spacing: .09em; text-transform: uppercase;
+      color: #8a8a8a; padding-top: 1px;
+    }
+    .hk-call-line.is-agent .hk-call-who { color: #00ff41; }
+    .hk-call-what { flex: 1 1 auto; min-width: 0; color: #e5e5e5; word-break: break-word; white-space: pre-wrap; }
+    .hk-call-line.is-live .hk-call-what::after {
+      content: '▍'; color: #00ff41; margin-left: 1px;
+      animation: haksterCaretBlink 1s steps(2) infinite;
+    }
     .hk-call-actions { display: flex; gap: 8px; }
     .hk-call-btn {
       flex: 1; padding: 10px 12px; border-radius: 12px; cursor: pointer;
@@ -1746,6 +1779,7 @@ import Layout from '../layouts/Layout.astro';
         width: auto; max-width: none;
       }
       .hk-call-avatar img { height: 78px; width: 78px; }
+      .hk-call-transcript { max-height: 112px; }
     }
     @media (prefers-reduced-motion: reduce) {
       .hk-call-dot, .hk-call-glow, .hk-call-ring,
@@ -4059,6 +4093,56 @@ import Layout from '../layouts/Layout.astro';
       window.speechSynthesis.speak(utterance);
     }
 
+    // ===== Live call transcript (added 2026-12-12) =====
+    // Word-for-word captions inside the call panel: the recogniser's own interim
+    // text is painted as it changes (so a sentence appears word by word) and the
+    // model's streamed reply is appended token by token. Both come straight from
+    // the recogniser and the model — nothing here is paraphrased, guessed or
+    // filled in, and outside a call it writes nothing at all.
+    const callTranscript = (() => {
+      const rootEl = () => document.getElementById('hakster-call-transcript') as HTMLElement | null;
+      const lineEl = (which: string) => document.getElementById(`hakster-call-${which}`)?.closest('.hk-call-line') as HTMLElement | null;
+      const bodyEl = (which: string) => document.getElementById(`hakster-call-${which}`) as HTMLElement | null;
+      let agentBuf = '';
+      let lastPaint = 0;
+
+      function paint(which: 'you' | 'agent', text: string | null, live: boolean) {
+        const line = lineEl(which);
+        const body = bodyEl(which);
+        if (!line || !body) return;
+        const value = text == null ? '' : text;
+        line.hidden = !value.trim();
+        // A reset (null) clears the text too, so a reopened call can never flash
+        // the previous turn before the first new word arrives.
+        body.textContent = value;
+        line.classList.toggle('is-live', !line.hidden && live);
+        const root = rootEl();
+        if (!root) return;
+        const any = Array.from(root.querySelectorAll('.hk-call-line')).some((n) => !(n as HTMLElement).hidden);
+        root.classList.toggle('is-active', any);
+        if (any) root.scrollTop = root.scrollHeight;
+      }
+
+      return {
+        you(text: string | null, live = true) { if (callMode) paint('you', text, live); },
+        clearYou() { paint('you', null, false); },
+        agentStream(chunk: string) {
+          if (!callMode || !chunk) return;
+          agentBuf += chunk;
+          const now = Date.now();
+          if (now - lastPaint < 120) return;
+          lastPaint = now;
+          paint('agent', agentBuf, true);
+        },
+        agentFinish(full?: string) {
+          if (!callMode) return;
+          if (full && full.trim()) agentBuf = full;
+          paint('agent', agentBuf.trim() ? agentBuf : null, false);
+        },
+        reset() { agentBuf = ''; lastPaint = 0; paint('you', null, false); paint('agent', null, false); },
+      };
+    })();
+
     function updateVoiceButtons() {
       voiceOutputBtn.classList.toggle('active', voiceEnabled);
       if (voiceOutputLabel) voiceOutputLabel.textContent = voiceEnabled ? 'Voice on' : 'Voice';
@@ -4086,6 +4170,7 @@ import Layout from '../layouts/Layout.astro';
       recognition.onstart = () => {
         listening = true;
         finalTranscript = '';
+        callTranscript.clearYou();
         // Capture what was already typed ONCE. Rebuilding the base from the live
         // composer on every result re-appended interim words to themselves.
         dictationBase = chatInput.value.replace(/\s*\[listening:.*?\]\s*$/i, '').trim();
@@ -4105,6 +4190,7 @@ import Layout from '../layouts/Layout.astro';
         const joined = finalTranscript && interim && !/\s$/.test(finalTranscript) ? `${finalTranscript} ` : finalTranscript;
         const spoken = `${joined}${interim}`.trim();
         chatInput.value = `${dictationBase}${dictationBase && spoken ? ' ' : ''}${spoken}`.trimStart();
+        callTranscript.you(spoken || null, true);
         setReadyState();
       };
       recognition.onerror = (event: any) => {
@@ -4120,6 +4206,7 @@ import Layout from '../layouts/Layout.astro';
         if (!busy && !haksterHold) haksterAgent('idle', '');
         // Hands-free call: a finished sentence is sent, the reply is spoken,
         // and armCallListen re-opens the mic when speaking ends.
+        callTranscript.you(spoken || null, false);
         if (callMode && !busy) { const p = chatInput.value.trim(); if (p) sendMessage(p); }
       };
     }
@@ -4158,14 +4245,17 @@ import Layout from '../layouts/Layout.astro';
       dictating = true;
       listening = true;
       mediaRecorder.start();
-      setVoiceStatus('Listening… tap the mic again to send.');
+      setVoiceStatus(callMode ? 'Listening… pause to send.' : 'Listening… tap the mic again to send.');
       haksterAgent('listening', 'Listening…');
+      callTranscript.clearYou();
+      startCallVad(mediaStream);
       updateVoiceButtons();
     }
 
     function stopServerDictation() {
       if (!dictating || !mediaRecorder) return;
       dictating = false;
+      stopCallVad();
       setVoiceStatus('Transcribing…');
       haksterAgent('typing', 'Transcribing…');
       try {
@@ -4175,6 +4265,7 @@ import Layout from '../layouts/Layout.astro';
     }
 
     async function submitServerDictation() {
+      stopCallVad();
       try { mediaStream?.getTracks().forEach((t) => t.stop()); } catch { /* already gone */ }
       mediaStream = null;
       const type = mediaChunks[0]?.type || mediaRecorder?.mimeType || 'audio/webm';
@@ -4204,6 +4295,7 @@ import Layout from '../layouts/Layout.astro';
         }
         const base = chatInput.value.replace(/\s*\[listening:.*?\]\s*$/i, '').trim();
         chatInput.value = `${base}${base ? ' ' : ''}${text}`.trimStart();
+        callTranscript.you(text, false);
         setReadyState();
         setVoiceStatus('Mic ready.');
         if (!busy && !haksterHold) haksterAgent('done', '✓');
@@ -4212,6 +4304,58 @@ import Layout from '../layouts/Layout.astro';
         setVoiceStatus(`Dictation error: ${err?.message || err}`);
         if (!busy && !haksterHold) haksterAgentThenIdle('error', '✗ dictation', 3000);
       }
+    }
+
+    // Hands-free auto-send (added 2026-12-12). Without SpeechRecognition the
+    // browser records with MediaRecorder and a tap was the only way to send, so
+    // in a call the mic never closed itself and the loop could not advance. This
+    // watches the recorded signal: once speech has been heard and then ~900 ms of
+    // silence follows (or the clip reaches 15 s), the clip is stopped and sent.
+    let callVadRaf = 0;
+    let callVadCtx: AudioContext | null = null;
+    let callVadHeard = false;
+    let callVadSilentAt = 0;
+    let callVadStartedAt = 0;
+
+    function stopCallVad() {
+      if (callVadRaf) { try { cancelAnimationFrame(callVadRaf); } catch { /* gone */ } callVadRaf = 0; }
+      try { callVadCtx?.close(); } catch { /* already closed */ }
+      callVadCtx = null;
+      callVadHeard = false;
+      callVadSilentAt = 0;
+    }
+
+    function startCallVad(stream: MediaStream | null) {
+      stopCallVad();
+      if (!callMode || !stream) return;
+      const AC = (window as any).AudioContext || (window as any).webkitAudioContext;
+      if (!AC) return;
+      try {
+        callVadCtx = new AC();
+        const analyser = callVadCtx.createAnalyser();
+        analyser.fftSize = 1024;
+        callVadCtx.createMediaStreamSource(stream).connect(analyser);
+        const buf = new Float32Array(analyser.fftSize);
+        callVadStartedAt = Date.now();
+        const tick = () => {
+          if (!dictating || !callMode) { stopCallVad(); return; }
+          analyser.getFloatTimeDomainData(buf);
+          let sum = 0;
+          for (let i = 0; i < buf.length; i += 1) sum += buf[i] * buf[i];
+          const rms = Math.sqrt(sum / buf.length);
+          const now = Date.now();
+          if (rms > 0.014) { callVadHeard = true; callVadSilentAt = 0; }
+          else if (callVadHeard && !callVadSilentAt) callVadSilentAt = now;
+          const silentFor = callVadSilentAt ? now - callVadSilentAt : 0;
+          if ((callVadHeard && silentFor > 900) || now - callVadStartedAt > 15000) {
+            stopCallVad();
+            stopServerDictation();
+            return;
+          }
+          callVadRaf = requestAnimationFrame(tick);
+        };
+        callVadRaf = requestAnimationFrame(tick);
+      } catch { stopCallVad(); }
     }
 
     // Re-open the mic after the agent finishes speaking, so call mode loops.
@@ -4543,6 +4687,7 @@ import Layout from '../layouts/Layout.astro';
                 const event = JSON.parse(raw);
                 if (event.type === 'content' || event.type === 'delta') {
                   if (lastBubble) lastBubble.textContent += event.content || '';
+                  callTranscript.agentStream(event.content || '');
                   assistantMsg.content += event.content || ''; tokenCount++;
                   // NOTE: do NOT call setThinkingFinished here — it resets thinking
                   // accumulation state and does synchronous DOM writes.  Only
@@ -4743,6 +4888,7 @@ import Layout from '../layouts/Layout.astro';
                   }
                 } else if (event.content) {
                   if (lastBubble) lastBubble.textContent += event.content;
+                  callTranscript.agentStream(event.content);
                   assistantMsg.content += event.content; tokenCount++;
                   setThinkingFinished(lastBubble);
                 }
@@ -4800,6 +4946,7 @@ import Layout from '../layouts/Layout.astro';
         });
         // Read the finished reply aloud when voice output is on (speakText is a
         // no-op otherwise, and it strips code blocks/links before speaking).
+        callTranscript.agentFinish(assistantContent);
         if (assistantContent.trim()) speakText(assistantContent);
         setBusyState(false); if (sendState) sendState.textContent = 'Ready'; chatInput.disabled = false; chatInput.value = '';
         pendingImages = []; renderAttachments();
@@ -5680,6 +5827,7 @@ import Layout from '../layouts/Layout.astro';
 
       function startCallPanel() {
         if (!callPanel) return;
+        callTranscript.reset();
         callMuted = false;
         callMuteBtn?.setAttribute('aria-pressed', 'false');
         if (callMuteBtn) callMuteBtn.textContent = 'Mute';
@@ -5711,6 +5859,7 @@ import Layout from '../layouts/Layout.astro';
         if (muted) {
           if (dictating) stopServerDictation();
           if (inBtn?.classList.contains('active')) inBtn.click();
+          callTranscript.clearYou();
           haksterAgent('idle', 'Muted');
         } else if (callMode) {
           if (serverStt) { if (!dictating) void startServerDictation(); }
@@ -5730,6 +5879,7 @@ import Layout from '../layouts/Layout.astro';
           if (inBtn?.classList.contains('active')) inBtn.click();
           if ('speechSynthesis' in window) window.speechSynthesis.cancel();
           haksterAgent('idle', '');
+          callTranscript.reset();
           flash('Voice call ended');
           endCallPanel();
           syncCallUi();
@@ -5859,6 +6009,44 @@ import Layout from '../layouts/Layout.astro';
         busy: boolean;
         open: boolean;
       } = { me: null, meKnown: false, gmail: null, gmailStatus: 0, firecrawl: null, firecrawlFailed: false, notice: '', busy: false, open: false };
+
+      // Instant open (added 2026-12-12). The sheet used to paint three skeleton
+      // rows until /api/auth/me and the integrations call came back, which is the
+      // whole wait when you only want to sign in. The last real answer is kept for
+      // this tab and rendered straight away; the live calls still run on every
+      // open and overwrite it, so a stale cache can never be the final word. No
+      // token, key or mailbox body is stored here — only the same booleans and
+      // names the cards already show.
+      const PLUGINS_CACHE_KEY = 'hakster-plugins-cache-v1';
+      const PLUGINS_CACHE_MS = 6 * 60 * 60 * 1000;
+
+      function readPluginsCache(): void {
+        try {
+          const raw = sessionStorage.getItem(PLUGINS_CACHE_KEY);
+          if (!raw) return;
+          const saved = JSON.parse(raw);
+          if (!saved || typeof saved !== 'object') return;
+          if (!saved.at || Date.now() - Number(saved.at) > PLUGINS_CACHE_MS) return;
+          if (typeof saved.meKnown === 'boolean') state.meKnown = saved.meKnown;
+          state.me = saved.me ?? null;
+          state.gmail = saved.gmail ?? null;
+          state.gmailStatus = Number(saved.gmailStatus) || 0;
+          state.firecrawl = saved.firecrawl ?? null;
+          state.firecrawlFailed = !!saved.firecrawlFailed;
+        } catch { /* a broken cache is simply no cache */ }
+      }
+
+      function writePluginsCache(): void {
+        try {
+          sessionStorage.setItem(PLUGINS_CACHE_KEY, JSON.stringify({
+            me: state.me, meKnown: state.meKnown, gmail: state.gmail,
+            gmailStatus: state.gmailStatus, firecrawl: state.firecrawl,
+            firecrawlFailed: state.firecrawlFailed, at: Date.now(),
+          }));
+        } catch { /* private mode / quota — rendering never depends on it */ }
+      }
+
+      readPluginsCache();
 
       const ICON = {
         google: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path stroke-linecap="round" stroke-linejoin="round" d="M20.5 12.2c0-.7-.06-1.2-.19-1.8H12v3.4h4.8a4.1 4.1 0 0 1-1.78 2.7v2.2h2.88c1.68-1.55 2.6-3.83 2.6-6.5Z"/><path stroke-linecap="round" stroke-linejoin="round" d="M12 21c2.4 0 4.42-.8 5.9-2.3l-2.88-2.2c-.8.54-1.82.86-3.02.86-2.32 0-4.29-1.57-4.99-3.68H4.03v2.28A9 9 0 0 0 12 21Z"/><path stroke-linecap="round" stroke-linejoin="round" d="M7.01 13.68a5.4 5.4 0 0 1 0-3.36V8.04H4.03a9 9 0 0 0 0 7.92l2.98-2.28Z"/><path stroke-linecap="round" stroke-linejoin="round" d="M12 6.64c1.3 0 2.48.45 3.4 1.33l2.55-2.55C16.42 3.9 14.4 3 12 3a9 9 0 0 0-7.97 5.04l2.98 2.28C7.71 8.21 9.68 6.64 12 6.64Z"/></svg>',
@@ -6011,7 +6199,23 @@ import Layout from '../layouts/Layout.astro';
         }
       }
 
+      const quickEl = document.getElementById('plugins-quick') as HTMLElement | null;
+
+      // Signed-out quick sign-in. Only shown once a real auth answer says there is
+      // no session — never a guess from the cache's absence.
+      function renderQuick(): void {
+        if (!quickEl) return;
+        if (!state.meKnown || state.me) { quickEl.hidden = true; quickEl.replaceChildren(); return; }
+        if (quickEl.childElementCount) { quickEl.hidden = false; return; }
+        quickEl.hidden = false;
+        const btn = make('button', 'plugins-action primary', 'Sign in with Google') as HTMLButtonElement;
+        btn.type = 'button';
+        btn.addEventListener('click', () => triggerGoogleRedirect());
+        quickEl.appendChild(btn);
+      }
+
       function render(): void {
+        renderQuick();
         if (!state.meKnown && !state.gmail && !state.firecrawl) {
           listEl!.replaceChildren();
           for (let i = 0; i < 3; i += 1) listEl!.appendChild(make('div', 'plugins-skeleton'));
@@ -6123,6 +6327,7 @@ import Layout from '../layouts/Layout.astro';
           state.gmailStatus = 0;
         }
         await Promise.all(jobs);
+        writePluginsCache();
         if (state.open) render();
       }
 
@@ -6179,6 +6384,10 @@ import Layout from '../layouts/Layout.astro';
           window.setTimeout(() => open(), 120);
         }
       } catch { /* URL parsing never breaks the page */ }
+
+      // Prewarm (added 2026-12-12): fill the cache and the quick row before the
+      // sheet is ever opened, so the first open is a paint and not a round trip.
+      void refresh();
     })();
   </script>
 </Layout>
