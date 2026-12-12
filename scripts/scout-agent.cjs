@@ -4,7 +4,7 @@
  * on our locked relay lane (HAKSTERAI-FLASH).
  *
  * Muse has no source to copy (closed, stripped ELF); this builds the same capability on our own
- * stack, reusing the proven email MCP server and the ScraperAPI pool. Read-only by default —
+ * stack, reusing the proven email MCP server and a ScraperAPI + Firecrawl key pool. Read-only by default —
  * it never sends, files, or moves anything.
  *
  * Usage:
@@ -15,7 +15,7 @@
  *   node scripts/scout-agent.cjs --q "linux 6.12"     # web search (keyless, DDG lite)
  *   node scripts/scout-agent.cjs --url ... --json      # JSON out, no model call
  *
- * Nothing secret is printed: ScraperAPI keys are read in-process and never logged.
+ * Nothing secret is printed: ScraperAPI and Firecrawl keys are read in-process and never logged.
  */
 'use strict';
 
@@ -27,6 +27,30 @@ const { spawn } = require('child_process');
 const ROOT = '/home/ghost/haksterAi';
 const EMAIL_SRV = path.join(ROOT, 'server/src/agent/email-mcp-server.cjs');
 const KEYS_FILE = path.join(os.homedir(), '.scraperapi_keys');
+const FIRECRAWL_FILE = path.join(os.homedir(), '.firecrawl_keys');
+
+/** Firecrawl key pool: ~/.firecrawl_keys (one per line) plus FIRECRAWL_API_KEY* in the project
+ *  env files. Values are used in-process only and never printed or logged. */
+function firecrawlKeys() {
+  const seen = new Set();
+  const out = [];
+  const add = (v) => { v = String(v || '').trim().replace(/^["']|["']$/g, ''); if (v && !seen.has(v)) { seen.add(v); out.push(v); } };
+  try {
+    for (const line of fs.readFileSync(FIRECRAWL_FILE, 'utf8').split('\n')) {
+      const m = /^\s*(?:[A-Za-z0-9_]+\s*=\s*)?(.+?)\s*$/.exec(line);
+      if (m) add(m[1]);
+    }
+  } catch (_) {}
+  for (const f of [path.join(ROOT, 'server/.env'), path.join(ROOT, '.env')]) {
+    let txt = '';
+    try { txt = fs.readFileSync(f, 'utf8'); } catch (_) { continue; }
+    for (const line of txt.split('\n')) {
+      const m = /^\s*(FIRECRAWL_API_KEY(?:_\d+)?)\s*=\s*(.+)\s*$/.exec(line);
+      if (m) add(m[2]);
+    }
+  }
+  return out;
+}
 const RELAY = process.env.HAKSTER_RELAY || 'http://127.0.0.1:11434/v1';
 const MODEL = process.env.HAKSTER_MODEL || 'deepseek-v4.1-flash:cloud';
 const OUT_DIR = path.join(ROOT, 'outputs');
@@ -128,12 +152,32 @@ async function scrape(url) {
       return { text, via: 'scraperapi (rendered)' };
     } catch (e) { lastErr = e; }
   }
+  // Firecrawl pool next (v2 API, key rotation). Any key with credit renders JS.
+  let fcErr;
+  for (const key of firecrawlKeys()) {
+    try {
+      const res = await fetch('https://api.firecrawl.dev/v2/scrape', {
+        method: 'POST',
+        headers: { Authorization: 'Bearer ' + key, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ url, formats: ['markdown'], onlyMainContent: true }),
+        signal: AbortSignal.timeout(70000),
+      });
+      if (res.status === 401 || res.status === 402 || res.status === 403) { fcErr = new Error('firecrawl ' + res.status + ' (key rejected/exhausted)'); continue; }
+      if (!res.ok) { fcErr = new Error('firecrawl HTTP ' + res.status); continue; }
+      const j = await res.json();
+      let text = (j && j.data && (j.data.markdown || j.data.content)) || '';
+      if (!text) { fcErr = new Error('firecrawl returned no text'); continue; }
+      if (text.length > 60000) text = text.slice(0, 60000) + `\n... (truncated, ${text.length} chars)`;
+      return { text, via: 'firecrawl (rendered)' };
+    } catch (e) { fcErr = e; }
+  }
   // No working paid key — fall back to a direct fetch. Honest label, no invented capability.
   try {
     const text = await directFetch(url);
     return { text, via: 'direct-fetch (no JS rendering)' };
   } catch (e) {
-    throw new Error('scrape failed — scraperapi: ' + (lastErr ? lastErr.message : 'no keys') + '; direct: ' + e.message);
+    throw new Error('scrape failed — scraperapi: ' + (lastErr ? lastErr.message : 'no keys')
+      + '; firecrawl: ' + (fcErr ? fcErr.message : 'no keys') + '; direct: ' + e.message);
   }
 }
 
