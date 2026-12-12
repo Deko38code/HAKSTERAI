@@ -9,6 +9,36 @@ import Layout from '../layouts/Layout.astro';
 <Layout title="haksterAi — Chat">
   <section id="hacker-chat" class="h-dvh min-h-0 flex flex-row bg-[#141414] text-white overflow-hidden pt-[81px]">
 
+    <!-- Muse icon rail (md+) -->
+    <nav id="muse-rail" aria-label="Chat rail">
+      <button type="button" id="muse-rail-chats" class="muse-rail-btn is-active" title="Chats" aria-label="Chats">
+        <svg class="h-[18px] w-[18px]" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M21 11.5a8.4 8.4 0 0 1-8.5 8.4 8.6 8.6 0 0 1-3.9-.9L3 21l1.9-5.2a8.4 8.4 0 0 1-.9-3.9A8.4 8.4 0 0 1 12.5 3a8.4 8.4 0 0 1 8.5 8.5Z"/></svg>
+      </button>
+      <button type="button" id="muse-rail-search" class="muse-rail-btn" title="Search chats" aria-label="Search chats">
+        <svg class="h-[18px] w-[18px]" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path stroke-linecap="round" d="m20 20-3.5-3.5"/></svg>
+      </button>
+      <div class="muse-rail-sep"></div>
+      <button type="button" id="muse-rail-new" class="muse-rail-btn muse-rail-square" title="New chat" aria-label="New chat">
+        <svg class="h-[18px] w-[18px]" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24"><path stroke-linecap="round" d="M12 5v14M5 12h14"/></svg>
+      </button>
+      <button type="button" id="muse-rail-more" class="muse-rail-btn" title="Options" aria-label="Options">
+        <svg class="h-[18px] w-[18px]" fill="currentColor" viewBox="0 0 24 24"><circle cx="5" cy="12" r="1.6"/><circle cx="12" cy="12" r="1.6"/><circle cx="19" cy="12" r="1.6"/></svg>
+      </button>
+      <button type="button" id="muse-rail-export" class="muse-rail-btn" title="Export this chat" aria-label="Export this chat">
+        <svg class="h-[18px] w-[18px]" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M12 3v11m0 0 4-4m-4 4-4-4M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2"/></svg>
+      </button>
+      <div class="flex-1"></div>
+      <button type="button" id="muse-rail-menu" class="muse-rail-btn" title="Menu" aria-label="Menu">
+        <svg class="h-[18px] w-[18px]" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24"><path stroke-linecap="round" d="M4 7h16M4 12h16M4 17h16"/></svg>
+      </button>
+    </nav>
+
+    <!-- Chats pill -->
+    <button type="button" id="muse-chats-pill" title="Toggle chats">
+      <svg class="h-3.5 w-3.5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" d="M4 7h16M4 12h16M4 17h16"/></svg>
+      <span>Chats</span>
+    </button>
+
     <!-- LEFT SIDEBAR -->
     <aside id="sidebar" class="chat-side-grid hidden md:flex flex-col w-64 min-w-[256px] border-r border-[#333] bg-[#111] relative z-10 transition-all duration-300 fixed md:relative inset-y-0 left-0 z-40 md:z-10">
       <div class="flex items-center justify-between px-4 py-3 border-b border-[#333]">
@@ -91,9 +121,15 @@ import Layout from '../layouts/Layout.astro';
 
       <div class="flex items-center justify-between px-4 pt-4 pb-1">
         <span class="text-[10px] font-semibold uppercase tracking-[0.18em] text-white/40">History</span>
+        <!-- muse-skin: history filter -->
         <button id="history-gear" class="text-white/30 hover:text-white/60 transition" title="History settings">
           <svg class="h-3.5 w-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10.325 4.317c.426-1.756 2.924-1.756 3.35 0a1.724 1.724 0 002.573 1.066c1.543-.94 3.31.826 2.37 2.37a1.724 1.724 0 001.066 2.573c1.756.426 1.756 2.924 0 3.35a1.724 1.724 0 00-1.066 2.573c.94 1.543-.826 3.31-2.37 2.37a1.724 1.724 0 00-2.573 1.066c-.426 1.756-2.924 1.756-3.35 0a1.724 1.724 0 00-2.573-1.066c-1.543.94-3.31-.826-2.37-2.37a1.724 1.724 0 00-1.066-2.573c-1.756-.426-1.756-2.924 0-3.35a1.724 1.724 0 001.066-2.573c-.94-1.543.826-3.31 2.37-2.37.996.608 2.296.07 2.572-1.065z"/><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z"/></svg>
         </button>
+      </div>
+
+      <div class="px-3 pb-1.5">
+        <input id="history-filter" type="search" placeholder="Search chats" autocomplete="off"
+               class="w-full rounded-lg border border-[#2a2a2a] bg-[#161616] px-2.5 py-1.5 text-xs text-white/80 outline-none placeholder:text-white/25 focus:border-[#3d3d3d]" />
       </div>
 
       <div id="history-list" class="flex-1 overflow-y-auto px-2 space-y-0.5 sidebar-scroll"></div>
@@ -162,21 +198,37 @@ import Layout from '../layouts/Layout.astro';
       </div>
       <!-- Messages Area -->
       <div id="messages-area" class="hidden relative flex-1 overflow-y-auto px-2 sm:px-3 lg:px-4 pt-4 pb-24 chat-grid-bg">
+        <!-- Conversation header: avatar + agent name over the card, Call / Invite right -->
+        <header id="muse-conv-header" class="hidden" aria-label="Conversation">
+          <div class="muse-conv-center">
+            <a href="/" class="muse-conv-avatar" title="haksterAi"><img src="/haksterai-logo.png" alt="Hakster-AI" /></a>
+            <span class="muse-conv-name">haksterai.agent</span>
+          </div>
+          <div class="muse-conv-actions">
+            <button type="button" id="muse-call-btn" class="muse-top-pill" title="Voice call — dictate and hear replies">
+              <svg fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6 19.79 19.79 0 0 1-3.07-8.67A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72c.127.96.361 1.903.7 2.81a2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45c.907.339 1.85.573 2.81.7A2 2 0 0 1 22 16.92z"/></svg>
+              <span>Call</span>
+            </button>
+            <button type="button" id="muse-invite-btn" class="muse-top-pill" title="Copy your referral invite link">
+              <svg fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24"><rect x="3" y="8" width="18" height="4" rx="1"/><path stroke-linecap="round" stroke-linejoin="round" d="M12 8v13M5 12v7a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-7M7.5 8a2.5 2.5 0 0 1 0-5C11 3 12 8 12 8s1-5 4.5-5a2.5 2.5 0 0 1 0 5"/></svg>
+              <span>Invite</span>
+            </button>
+          </div>
+        </header>
         <div class="chat-ink-frame w-full">
           <span class="ink-corner-tr"></span><span class="ink-corner-bl"></span>
+          <button type="button" id="muse-count-pill" class="hidden">0 messages</button>
           <div id="messages-container" class="space-y-4"></div>
         </div>
       </div>
 
       <!-- Hero area -->
       <div id="hero-area" class="relative flex-1 flex flex-col items-center justify-center px-4 sm:px-6 w-full">
-        <div class="mb-6 flex items-center gap-2">
-          <a href="/" class="flex items-center gap-2">
-            <img src="/haksterai-logo.png" alt="Hakster-AI" class="h-8 w-8 rounded object-cover" />
-            <span class="text-white font-bold text-xl tracking-tight">Hakster<span class="text-[#999]">AI</span></span>
-          </a>
-        </div>
-        <h1 id="hero-heading" class="text-balance text-center text-4xl font-bold leading-[1.05] tracking-normal text-white sm:text-5xl lg:text-6xl mb-8">What will you build today?</h1>
+        <a href="/" id="muse-hero-avatar" class="mb-4" title="haksterAi">
+          <img src="/haksterai-logo.png" alt="Hakster-AI" />
+        </a>
+        <div id="muse-hero-name" class="muse-hero-name">haksterai.agent</div>
+        <h1 id="hero-heading" class="text-balance text-center text-xl font-medium leading-snug tracking-tight text-white/45 sm:text-2xl mb-7">What will you build today?</h1>
         <div class="flex items-center gap-3">
           <div class="flex items-center gap-2 rounded-full border border-[#333] bg-[#1a1a1a] px-3 py-1.5 text-xs text-[#999]">
             <span id="fc-dot" class="h-2 w-2 rounded-full bg-yellow-300"></span>
@@ -185,6 +237,21 @@ import Layout from '../layouts/Layout.astro';
           <select id="model-select" class="rounded-full border border-[#333] bg-[#1a1a1a] px-3 py-1.5 text-xs text-white outline-none focus:border-[#555] cursor-pointer">
             <option value="">Loading models...</option>
           </select>
+        </div>
+        <!-- Muse-style suggestion chips -->
+        <div id="muse-suggestions" class="w-full max-w-xl flex flex-col gap-2 mt-7 px-2">
+          <button type="button" class="muse-chip" data-prompt="Search the web for the latest advisories and CVEs on this target and summarise the exploitable ones">
+            <svg class="muse-chip-ico" fill="none" stroke="currentColor" stroke-width="1.7" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path stroke-linecap="round" stroke-linejoin="round" d="m8.5 12 2.5 2.5 4.5-5"/></svg>
+            <span>Search the latest advisories for a target</span>
+          </button>
+          <button type="button" class="muse-chip" data-prompt="Take a screenshot of this page, then use write_file to build a downloadable diagnostic script and explain how to run it safely">
+            <svg class="muse-chip-ico" fill="none" stroke="currentColor" stroke-width="1.7" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path stroke-linecap="round" stroke-linejoin="round" d="m8.5 12 2.5 2.5 4.5-5"/></svg>
+            <span>Diagnose a machine and hand me a fix script</span>
+          </button>
+          <button type="button" class="muse-chip" data-prompt="Scrape this reference URL and recreate the functionality in a clean, working build">
+            <svg class="muse-chip-ico" fill="none" stroke="currentColor" stroke-width="1.7" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path stroke-linecap="round" stroke-linejoin="round" d="m8.5 12 2.5 2.5 4.5-5"/></svg>
+            <span>Scrape a reference page and rebuild it</span>
+          </button>
         </div>
         <!-- Google Sign-In -->
         <div id="google-auth-area" class="mt-6 flex items-center gap-3">
@@ -218,12 +285,20 @@ import Layout from '../layouts/Layout.astro';
           <span class="send-status-dot"></span>
           <span class="send-status-text">Working...</span>
         </div>
-        <div id="composer" class="rounded-[22px] border border-[#333] bg-[#1a1a1a] py-3 shadow-[0_12px_32px_rgba(0,0,0,0.02)] overflow-hidden">
-          <div class="overflow-y-auto pl-4 pr-2">
-            <textarea id="chat-input" rows="3" placeholder="Ask haksterAi to search, scrape, build, or analyze..." class="min-h-[28px] w-full resize-none border-0 bg-transparent p-0 pt-[1px] text-base leading-6 text-white outline-none placeholder:text-[#999]"></textarea>
+        <div id="composer" class="muse-pill rounded-[22px] border border-[#333] bg-[#1a1a1a] py-3 shadow-[0_12px_32px_rgba(0,0,0,0.02)] overflow-hidden">
+          <div class="muse-input-row">
+            <button type="button" id="muse-plus-btn" class="muse-plus-btn" title="More tools" aria-label="More tools" aria-expanded="false">
+              <svg class="h-4 w-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" d="M12 5v14M5 12h14"/></svg>
+            </button>
+            <div class="overflow-y-auto flex-1 min-w-0">
+              <textarea id="chat-input" rows="1" placeholder="Message" class="min-h-[28px] w-full resize-none border-0 bg-transparent p-0 pt-[1px] text-base leading-6 text-white outline-none placeholder:text-[#999]"></textarea>
+            </div>
+            <button type="button" id="muse-mic-btn" class="muse-mic-btn" title="Dictate to agent" aria-label="Dictate to agent">
+              <svg class="h-[15px] w-[15px]" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M12 3a3 3 0 0 0-3 3v5a3 3 0 0 0 6 0V6a3 3 0 0 0-3-3Z"/><path stroke-linecap="round" stroke-linejoin="round" d="M19 10v1a7 7 0 0 1-14 0v-1m7 8v3m-4 0h8"/></svg>
+            </button>
           </div>
           <div id="attachment-strip" class="hidden flex flex-wrap gap-2 px-4 pb-2"></div>
-          <div class="px-3 flex gap-2 items-center min-w-0 pt-1">
+          <div id="composer-tools" class="px-3 flex gap-2 items-center min-w-0 pt-1">
             <input id="image-upload-input" type="file" accept="image/*" multiple class="hidden" />
             <button type="button" id="attach-image-btn" class="composer-btn" title="Attach image files"><svg class="h-[15px] w-[15px]" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="m21.44 11.05-8.49 8.49a6 6 0 0 1-8.49-8.49l9.19-9.19a4 4 0 0 1 5.66 5.66l-9.2 9.19a2 2 0 1 1-2.83-2.83l8.49-8.48"/></svg></button>
             <button type="button" id="firecrawl-btn" class="composer-btn" title="Search &amp; scrape with Firecrawl"><svg class="h-[15px] w-[15px]" fill="none" stroke="currentColor" viewBox="0 0 24 24"><circle cx="11" cy="11" r="8"/><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="m21 21-4.3-4.3"/></svg></button>
@@ -1175,6 +1250,263 @@ import Layout from '../layouts/Layout.astro';
     /* ── Memory entry cards ── */
     .mem-entry { transition: border-color 0.15s; }
     .mem-entry:hover { border-color: rgba(124,58,237,0.3); }
+
+    /* ══════════════════════════════════════════════════════════════════════
+       MUSE SKIN (additive). Nothing here removes a control: the icon rail
+       drives the existing sidebar, "Chats" opens it as a flyout, and the
+       composer keeps every tool button behind the "+" toggle.
+       ══════════════════════════════════════════════════════════════════════ */
+    :root {
+      --muse-rail-w: 68px;
+      --muse-sans: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, Inter, Helvetica, Arial, sans-serif;
+    }
+    /* The shell anchors the "Chats" pill; the site header is fixed and 81px tall. */
+    #hacker-chat { position: relative; }
+
+    /* Icon rail */
+    #muse-rail {
+      display: none; position: fixed; left: 0; top: 81px; bottom: 0;
+      width: var(--muse-rail-w); z-index: 36;
+      flex-direction: column; align-items: center; gap: 6px;
+      padding: 10px 0 12px; background: #0f0f0f; border-right: 1px solid #222;
+    }
+    @media (min-width: 768px) {
+      #muse-rail { display: flex; }
+      #hacker-chat { padding-left: var(--muse-rail-w); }
+    }
+    .muse-rail-btn {
+      width: 42px; height: 42px; display: flex; align-items: center; justify-content: center;
+      border-radius: 12px; color: #8b8b8b; transition: color .15s, background .15s;
+    }
+    .muse-rail-btn:hover { color: #fff; background: #1c1c1c; }
+    .muse-rail-btn.is-active { color: #fff; }
+    .muse-rail-btn.muse-rail-square { border: 1px solid #2e2e2e; color: #e5e5e5; }
+    .muse-rail-sep { width: 22px; height: 1px; background: #262626; margin: 4px 0; }
+
+    /* Chats pill */
+    #muse-chats-pill {
+      position: absolute; top: 91px; left: 12px; z-index: 30;
+      display: inline-flex; align-items: center; gap: 6px;
+      padding: 7px 12px; border-radius: 999px; line-height: 1;
+      background: #1d1d1d; border: 1px solid #2c2c2c; color: #d4d4d4; font-size: 12px;
+      font-family: var(--muse-sans);
+    }
+    #muse-chats-pill:hover { background: #262626; color: #fff; }
+    @media (min-width: 768px) { #muse-chats-pill { left: calc(var(--muse-rail-w) + 12px); } }
+
+    /* Sidebar → flyout drawer */
+    @media (min-width: 768px) {
+      #sidebar {
+        position: fixed !important; top: 81px; bottom: 0; left: var(--muse-rail-w);
+        width: 288px; min-width: 288px; z-index: 44; display: flex !important;
+        transform: translateX(-112%); visibility: hidden;
+        transition: transform .22s ease, visibility .22s ease;
+        box-shadow: 14px 0 44px rgba(0,0,0,.5);
+      }
+      #hacker-chat.muse-drawer-open #sidebar { transform: none; visibility: visible; }
+      #expand-sidebar-btn { display: none !important; }
+    }
+    @media (max-width: 767px) {
+      #sidebar {
+        position: fixed !important; top: 0; bottom: 0; left: 0;
+        width: min(300px, 86vw); min-width: 0; z-index: 44;
+        transition: transform .22s ease;
+      }
+      #hacker-chat.muse-drawer-open #sidebar { display: flex !important; }
+      #hacker-chat.muse-drawer-open #sidebar-backdrop { display: block !important; }
+    }
+
+    /* Conversation surface: one soft card on the page, no grid, no watermark */
+    /* The composer now sits below the card in its own bar, so the old 96px
+       bottom reserve (pb-24, kept for a floating composer) is dead space. */
+    #messages-area.chat-grid-bg { background: #0b0b0b !important; padding-top: 0 !important; padding-bottom: 0 !important; }
+    /* Flex column so the card can fill the visible surface (and still grow past it):
+       :not(.hidden) keeps the hero/messages toggle working — the hidden class must
+       still win when the hero is on screen. */
+    #messages-area.chat-grid-bg:not(.hidden) { display: flex; flex-direction: column; }
+    #messages-area.chat-grid-bg::before,
+    #messages-area.chat-grid-bg::after { display: none !important; }
+    .chat-ink-frame {
+      border: 1px solid #232323 !important; background: #191919 !important; box-shadow: none !important;
+      padding: 30px 30px 34px !important; border-radius: 26px !important;
+      max-width: 1100px; margin: 0 auto; min-height: 100%;
+      display: flex; flex-direction: column; flex: 1 0 auto;
+      font-family: var(--muse-sans);
+    }
+
+    /* In-conversation header — avatar + name pill sit over the card's top edge */
+    #muse-conv-header {
+      position: sticky; top: 0; z-index: 20;
+      display: grid; grid-template-columns: 1fr auto 1fr; align-items: start; column-gap: 10px;
+      padding: 10px 6px 0;
+      background: linear-gradient(#0b0b0b 76%, rgba(11, 11, 11, 0));
+    }
+    #muse-conv-header.hidden { display: none !important; }
+    .muse-conv-center {
+      grid-column: 2; display: flex; flex-direction: column; align-items: center;
+      margin-bottom: -34px;
+    }
+    .muse-conv-avatar { display: block; }
+    .muse-conv-avatar img {
+      height: 76px; width: 76px; border-radius: 50%; object-fit: cover; display: block;
+      border: 1px solid #2e2e2e; box-shadow: 0 0 0 6px rgba(255, 255, 255, .02);
+    }
+    .muse-conv-name {
+      position: relative; top: -14px; display: inline-flex; align-items: center; gap: 6px;
+      padding: 6px 13px; border-radius: 999px; line-height: 1;
+      background: #1e1e1e; border: 1px solid #2c2c2c; font-size: 12.5px; color: #e8e8e8;
+      font-family: var(--muse-sans);
+    }
+    .muse-conv-name::before { content: ''; width: 6px; height: 6px; border-radius: 50%; background: #22c55e; box-shadow: 0 0 6px rgba(34, 197, 94, .7); }
+    .muse-conv-actions { grid-column: 3; justify-self: end; display: flex; align-items: center; gap: 8px; padding-top: 8px; }
+    .muse-top-pill {
+      display: inline-flex; align-items: center; gap: 7px;
+      padding: 9px 16px; border-radius: 999px; line-height: 1;
+      background: #1d1d1d; border: 1px solid #2c2c2c; color: #e5e5e5; font-size: 13px;
+      transition: background .15s, color .15s;
+      font-family: var(--muse-sans);
+    }
+    .muse-top-pill:hover { background: #262626; color: #fff; }
+    .muse-top-pill svg { height: 15px; width: 15px; flex: 0 0 auto; }
+    .chat-ink-frame::before, .chat-ink-frame::after,
+    .chat-ink-frame > .ink-corner-tr, .chat-ink-frame > .ink-corner-bl { display: none !important; }
+
+    #messages-container { display: flex; flex-direction: column; gap: 20px; order: 1; }
+    #messages-container > * + * { margin-top: 0 !important; }
+
+    /* Count pill — rides the card's bottom edge like the reference */
+    #muse-count-pill {
+      order: 2; align-self: center; position: sticky; bottom: 10px; z-index: 6;
+      display: flex; width: max-content; align-items: center; gap: 6px;
+      margin: auto auto 0; padding: 9px 20px; border-radius: 999px;
+      background: #1d4ed8; border: 1px solid rgba(96, 165, 250, .4); color: #eff6ff;
+      font-size: 13px; line-height: 1; letter-spacing: .01em;
+      box-shadow: 0 8px 22px rgba(0, 0, 0, .45);
+      font-family: var(--muse-sans);
+    }
+    #muse-count-pill::after {
+      content: ''; width: 7px; height: 7px; margin-left: 2px; margin-top: -3px;
+      border-right: 1.7px solid currentColor; border-bottom: 1.7px solid currentColor;
+      transform: rotate(45deg); opacity: .85;
+    }
+    #muse-count-pill.hidden { display: none !important; }
+
+    /* Plain-text turns (Muse) — only the two conversational roles are flattened;
+       search / confirmation / script cards keep their own card styling. */
+    .msg-bubble { max-width: 100% !important; }
+    .msg-assistant {
+      width: 100%; padding: 0 !important; border: 0 !important;
+      border-radius: 0 !important; background: none !important; box-shadow: none !important;
+    }
+    /* Muse reads as one continuous transcript: role label + copy/paste stay in the
+       DOM (still keyboard reachable) and fade in on hover / focus. */
+    .bubble-header { opacity: 0; transition: opacity .16s ease; }
+    .msg-bubble:hover > .bubble-header,
+    .msg-bubble:focus-within > .bubble-header { opacity: 1; }
+    @media (hover: none) {
+      .bubble-header { opacity: .3; }
+      .msg-bubble:focus-within > .bubble-header { opacity: 1; }
+    }
+    #messages-container > .msg-bubble + .msg-bubble {
+      border-top: 0 !important; padding-top: 0 !important; margin-top: 0 !important;
+    }
+    .msg-user {
+      align-self: flex-end; width: auto !important; max-width: 82% !important;
+      background: transparent !important; border-radius: 16px !important;
+      padding: 11px 18px !important; border: 1.5px solid rgba(255,255,255,.78) !important;
+    }
+    .msg-user .msg-body { color: #f0f0f0 !important; }
+    .msg-assistant .msg-body { color: #d4d4d4; }
+    .msg-body {
+      font-family: var(--muse-sans);
+      font-size: 19px; line-height: 1.55; letter-spacing: -.005em;
+    }
+    /* Code, commands and anything monospaced keeps its own face */
+    .msg-body code, .msg-body pre, .msg-body kbd, .msg-body samp {
+      font-family: "JetBrains Mono", ui-monospace, monospace;
+      font-size: .86em;
+    }
+    .msg-body p + p { margin-top: .85em; }
+    /* Permission / follow-up prompt renders as the outlined white pill */
+    .msg-confirmation {
+      align-self: stretch !important; width: 100% !important;
+      background: transparent !important; border: 1.5px solid rgba(255, 255, 255, .85) !important;
+      border-radius: 14px !important; padding: 14px 16px !important;
+    }
+    .msg-confirmation .msg-body { color: #fff !important; font-size: 19px; font-weight: 500; letter-spacing: -.005em; }
+    .msg-confirmation .bubble-header { opacity: .6; }
+
+    /* Tiny, muted label row; actions stay reachable (no hover-only controls) */
+    .bubble-header { margin: 0 0 3px !important; align-items: center !important; }
+    .bubble-header > div:first-child { font-size: 9px !important; letter-spacing: .14em !important; color: rgba(255,255,255,.26) !important; }
+    .msg-bubble > div:first-child { border-bottom: 0 !important; padding: 0 !important; margin: 0 0 3px !important; }
+    .bubble-actions { opacity: .45; transition: opacity .15s; }
+    .msg-bubble:hover .bubble-actions, .msg-bubble:focus-within .bubble-actions { opacity: 1; }
+    .msg-search > div:first-child { border-bottom: 0 !important; }
+
+    /* Empty state */
+    #muse-hero-avatar { display: block; }
+    #muse-hero-avatar img {
+      height: 76px; width: 76px; border-radius: 50%; object-fit: cover;
+      border: 1px solid #2e2e2e; box-shadow: 0 0 0 6px rgba(255,255,255,.02);
+    }
+    .muse-hero-name {
+      display: inline-flex; align-items: center; gap: 6px;
+      margin-bottom: 14px; padding: 6px 14px; border-radius: 999px;
+      background: #1e1e1e; border: 1px solid #2c2c2c;
+      font-size: 13px; color: #e8e8e8; letter-spacing: .01em;
+    }
+    .muse-hero-name::before { content: ''; width: 7px; height: 7px; border-radius: 50%; background: #22c55e; box-shadow: 0 0 8px rgba(34,197,94,.7); }
+    .muse-chip {
+      display: flex; align-items: center; gap: 10px; width: 100%; text-align: left;
+      padding: 12px 16px; border-radius: 16px; border: 1px solid #333; background: transparent;
+      color: #e5e5e5; font-size: 14px; line-height: 1.35; transition: background .15s, border-color .15s;
+    }
+    .muse-chip:hover { background: #1b1b1b; border-color: #454545; }
+    .muse-chip-ico { height: 18px; width: 18px; flex: 0 0 auto; color: #a3a3a3; }
+
+    /* Composer capsule — wide, full-radius, + / Message / mic */
+    #chat-form { max-width: 1240px; width: 100%; margin-left: auto; margin-right: auto; }
+    #composer.muse-pill { position: relative; border-radius: 999px !important; background: #1a1a1a !important; border-color: #2a2a2a !important; padding: 11px 14px !important; }
+    #composer.muse-open-tools { border-radius: 26px !important; }
+    .muse-input-row { display: flex; align-items: center; gap: 6px; padding: 0; }
+    #chat-input {
+      min-height: 40px; padding: 9px 4px !important; font-size: 19px !important;
+      font-family: var(--muse-sans);
+    }
+    .muse-plus-btn, .muse-mic-btn {
+      flex: 0 0 auto; width: 40px; height: 40px; border-radius: 50%;
+      display: flex; align-items: center; justify-content: center;
+      color: #b3b3b3; background: transparent; border: 0; transition: color .15s;
+    }
+    .muse-plus-btn svg, .muse-mic-btn svg { height: 19px; width: 19px; }
+    .muse-plus-btn:hover, .muse-mic-btn:hover { color: #fff; border-color: #4a4a4a; }
+    #composer.muse-open-tools #muse-plus-btn svg { transform: rotate(45deg); transition: transform .15s; }
+    #composer-tools { flex-wrap: wrap; }
+    /* Collapsed: only the send button remains, floated into the pill's right side */
+    #composer:not(.muse-open-tools) #composer-tools { position: absolute; right: 60px; bottom: 20px; padding: 0; gap: 0; }
+    #composer:not(.muse-open-tools) #composer-tools > *:not(#send-btn) { display: none !important; }
+    #composer.muse-open-tools #composer-tools { padding: 10px 4px 1px; }
+    #send-btn { margin-left: auto; }
+
+    /* Phones: compact header, icon-only top pills, nothing clipped */
+    @media (max-width: 640px) {
+      #muse-conv-header { padding: 8px 2px 0; }
+      .muse-conv-avatar img { height: 58px; width: 58px; }
+      .muse-conv-center { margin-bottom: -26px; }
+      .muse-conv-name { font-size: 11.5px; padding: 5px 11px; top: -10px; }
+      .muse-top-pill { padding: 8px 11px; }
+      .muse-top-pill span { display: none; }
+      #messages-area.chat-grid-bg { padding-left: 20px !important; padding-right: 20px !important; }
+      #chat-form { padding-left: 20px !important; padding-right: 20px !important; }
+      .chat-ink-frame { padding: 22px 18px 28px !important; border-radius: 22px !important; }
+      .msg-body { font-size: 17px; line-height: 1.55; }
+      .msg-confirmation .msg-body { font-size: 17px; }
+      #muse-count-pill { padding: 8px 16px; }
+      #composer.muse-pill { padding: 9px 10px !important; }
+      #chat-input { font-size: 16px !important; }
+      #composer:not(.muse-open-tools) #composer-tools { right: 50px; bottom: 16px; }
+    }
   </style>
 
   <script>
@@ -2993,14 +3325,14 @@ import Layout from '../layouts/Layout.astro';
       renderHistoryList();
     }
 
-    // ===== Sidebar controls =====
+    // ===== Sidebar controls (Muse skin: the sidebar is a flyout drawer) =====
+    // The drawer lives on one class on the chat shell so the icon rail, the
+    // "Chats" pill and the old collapse/expand buttons all drive the same state.
     collapseSidebarBtn.addEventListener('click', () => {
-      sidebar.classList.add('hidden'); sidebar.classList.remove('md:flex');
-      expandSidebarBtn.classList.remove('hidden'); expandSidebarBtn.classList.add('md:flex');
+      (window as any).__museSetDrawer?.(false);
     });
     expandSidebarBtn.addEventListener('click', () => {
-      sidebar.classList.remove('hidden'); sidebar.classList.add('md:flex');
-      expandSidebarBtn.classList.add('hidden'); expandSidebarBtn.classList.remove('md:flex');
+      (window as any).__museSetDrawer?.(true);
     });
     let settingsOpen = false;
     settingsToggle.addEventListener('click', () => {
@@ -4633,5 +4965,170 @@ import Layout from '../layouts/Layout.astro';
       const conv = loadConversations().find(c => c.id === initActiveId);
       if (conv && conv.messages.length > 0) { renderMessages(conv.messages); showMessagesView(); }
     }
+
+    // ══════════════════════════════════════════════════════════════════════
+    // MUSE SKIN WIRING (additive) — the rail, the "Chats" pill and the mobile
+    // menu button all drive ONE drawer class on the chat shell. Every existing
+    // control keeps its own handler; nothing here replaces or disables one.
+    // ══════════════════════════════════════════════════════════════════════
+    (function museSkin() {
+      const shell = document.getElementById('hacker-chat');
+      const rail = document.getElementById('muse-rail');
+      if (!shell || !rail) return;
+
+      const pill = document.getElementById('muse-chats-pill') as HTMLButtonElement | null;
+      const backdrop = document.getElementById('sidebar-backdrop');
+      const sidebarEl = document.getElementById('sidebar');
+      const filterInput = document.getElementById('history-filter') as HTMLInputElement | null;
+      const countPill = document.getElementById('muse-count-pill') as HTMLButtonElement | null;
+      const listEl = document.getElementById('history-list');
+      const areaEl = document.getElementById('messages-area');
+      const containerEl = document.getElementById('messages-container');
+      const composerEl = document.getElementById('composer');
+      const plusBtn = document.getElementById('muse-plus-btn');
+      const headerEl = document.getElementById('muse-conv-header');
+      const callBtn = document.getElementById('muse-call-btn') as HTMLButtonElement | null;
+      const inviteBtn = document.getElementById('muse-invite-btn') as HTMLButtonElement | null;
+
+      const isOpen = () => shell.classList.contains('muse-drawer-open');
+      let toastTimer: number | undefined;
+
+      function flash(text: string) {
+        if (!countPill) return;
+        countPill.textContent = text;
+        countPill.classList.remove('hidden');
+        window.clearTimeout(toastTimer);
+        toastTimer = window.setTimeout(syncCount, 1600);
+      }
+
+      function setDrawer(open: boolean, opts: { focusSearch?: boolean } = {}) {
+        shell.classList.toggle('muse-drawer-open', open);
+        rail!.querySelector('#muse-rail-chats')?.classList.toggle('is-active', open);
+        pill?.setAttribute('aria-expanded', String(open));
+        if (open && opts.focusSearch) window.setTimeout(() => filterInput?.focus(), 60);
+      }
+      // The old collapse/expand buttons live above this block, so they reach the
+      // drawer through the window handle rather than a duplicate state flag.
+      (window as any).__museSetDrawer = setDrawer;
+      const toggleDrawer = () => setDrawer(!isOpen());
+
+      pill?.addEventListener('click', toggleDrawer);
+      rail.querySelector('#muse-rail-chats')?.addEventListener('click', toggleDrawer);
+      rail.querySelector('#muse-rail-menu')?.addEventListener('click', toggleDrawer);
+
+      rail.querySelector('#muse-rail-search')?.addEventListener('click', () => setDrawer(true, { focusSearch: true }));
+
+      rail.querySelector('#muse-rail-new')?.addEventListener('click', () => {
+        (document.getElementById('new-hack-btn') as HTMLButtonElement | null)?.click();
+        setDrawer(false);
+      });
+
+      rail.querySelector('#muse-rail-more')?.addEventListener('click', () => {
+        setDrawer(true);
+        const panel = document.getElementById('settings-panel');
+        const toggle = document.getElementById('settings-toggle') as HTMLButtonElement | null;
+        if (panel && panel.style.maxHeight !== '260px') toggle?.click();
+        window.setTimeout(() => panel?.scrollIntoView({ block: 'nearest', behavior: 'smooth' }), 80);
+      });
+
+      // Export the open conversation as Markdown — a client-side download, no upload.
+      rail.querySelector('#muse-rail-export')?.addEventListener('click', () => {
+        const conv = loadConversations().find(c => c.id === getActiveId());
+        if (!conv || !conv.messages.length) { flash('Nothing to export yet'); return; }
+        const out: string[] = [`# ${conv.title || 'Chat'}`, '', `_Exported ${new Date().toISOString()}_`, ''];
+        for (const m of conv.messages) {
+          if (m.role === 'user') out.push('## You', '', m.content, '');
+          else if (m.role === 'assistant') out.push('## haksterai.agent', '', m.content, '');
+        }
+        const slug = (conv.title || 'chat').replace(/[^a-z0-9\-_ ]/gi, '').trim().replace(/\s+/g, '-').slice(0, 60) || 'chat';
+        const url = URL.createObjectURL(new Blob([out.join('\n')], { type: 'text/markdown;charset=utf-8' }));
+        const a = document.createElement('a');
+        a.href = url; a.download = `${slug}.md`;
+        document.body.appendChild(a); a.click(); a.remove();
+        window.setTimeout(() => URL.revokeObjectURL(url), 2000);
+      });
+
+      (document.getElementById('mobile-sidebar-btn') as HTMLButtonElement | null)
+        ?.addEventListener('click', () => setDrawer(true));
+      backdrop?.addEventListener('click', () => setDrawer(false));
+
+      document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && isOpen()) setDrawer(false); });
+      document.addEventListener('click', (e) => {
+        if (!isOpen()) return;
+        const t = e.target as Element | null;
+        if (t?.closest?.('#sidebar, #muse-rail, #muse-chats-pill, #mobile-sidebar-btn, #expand-sidebar-btn')) return;
+        if (sidebarEl?.contains(e.target as Node)) return;
+        setDrawer(false);
+      });
+
+      // "+" reveals the full tool row inside the pill; send stays visible either way.
+      plusBtn?.addEventListener('click', () => {
+        const open = composerEl?.classList.toggle('muse-open-tools') ?? false;
+        plusBtn.setAttribute('aria-expanded', String(open));
+        if (open) chatInput.focus();
+      });
+
+      (document.getElementById('muse-mic-btn') as HTMLButtonElement | null)
+        ?.addEventListener('click', () => (document.getElementById('voice-input-btn') as HTMLButtonElement | null)?.click());
+
+      // "Call" drives the existing voice pair — replies read aloud + dictation on.
+      callBtn?.addEventListener('click', () => {
+        const outBtn = document.getElementById('voice-output-btn') as HTMLButtonElement | null;
+        const inBtn = document.getElementById('voice-input-btn') as HTMLButtonElement | null;
+        const wasOn = !!inBtn?.classList.contains('active');
+        if (outBtn && !outBtn.classList.contains('active')) outBtn.click();
+        inBtn?.click();
+        flash(wasOn ? 'Voice call ended' : 'Voice call on');
+      });
+
+      // "Invite" copies the real referral link the sidebar already loaded.
+      inviteBtn?.addEventListener('click', async () => {
+        const linkEl = document.getElementById('sidebar-referral-link') as HTMLButtonElement | null;
+        const link = linkEl?.dataset.link || '';
+        if (!link) { setDrawer(true); flash('Referral link loading…'); return; }
+        try { await navigator.clipboard.writeText(link); flash('Invite link copied'); }
+        catch { setDrawer(true); flash('Copy failed — link is in the Chats panel'); }
+      });
+
+      document.querySelectorAll<HTMLButtonElement>('.muse-chip').forEach((chip) => {
+        chip.addEventListener('click', () => {
+          const p = chip.dataset.prompt || chip.textContent || '';
+          chatInput.value = p;
+          chatInput.dispatchEvent(new Event('input', { bubbles: true }));
+          chatInput.focus();
+          try { chatInput.setSelectionRange(p.length, p.length); } catch {}
+        });
+      });
+
+      function syncCount() {
+        headerEl?.classList.toggle('hidden', !!areaEl?.classList.contains('hidden'));
+        if (!countPill || !containerEl) return;
+        const n = containerEl.querySelectorAll('.msg-bubble').length;
+        if (n < 3 || areaEl?.classList.contains('hidden')) { countPill.classList.add('hidden'); return; }
+        countPill.textContent = `${n} message${n === 1 ? '' : 's'} ⌄`;
+        countPill.classList.remove('hidden');
+      }
+      if (containerEl && 'MutationObserver' in window) {
+        new MutationObserver(syncCount).observe(containerEl, { childList: true, subtree: false });
+      }
+      if (areaEl && 'MutationObserver' in window) {
+        new MutationObserver(syncCount).observe(areaEl, { attributes: true, attributeFilter: ['class'] });
+      }
+      countPill?.addEventListener('click', () => areaEl?.scrollTo({ top: 0, behavior: 'smooth' }));
+      syncCount();
+
+      function applyFilter() {
+        if (!listEl) return;
+        const q = (filterInput?.value || '').trim().toLowerCase();
+        listEl.querySelectorAll<HTMLElement>('.history-item').forEach((el) => {
+          if (!el.dataset.museLabel) el.dataset.museLabel = (el.textContent || '').toLowerCase();
+          el.style.display = !q || (el.dataset.museLabel || '').includes(q) ? '' : 'none';
+        });
+      }
+      filterInput?.addEventListener('input', applyFilter);
+      if (listEl && 'MutationObserver' in window) {
+        new MutationObserver(applyFilter).observe(listEl, { childList: true });
+      }
+    })();
   </script>
 </Layout>
