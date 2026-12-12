@@ -2394,13 +2394,24 @@ function applyBtcPlanPaid(db, invoice) {
   const already = db.prepare('SELECT id FROM subscriptions WHERE provider_sub_id = ?').get(providerSubId)
     || db.prepare('SELECT id FROM payments WHERE provider_id = ?').get(String(invoice.providerInvoiceId));
   if (already) {
-    console.log(`[btc] invoice ${invoice.id} already applied for user ${userId}; no-op`);
+    console.log(`${String(invoice.coinLabel || 'BTC').toLowerCase() === 'btc' ? '[btc]' : '[crypto]'} invoice ${invoice.id} already applied for user ${userId}; no-op`);
     return { applied: false, alreadyApplied: true, planId, userId };
   }
 
   const now = Math.floor(Date.now() / 1000);
   const cycle = price.billingCycle || invoice.billingCycle || 'monthly';
   const amountDollars = Number(invoice.amountUsd) || 0;
+  // Coin-neutral: the BTC rail leaves these empty and renders exactly as before;
+  // the multi-chain rail (cryptoPayments.js) sets coinLabel/amountCrypto so a SOL
+  // or USDC purchase reads truthfully in the receipt, the ledger and Telegram.
+  const coinLabel = String(invoice.coinLabel || 'BTC').toUpperCase();
+  const isBtc = coinLabel === 'BTC';
+  const coinIcon = isBtc ? '₿' : '◎';
+  const coinName = isBtc ? 'Bitcoin' : coinLabel;
+  const tag = isBtc ? '[btc]' : '[crypto]';
+  const cryptoAmountText = invoice.amountCrypto != null
+    ? `${invoice.amountCrypto} ${coinLabel}`
+    : (invoice.amountBtc ? `${invoice.amountBtc} BTC` : coinLabel);
   const receiptId = 'rcpt_' + crypto.randomBytes(16).toString('hex');
   const oneTime = cycle === 'one_time' || (Number(price.tokens) > 0 && !price.billingCycle);
 
@@ -2412,8 +2423,8 @@ function applyBtcPlanPaid(db, invoice) {
         SELECT ?, ?, ?, ?, ?, 'one_time', 'completed', 'crypto', ?, ?, ?, unixepoch()
         WHERE NOT EXISTS (SELECT 1 FROM payments WHERE provider_id = ?)`)
         .run(receiptId, userId, amountDollars, invoice.currency || 'usd', planId,
-          String(invoice.providerInvoiceId), `${planId} — paid in BTC`,
-          JSON.stringify({ provider: invoice.provider, btc_invoice: invoice.id, amount_btc: invoice.amountBtc || null, txid: invoice.txid || null, email: user.email || '' }),
+          String(invoice.providerInvoiceId), `${planId} — paid in ${coinLabel}`,
+          JSON.stringify({ provider: invoice.provider, btc_invoice: invoice.id, coin: coinLabel, amount_crypto: invoice.amountCrypto != null ? invoice.amountCrypto : null, amount_btc: invoice.amountBtc || null, txid: invoice.txid || null, email: user.email || '' }),
           String(invoice.providerInvoiceId));
       return;
     }
@@ -2426,33 +2437,33 @@ function applyBtcPlanPaid(db, invoice) {
     db.prepare(`INSERT INTO subscriptions (id, user_id, plan, billing_cycle, status, current_period_start, current_period_end, cancel_at_period_end, provider_sub_id, metadata)
       VALUES (?, ?, ?, ?, 'active', ?, ?, 1, ?, ?)`)
       .run('btcsub_' + crypto.randomBytes(10).toString('hex'), userId, accountPlan, cycle, now, periodEnd, providerSubId,
-        JSON.stringify({ provider: invoice.provider, catalog_plan: planId, price_id: price.id, btc_invoice: invoice.id, amount_usd: amountDollars, amount_btc: invoice.amountBtc || null, txid: invoice.txid || null, renews: false, paid_in: 'btc' }));
+        JSON.stringify({ provider: invoice.provider, catalog_plan: planId, price_id: price.id, btc_invoice: invoice.id, coin: coinLabel, amount_crypto: invoice.amountCrypto != null ? invoice.amountCrypto : null, amount_usd: amountDollars, amount_btc: invoice.amountBtc || null, txid: invoice.txid || null, renews: false, paid_in: isBtc ? 'btc' : 'crypto' }));
     db.prepare(`INSERT INTO payments (id, user_id, amount, currency, plan, billing_cycle, status, payment_method, provider_id, description, metadata, completed_at)
       SELECT ?, ?, ?, ?, ?, ?, 'completed', 'crypto', ?, ?, ?, unixepoch()
       WHERE NOT EXISTS (SELECT 1 FROM payments WHERE provider_id = ?)`)
       .run(receiptId, userId, amountDollars, invoice.currency || 'usd', planId, cycle,
-        String(invoice.providerInvoiceId), `${plan.name} — paid in BTC`,
-        JSON.stringify({ provider: invoice.provider, btc_invoice: invoice.id, amount_btc: invoice.amountBtc || null, txid: invoice.txid || null, email: user.email || '', period_end: periodEnd }),
+        String(invoice.providerInvoiceId), `${plan.name} — paid in ${coinLabel}`,
+        JSON.stringify({ provider: invoice.provider, btc_invoice: invoice.id, coin: coinLabel, amount_crypto: invoice.amountCrypto != null ? invoice.amountCrypto : null, amount_btc: invoice.amountBtc || null, txid: invoice.txid || null, email: user.email || '', period_end: periodEnd }),
         String(invoice.providerInvoiceId));
   })();
 
   if (oneTime) {
     const tokens = Math.max(0, Math.round(Number(price.tokens) || 0));
-    try { if (tokens) grantTokenCredits(db, userId, tokens, `btc:${planId}`, String(invoice.providerInvoiceId)); } catch (e) { console.error('[btc] credit grant failed:', e.message); }
+    try { if (tokens) grantTokenCredits(db, userId, tokens, `${isBtc ? 'btc' : 'crypto'}:${planId}`, String(invoice.providerInvoiceId)); } catch (e) { console.error(`${tag} credit grant failed:`, e.message); }
   }
 
-  const amountText = `USD ${amountDollars.toFixed(2)} (${invoice.amountBtc ? invoice.amountBtc + ' BTC' : 'BTC'})`;
-  try { notifPush(`₿ BTC payment ${amountText} · ${plan.name}`, { type: 'notify', priority: 'high', source: 'btc' }); } catch (_) {}
+  const amountText = `USD ${amountDollars.toFixed(2)} (${cryptoAmountText})`;
+  try { notifPush(`${coinIcon} ${coinLabel} payment ${amountText} · ${plan.name}`, { type: 'notify', priority: 'high', source: isBtc ? 'btc' : 'crypto' }); } catch (_) {}
   try {
     require('./telegramSiteKeys').logPurchase({
       event: 'plan.purchase', paymentId: receiptId, providerId: String(invoice.providerInvoiceId),
       userId, email: user.email || user.username, plan: planId, billingCycle: cycle,
-      amount: amountText, currency: 'usd', mode: 'live', note: `paid in BTC via ${invoice.provider}`,
+      amount: amountText, currency: 'usd', mode: 'live', note: `paid in ${coinLabel} via ${invoice.provider}`,
     });
-  } catch (e) { console.error('[btc] purchase ledger write failed:', e.message); }
+  } catch (e) { console.error(`${tag} purchase ledger write failed:`, e.message); }
   try {
     telegramBots.sendPaymentAlert([
-      `*₿ Bitcoin payment received*`,
+      `*${coinIcon} ${coinName} payment received*`,
       `Plan: ${plan.name} (${planId})`,
       `Amount: ${amountText}`,
       `Customer: ${user.email || user.username} (user ${userId})`,
@@ -2461,7 +2472,7 @@ function applyBtcPlanPaid(db, invoice) {
     ].join('\n')).catch(() => {});
   } catch (_) {}
 
-  console.log(`[btc] applied ${planId} to user ${userId} from ${invoice.provider} invoice ${invoice.id}`);
+  console.log(`${tag} applied ${planId} to user ${userId} from ${invoice.provider} invoice ${invoice.id}`);
   return { applied: true, alreadyApplied: false, planId, userId };
 }
 
@@ -5751,6 +5762,82 @@ app.post('/api/btc/webhook', express.raw({ type: '*/*' }), async (req, res) => {
     console.error('[btc] webhook error:', err.message);
     res.status(500).send('error');
   }
+});
+
+// ── Multi-chain crypto payments (SOL, USDC, ETH …) ──────────────────────────
+// Owner (2026-12-13): "sol and others is fine to". Same billing system as the
+// BTC rail above: a chain-observed payment applies the SAME catalog plan through
+// applyBtcPlanPaid, so entitlement, the CLI gate and the tracker gate read a SOL
+// or USDC purchase identically to a card purchase. Push-payment, watch-only —
+// the server reads public chain data for an owner-supplied address and never
+// holds a spending key. With no address configured these routes answer 503 and
+// name the env var; they never fake a payment.
+const cryptoPayments = require('./cryptoPayments');
+app.get('/api/crypto/status', (_req, res) => {
+  try { res.json(cryptoPayments.status()); }
+  catch (err) { res.status(500).json({ error: 'crypto status unavailable', detail: err && err.message }); }
+});
+app.post('/api/crypto/checkout', async (req, res) => {
+  const st = cryptoPayments.status();
+  if (!st.configured) {
+    return res.status(503).json({
+      error: 'Crypto payments are not configured yet.',
+      configure: st.missing,
+    });
+  }
+  const body = req.body || {};
+  const plan = PRICING_CATALOG.find((p) => p.id === String(body.planId || ''));
+  if (!plan) return res.status(400).json({ error: 'unknown planId' });
+  const price = (plan.prices || []).find((pr) => pr.id === body.priceId)
+    || (plan.prices || []).find((pr) => Number(pr.amount) > 0);
+  if (!price || !(Number(price.amount) > 0)) return res.status(400).json({ error: 'plan has no payable price' });
+  const assetId = String(body.assetId || '').trim();
+  if (!assetId) return res.status(400).json({ error: 'choose a crypto asset', assets: st.assets.map((a) => a.id) });
+  const user = getUserByApiKey(req);
+  const email = String(body.email || '').trim();
+  if (!user && !(email && /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email))) {
+    return res.status(400).json({ error: 'Sign in, or provide an email so the paid plan can be attached to an account.' });
+  }
+  try {
+    const invoice = cryptoPayments.createInvoice({
+      plan, price, amountCents: Number(price.amount), currency: price.currency || 'usd',
+      user, email: user ? null : email, assetId,
+      description: `${plan.name} — ${price.name || price.billingCycle || 'plan'}`,
+    });
+    res.json({
+      ok: true, invoiceId: invoice.id, assetId: invoice.assetId, coin: invoice.coinLabel,
+      chain: invoice.chain, network: invoice.network,
+      address: invoice.address, amountCrypto: invoice.amountCrypto,
+      amountUsd: invoice.amountUsd, amountUsdDue: invoice.amountUsdDue,
+      payUri: cryptoPayments.payUri(invoice),
+      expiresAt: invoice.expiresAt, status: invoice.status,
+    });
+  } catch (err) {
+    const code = err.code === 'not_configured' || err.code === 'no_price' ? 503
+      : err.code === 'busy' ? 429 : 400;
+    res.status(code).json({ error: err.message });
+  }
+});
+app.get('/api/crypto/invoice/:id', async (req, res) => {
+  try {
+    let inv = cryptoPayments.getInvoice(req.params.id);
+    if (!inv) return res.status(404).json({ error: 'invoice not found' });
+    if (inv.status === 'pending') inv = await cryptoPayments.reconcile(inv.id);
+    if (inv.status === 'paid' && !inv.applied) {
+      try {
+        const r = applyBtcPlanPaid(getDb(), inv);
+        if (r.applied || r.alreadyApplied) inv = cryptoPayments.updateInvoice(inv.id, { applied: true, appliedAt: new Date().toISOString() });
+      } catch (e) { console.error('[crypto] apply on status failed:', e.message); }
+    }
+    res.json({
+      id: inv.id, status: inv.status, assetId: inv.assetId, coin: inv.coinLabel,
+      chain: inv.chain, network: inv.network, planId: inv.planId,
+      amountUsd: inv.amountUsd, amountUsdDue: inv.amountUsdDue, amountCrypto: inv.amountCrypto,
+      address: inv.address, payUri: cryptoPayments.payUri(inv),
+      txid: inv.txid, amountCryptoSeen: inv.amountCryptoSeen, amountUsdSeen: inv.amountUsdSeen,
+      confirmations: inv.confirmations, expiresAt: inv.expiresAt, applied: !!inv.applied,
+    });
+  } catch (err) { res.status(500).json({ error: 'crypto invoice unavailable', detail: err && err.message }); }
 });
 
 // ── Skills list for the command palette / dashboard ──
@@ -17732,6 +17819,24 @@ function startServer(delay = 2000) {
       else if (br && br.disabled) console.log('  · BTC payments reconciler disabled (BTC_RECONCILE=off)');
     } catch (e) {
       console.warn('  ⚠ BTC reconciler failed to start:', e.message);
+    }
+
+    // Multi-chain (SOL / USDC / ETH) push-payment reconciler — same applier, same
+    // dedupe on provider_invoice_id. A payment observed on-chain applies the plan
+    // exactly once; a chain read failure is recorded on the invoice, never a guess.
+    try {
+      const cryptoPay = require('./cryptoPayments');
+      const cr = cryptoPay.startReconciler({
+        onPaid: (inv) => {
+          const r = applyBtcPlanPaid(getDb(), inv);
+          return !!(r && (r.applied || r.alreadyApplied));
+        },
+      });
+      const cst = cryptoPay.status();
+      if (cr && cr.running) console.log(`  ✓ Crypto payments reconciler scheduled (${cst.assets.length} asset${cst.assets.length === 1 ? '' : 's'} enabled)`);
+      else if (cr && cr.disabled) console.log('  · Crypto payments reconciler disabled (CRYPTO_RECONCILE=off)');
+    } catch (e) {
+      console.warn('  ⚠ Crypto reconciler failed to start:', e.message);
     }
 
     // Start the continuous git exposure watcher (6h interval, ~/bin/secret-scan.sh)

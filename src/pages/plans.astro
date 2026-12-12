@@ -136,6 +136,13 @@ import Layout from '../layouts/Layout.astro';
       .then(function (r) { return r.ok ? r.json() : null; })
       .then(function (s) { return (s && s.configured) ? s : null; })
       .catch(function () { return null; });
+    // Multi-chain crypto (SOL / USDC / ETH …) — same rule: the server decides
+    // whether an asset can actually be paid, and the buttons appear only for
+    // assets it says are enabled. Nothing is claimed that cannot be paid.
+    const cryptoReady = fetch(API + '/api/crypto/status', { cache: 'no-store' })
+      .then(function (r) { return r.ok ? r.json() : null; })
+      .then(function (s) { return (s && s.configured && s.assets && s.assets.length) ? s : null; })
+      .catch(function () { return null; });
     // The MCP belt is advertised first, so it loads first and never blocks the
     // price grid. Names come from the server's own config; nothing is invented.
     (function loadMcpBelt() {
@@ -446,6 +453,189 @@ import Layout from '../layouts/Layout.astro';
             el.textContent = 'This invoice expired. Start a new one above.';
             return;
           }
+          el.textContent = 'Waiting for payment… ' + ((d.confirmations || 0) > 0 ? '(' + d.confirmations + ' confirmation' + (d.confirmations === 1 ? '' : 's') + ')' : 'not seen on-chain yet');
+        } catch (_) { /* network blip — keep polling */ }
+        if (tries < 240) setTimeout(tick, 8000); // ~30 min
+      };
+      setTimeout(tick, 4000);
+    }
+
+    // ── Crypto checkout (SOL / USDC / ETH …) ────────────────────────────────
+    // Same account/plan path as the BTC rail and the card rail: the server
+    // applies a paid invoice through applyBtcPlanPaid, so the plan, the token
+    // credits, the receipt and the Telegram alert all land in the same place.
+    // The asset list is the server's own reading — a coin is only ever offered
+    // when the server can actually watch its chain, never as a promise it
+    // cannot keep (§10, §13).
+    function startCryptoCheckout(planId, priceId, planName, btn, crypto) {
+      const token = authToken();
+      let email = '';
+      if (!token) {
+        email = (window.prompt('Email for your receipt and account (same as you would sign in with):') || '').trim();
+        if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) { say('Enter a valid email, or sign in first.', 'bad'); return; }
+      }
+      showCryptoAssetPanel(crypto, planId, priceId, planName, email, token);
+    }
+
+    function showCryptoAssetPanel(crypto, planId, priceId, planName, email, token) {
+      const old = document.getElementById('crypto-panel');
+      if (old) old.remove();
+      const panel = document.createElement('div');
+      panel.id = 'crypto-panel';
+      panel.className = 'mb-6 rounded-2xl border border-[#14f195]/45 bg-[#111118] p-5 shadow-[0_0_40px_rgba(20,241,149,0.12)]';
+
+      const h = document.createElement('h2');
+      h.className = 'text-base font-semibold text-[#14f195]';
+      h.textContent = '◎ Pay with crypto — ' + (planName || 'your plan');
+      panel.appendChild(h);
+
+      const sub = document.createElement('p');
+      sub.className = 'mt-1 text-xs text-[#94a3b8]';
+      sub.textContent = 'Choose what you will pay with. Send exactly the amount shown on the network shown — the page watches the chain and activates your plan when it lands.';
+      panel.appendChild(sub);
+
+      const list = document.createElement('div');
+      list.className = 'mt-3 grid grid-cols-1 gap-2 sm:grid-cols-2';
+      panel.appendChild(list);
+
+      (crypto.assets || []).forEach(function (a) {
+        const b = document.createElement('button');
+        b.type = 'button';
+        b.className = 'min-h-11 w-full rounded-lg border px-3 py-2 text-left text-sm font-semibold transition-colors hover:bg-white/5 disabled:opacity-40';
+        b.style.borderColor = (a.color || '#14f195') + '88';
+        b.style.color = a.color || '#e2e8f0';
+        b.textContent = a.label;
+        b.setAttribute('aria-label', 'Pay ' + (planName || 'this plan') + ' with ' + a.label);
+        b.addEventListener('click', function () {
+          list.querySelectorAll('button').forEach(function (x) { x.disabled = true; });
+          createCryptoInvoice(planId, priceId, planName, a, email, token, panel);
+        });
+        list.appendChild(b);
+      });
+
+      const status = document.createElement('div');
+      status.id = 'crypto-status';
+      status.className = 'mt-3 text-xs text-[#94a3b8]';
+      panel.appendChild(status);
+
+      const result = document.createElement('div');
+      result.id = 'crypto-result';
+      panel.appendChild(result);
+
+      const planGrid = document.getElementById('plan-grid');
+      planGrid.parentNode.insertBefore(panel, planGrid);
+      panel.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    }
+
+    async function createCryptoInvoice(planId, priceId, planName, asset, email, token, panel) {
+      const status = document.getElementById('crypto-status');
+      const reenable = function () {
+        panel.querySelectorAll('button').forEach(function (x) { x.disabled = false; });
+      };
+      if (status) { status.className = 'mt-3 text-xs text-[#94a3b8]'; status.textContent = 'Creating the ' + asset.label + ' invoice…'; }
+      try {
+        const res = await fetch(API + '/api/crypto/checkout', {
+          method: 'POST',
+          headers: Object.assign({ 'Content-Type': 'application/json' }, token ? { 'x-api-key': token } : {}),
+          body: JSON.stringify({ planId: planId, priceId: priceId, assetId: asset.id, email: email }),
+        });
+        const data = await res.json();
+        if (!res.ok) {
+          if (status) { status.className = 'mt-3 text-xs text-[#fca5a5]'; status.textContent = data.error || 'Could not start crypto checkout.'; }
+          reenable();
+          return;
+        }
+        if (status) status.textContent = '';
+        renderCryptoInvoice(data, planName, !token);
+        reenable();
+      } catch (e) {
+        if (status) { status.className = 'mt-3 text-xs text-[#fca5a5]'; status.textContent = 'Network error — try again.'; }
+        reenable();
+      }
+    }
+
+    function renderCryptoInvoice(data, planName, guest) {
+      const result = document.getElementById('crypto-result');
+      if (!result) return;
+      result.textContent = '';
+
+      const box = document.createElement('div');
+      box.className = 'mt-3 rounded-lg border border-[#1e1e2e] bg-[#0a0a0f] p-3';
+
+      const lbl = document.createElement('div');
+      lbl.className = 'text-[11px] uppercase tracking-wide text-[#94a3b8]';
+      lbl.textContent = 'Send exactly ' + String(data.amountCrypto) + ' ' + data.coin
+        + ' on ' + data.network + ' to:';
+      box.appendChild(lbl);
+
+      const addr = document.createElement('code');
+      addr.className = 'mt-1 block break-all text-[13px] text-[#a7f3d0]';
+      addr.textContent = data.address;
+      box.appendChild(addr);
+
+      const copy = document.createElement('button');
+      copy.type = 'button';
+      copy.className = 'mt-2 min-h-9 rounded-lg border border-[#14f195]/40 px-2.5 py-1 text-[11px] font-semibold text-[#14f195] hover:bg-[#14f195]/10';
+      copy.textContent = 'Copy address';
+      copy.addEventListener('click', async function () {
+        try { await navigator.clipboard.writeText(data.address); copy.textContent = 'Copied'; }
+        catch (_) { copy.textContent = 'Select it'; }
+        setTimeout(function () { copy.textContent = 'Copy address'; }, 1800);
+      });
+      box.appendChild(copy);
+
+      const warn = document.createElement('div');
+      warn.className = 'mt-2 text-[11px] text-[#64748b]';
+      warn.textContent = 'Only send ' + data.coin + ' on ' + data.network + ' — a different network cannot be credited.';
+      box.appendChild(warn);
+      result.appendChild(box);
+
+      if (data.payUri) {
+        const a = document.createElement('a');
+        a.href = data.payUri;
+        a.className = 'mt-3 inline-flex min-h-11 items-center justify-center rounded-lg bg-[#14f195] px-4 py-2.5 text-sm font-semibold text-black hover:bg-[#0fd885] transition-colors';
+        a.textContent = 'Open in wallet →';
+        result.appendChild(a);
+      }
+
+      if (data.expiresAt) {
+        const exp = document.createElement('div');
+        exp.className = 'mt-1 text-[11px] text-[#64748b]';
+        exp.textContent = 'Invoice expires ' + new Date(data.expiresAt).toLocaleString() + '.';
+        result.appendChild(exp);
+      }
+
+      const note = document.createElement('div');
+      note.className = 'mt-1 text-[11px] text-[#64748b]';
+      note.textContent = 'USD ' + Number(data.amountUsdDue || data.amountUsd || 0).toFixed(2) + ' due.';
+      result.appendChild(note);
+
+      const status = document.getElementById('crypto-status');
+      if (status) status.textContent = '';
+      pollCrypto(data.invoiceId, planName, guest);
+    }
+
+    function pollCrypto(invoiceId, planName, guest) {
+      let tries = 0;
+      const tick = async function () {
+        tries++;
+        const el = document.getElementById('crypto-status');
+        if (!el) return; // panel was dismissed
+        try {
+          const r = await fetch(API + '/api/crypto/invoice/' + encodeURIComponent(invoiceId), { cache: 'no-store' });
+          const d = await r.json();
+          if (d.applied || d.status === 'paid') {
+            el.className = 'mt-3 text-sm font-semibold text-[#00ff41]';
+            el.textContent = '✅ Payment received — your ' + (planName || '') + ' plan is active.'
+              + (guest ? ' Sign in with the email you paid with to get your API key.' : ' Reload your dashboard to see it.');
+            return;
+          }
+          if (d.status === 'expired') {
+            el.className = 'mt-3 text-sm text-[#fca5a5]';
+            el.textContent = 'This invoice expired. Start a new one above.';
+            return;
+          }
+          el.className = 'mt-3 text-xs text-[#94a3b8]';
           el.textContent = 'Waiting for payment… ' + ((d.confirmations || 0) > 0 ? '(' + d.confirmations + ' confirmation' + (d.confirmations === 1 ? '' : 's') + ')' : 'not seen on-chain yet');
         } catch (_) { /* network blip — keep polling */ }
         if (tries < 240) setTimeout(tick, 8000); // ~30 min
@@ -886,7 +1076,7 @@ import Layout from '../layouts/Layout.astro';
       }
     }
 
-    function planCard(plan, btc, featured) {
+    function planCard(plan, btc, featured, crypto) {
       const card = document.createElement('div');
       card.className = 'rounded-2xl border border-[#1e1e2e] bg-[#111118] p-5 flex flex-col';
       // Team cards get the site's green accent so the team range stands out
@@ -1058,6 +1248,22 @@ import Layout from '../layouts/Layout.astro';
             startBtcCheckout(plan.id, btcPriceKey, plan.name || plan.id, btcBtn);
           });
           priceBox.appendChild(btcBtn);
+        }
+
+        // Multi-chain crypto option (SOL / USDC / ETH …) — server-decided
+        // exactly like the Bitcoin button above: it appears only for assets
+        // the server can actually watch, so no card offers a coin it cannot
+        // credit. The card's existing markup and prices are untouched (§56).
+        if (p.amount > 0 && crypto && crypto.assets && crypto.assets.length) {
+          const coinBtn = document.createElement('button');
+          coinBtn.type = 'button';
+          coinBtn.className = 'min-h-9 w-full rounded-lg border border-[#14f195]/45 px-3 py-1.5 text-[11px] font-semibold text-[#14f195] hover:bg-[#14f195]/10 transition-colors disabled:opacity-50';
+          coinBtn.textContent = '◎ Pay with crypto (SOL · USDC · ETH)';
+          const coinPriceKey = p.priceId || p.id;
+          coinBtn.addEventListener('click', function () {
+            startCryptoCheckout(plan.id, coinPriceKey, plan.name || plan.id, coinBtn, crypto);
+          });
+          priceBox.appendChild(coinBtn);
         }
 
         // Every card states its own terms from the price it renders: a
@@ -1449,17 +1655,19 @@ import Layout from '../layouts/Layout.astro';
         fetch(API + '/api/stripe/plans', { headers: { accept: 'application/json' } })
           .then(function (r) { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); }),
         btcReady,
+        cryptoReady,
       ])
         .then(function (out) {
           const data = out[0];
           const btc = out[1];
+          const crypto = out[2];
           const plans = (data && data.plans) || [];
           if (!plans.length) throw new Error('empty catalog');
           setRenewClaim(plans);
           setPriceRangeClaim(plans);
           _catalog = plans;
           grid.textContent = '';
-          plans.forEach(function (plan, i) { grid.appendChild(planCard(plan, btc, i === FEATURED_INDEX)); });
+          plans.forEach(function (plan, i) { grid.appendChild(planCard(plan, btc, i === FEATURED_INDEX, crypto)); });
         })
         .catch(function (err) {
           if (attempt < 4) {
