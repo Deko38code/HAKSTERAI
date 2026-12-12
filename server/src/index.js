@@ -6373,6 +6373,70 @@ app.post('/api/provider/v1/chat/completions', async (req, res) => {
   }
 });
 
+// ── Voice dictation — server-side speech-to-text (2026-12-12) ───────────────
+// Firefox (desktop and Android) has no SpeechRecognition, so /build falls back
+// to MediaRecorder and posts the clip here. Groq Whisper transcribes it and the
+// audio is never written to disk; the key stays server-side and is pooled from
+// the Groq keys already provisioned. This adds no model lane and changes no
+// route, rate, plan or allowance (CLAUDE.md §19.3, §22.4, §26). No transcript
+// or audio is stored anywhere. © 2026 Deke / Deko38code — HaksterAI.
+const VOICE_STT_MAX_BYTES = 12 * 1024 * 1024;
+const VOICE_STT_MODELS = ['whisper-large-v3-turbo', 'whisper-large-v3'];
+const VOICE_STT_KEY_ENVS = ['GROQ_API_KEY', 'GROQ3_API_KEY', 'GROQ4_API_KEY', 'GROQ5_API_KEY', 'GROQ6_API_KEY', 'GROQ7_API_KEY'];
+function voiceSttKeys() {
+  const seen = new Set();
+  const out = [];
+  for (const name of VOICE_STT_KEY_ENVS) {
+    const v = String(process.env[name] || '').trim();
+    if (v && !seen.has(v)) { seen.add(v); out.push(v); }
+  }
+  return out;
+}
+
+app.post('/api/voice/stt',
+  requireSignedIn,
+  express.raw({ type: ['audio/*', 'application/octet-stream'], limit: VOICE_STT_MAX_BYTES }),
+  async (req, res) => {
+    const audio = Buffer.isBuffer(req.body) ? req.body : null;
+    if (!audio || audio.length < 256) return res.status(400).json({ ok: false, error: 'no_audio', message: 'No audio received.' });
+    const keys = voiceSttKeys();
+    if (!keys.length) return res.status(503).json({ ok: false, error: 'no_stt_provider', message: 'Speech-to-text is not configured on this server.' });
+    const mime = String(req.headers['content-type'] || 'audio/webm').split(';')[0].trim() || 'audio/webm';
+    const ext = /mp4|m4a|aac/.test(mime) ? 'm4a' : /ogg/.test(mime) ? 'ogg' : /wav/.test(mime) ? 'wav' : /mpeg|mp3/.test(mime) ? 'mp3' : 'webm';
+    const lang = String(req.query.lang || '').trim().slice(0, 12).split('-')[0].replace(/[^a-zA-Z]/g, '');
+    let lastErr = 'unknown';
+    for (const key of keys) {
+      for (const model of VOICE_STT_MODELS) {
+        const fd = new FormData();
+        fd.append('file', new Blob([audio], { type: mime }), `dictation.${ext}`);
+        fd.append('model', model);
+        fd.append('response_format', 'json');
+        if (lang) fd.append('language', lang);
+        const ctrl = new AbortController();
+        const timer = setTimeout(() => ctrl.abort(), 25000);
+        try {
+          const r = await fetch('https://api.groq.com/openai/v1/audio/transcriptions', {
+            method: 'POST',
+            headers: { Authorization: `Bearer ${key}` },
+            body: fd,
+            signal: ctrl.signal,
+          });
+          clearTimeout(timer);
+          if (r.status === 401 || r.status === 402 || r.status === 403) { lastErr = `key ${r.status}`; break; } // try the next key
+          if (r.status === 413) return res.status(413).json({ ok: false, error: 'too_large', message: 'Recording is too long.' });
+          if (!r.ok) { lastErr = `groq ${r.status}`; continue; }
+          const data = await r.json().catch(() => ({}));
+          const text = String(data && data.text ? data.text : '').trim();
+          return res.json({ ok: true, text, model, provider: 'groq' });
+        } catch (err) {
+          clearTimeout(timer);
+          lastErr = ctrl.signal.aborted ? 'timeout' : String((err && err.message) || err);
+        }
+      }
+    }
+    return res.status(502).json({ ok: false, error: 'stt_failed', message: 'Speech-to-text failed.', detail: lastErr });
+  });
+
 app.post('/api/chat', requireSignedIn, async (req, res) => {
   const defaultCfg = getHaksterModelConfig();
   const { provider = defaultCfg.provider, model = defaultCfg.model, messages, system, sessionId, unrestricted = false } = req.body;
@@ -13426,7 +13490,11 @@ app.post('/api/admin/gmail/connect', requireOwner, async (req, res) => {
   for (const [key, item] of gmailMonitorOAuthStates) if (item.expiresAt < now) gmailMonitorOAuthStates.delete(key);
   if (gmailMonitorOAuthStates.size >= 128) return res.status(429).json({ error: 'Too many pending Google authorization requests. Try again shortly.' });
   const state = crypto.randomBytes(32).toString('base64url');
-  gmailMonitorOAuthStates.set(state, { userId: req.user.id, redirectUri, expiresAt: now + 10 * 60 * 1000 });
+  // Added 2026-12-12 — a connect started from the chat page's Plugins panel
+  // returns to /build, so the login finishes where it began. Only that exact
+  // path is honoured; any other value keeps the original /admin/email return.
+  const returnTo = String((req.body && req.body.returnTo) || '') === '/build' ? '/build' : '';
+  gmailMonitorOAuthStates.set(state, { userId: req.user.id, redirectUri, returnTo, expiresAt: now + 10 * 60 * 1000 });
   const params = new URLSearchParams({
     client_id: GOOGLE_CLIENT_ID,
     redirect_uri: redirectUri,
@@ -13445,7 +13513,10 @@ app.get(GMAIL_MONITOR_CALLBACK, async (req, res) => {
   const state = String(req.query.state || '');
   const pending = gmailMonitorOAuthStates.get(state);
   gmailMonitorOAuthStates.delete(state);
-  const fail = (code) => res.redirect(`/admin/email?gmail_error=${encodeURIComponent(code)}`);
+  // `pending` can be undefined for an unknown or already-consumed state, so this
+  // must not dereference it before the guard below.
+  const back = pending && pending.returnTo === '/build' ? '/build' : '/admin/email';
+  const fail = (code) => res.redirect(`${back}?gmail_error=${encodeURIComponent(code)}`);
   if (!pending || pending.expiresAt < Date.now()) return fail('state');
   const pendingUser = getDb().prepare('SELECT * FROM users WHERE id = ?').get(pending.userId);
   if (!isOwnerUser(pendingUser)) return fail('owner');
@@ -13475,7 +13546,7 @@ app.get(GMAIL_MONITOR_CALLBACK, async (req, res) => {
     }
     if (!email || !refreshToken) return fail('refresh_token');
     writeGmailMonitorConnection(pending.userId, { email, refreshToken, scopes: grantedScopes, connectedAt: new Date().toISOString(), ownerUserId: pending.userId });
-    return res.redirect('/admin/email?gmail=connected');
+    return res.redirect(`${back}?gmail=connected`);
   } catch {
     return fail('connection');
   }

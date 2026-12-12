@@ -9,32 +9,62 @@ import Layout from '../layouts/Layout.astro';
 <Layout title="haksterAi — Chat">
   <section id="hacker-chat" class="h-dvh min-h-0 flex flex-row bg-[#141414] text-white overflow-hidden pt-[81px]">
 
-    <!-- Muse icon rail (md+) -->
-    <nav id="muse-rail" aria-label="Chat rail">
-      <button type="button" id="muse-rail-chats" class="muse-rail-btn is-active" title="Chats" aria-label="Chats">
+    <!-- HaksterAI icon rail (md+) -->
+    <nav id="hakster-rail" aria-label="Chat rail">
+      <button type="button" id="hakster-rail-chats" class="hakster-rail-btn is-active" title="Chats" aria-label="Chats">
         <svg class="h-[18px] w-[18px]" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M21 11.5a8.4 8.4 0 0 1-8.5 8.4 8.6 8.6 0 0 1-3.9-.9L3 21l1.9-5.2a8.4 8.4 0 0 1-.9-3.9A8.4 8.4 0 0 1 12.5 3a8.4 8.4 0 0 1 8.5 8.5Z"/></svg>
       </button>
-      <button type="button" id="muse-rail-search" class="muse-rail-btn" title="Search chats" aria-label="Search chats">
+      <button type="button" id="hakster-rail-search" class="hakster-rail-btn" title="Search chats" aria-label="Search chats">
         <svg class="h-[18px] w-[18px]" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path stroke-linecap="round" d="m20 20-3.5-3.5"/></svg>
       </button>
-      <div class="muse-rail-sep"></div>
-      <button type="button" id="muse-rail-new" class="muse-rail-btn muse-rail-square" title="New chat" aria-label="New chat">
+      <div class="hakster-rail-sep"></div>
+      <button type="button" id="hakster-rail-new" class="hakster-rail-btn hakster-rail-square" title="New chat" aria-label="New chat">
         <svg class="h-[18px] w-[18px]" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24"><path stroke-linecap="round" d="M12 5v14M5 12h14"/></svg>
       </button>
-      <button type="button" id="muse-rail-more" class="muse-rail-btn" title="Options" aria-label="Options">
+      <!-- Added 2026-12-12 — HaksterAI Plugins entry. It opens a sheet whose
+           cards are driven only by real server state (see pluginsPanel()). -->
+      <button type="button" id="hakster-rail-plugins" class="hakster-rail-btn" title="Plugins" aria-label="Plugins" aria-expanded="false">
+        <svg class="h-[18px] w-[18px]" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M9 3v5M15 3v5M7 8h10v3a5 5 0 0 1-10 0V8Z"/><path stroke-linecap="round" d="M12 16v5"/></svg>
+      </button>
+      <button type="button" id="hakster-rail-more" class="hakster-rail-btn" title="Options" aria-label="Options">
         <svg class="h-[18px] w-[18px]" fill="currentColor" viewBox="0 0 24 24"><circle cx="5" cy="12" r="1.6"/><circle cx="12" cy="12" r="1.6"/><circle cx="19" cy="12" r="1.6"/></svg>
       </button>
-      <button type="button" id="muse-rail-export" class="muse-rail-btn" title="Export this chat" aria-label="Export this chat">
+      <button type="button" id="hakster-rail-export" class="hakster-rail-btn" title="Export this chat" aria-label="Export this chat">
         <svg class="h-[18px] w-[18px]" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M12 3v11m0 0 4-4m-4 4-4-4M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2"/></svg>
       </button>
       <div class="flex-1"></div>
-      <button type="button" id="muse-rail-menu" class="muse-rail-btn" title="Menu" aria-label="Menu">
+      <button type="button" id="hakster-rail-menu" class="hakster-rail-btn" title="Menu" aria-label="Menu">
         <svg class="h-[18px] w-[18px]" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24"><path stroke-linecap="round" d="M4 7h16M4 12h16M4 17h16"/></svg>
       </button>
     </nav>
 
+    <!-- Plugins sheet (added 2026-12-12) — HaksterAI connector panel. Every
+         card is rendered from a real server answer; a connector this account
+         cannot use is never listed, so nothing here hints at an admin route. -->
+    <div id="plugins-backdrop" aria-hidden="true"></div>
+    <aside id="plugins-panel" role="dialog" aria-modal="true" aria-labelledby="plugins-title" aria-hidden="true">
+      <div class="plugins-head">
+        <div>
+          <h2 id="plugins-title">Plugins</h2>
+          <p class="plugins-sub">Connect tools to this chat</p>
+        </div>
+        <button type="button" id="plugins-close" class="plugins-close" title="Close" aria-label="Close plugins">
+          <svg class="h-4 w-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" d="M6 6l12 12M18 6 6 18"/></svg>
+        </button>
+      </div>
+      <label class="plugins-search-wrap">
+        <svg class="h-4 w-4" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path stroke-linecap="round" d="m20 20-3.5-3.5"/></svg>
+        <input id="plugins-search" type="search" placeholder="Search plugins" autocomplete="off" aria-label="Search plugins" />
+      </label>
+      <div id="plugins-body" class="plugins-body">
+        <div class="plugins-group-label">Connectors</div>
+        <div id="plugins-list" aria-live="polite"></div>
+        <p id="plugins-foot" class="plugins-foot">A connector appears here only when this account can actually use it.</p>
+      </div>
+    </aside>
+
     <!-- Chats pill -->
-    <button type="button" id="muse-chats-pill" title="Toggle chats">
+    <button type="button" id="hakster-chats-pill" title="Toggle chats">
       <svg class="h-3.5 w-3.5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" d="M4 7h16M4 12h16M4 17h16"/></svg>
       <span>Chats</span>
     </button>
@@ -121,7 +151,7 @@ import Layout from '../layouts/Layout.astro';
 
       <div class="flex items-center justify-between px-4 pt-4 pb-1">
         <span class="text-[10px] font-semibold uppercase tracking-[0.18em] text-white/40">History</span>
-        <!-- muse-skin: history filter -->
+        <!-- hakster-skin: history filter -->
         <button id="history-gear" class="text-white/30 hover:text-white/60 transition" title="History settings">
           <svg class="h-3.5 w-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10.325 4.317c.426-1.756 2.924-1.756 3.35 0a1.724 1.724 0 002.573 1.066c1.543-.94 3.31.826 2.37 2.37a1.724 1.724 0 001.066 2.573c1.756.426 1.756 2.924 0 3.35a1.724 1.724 0 00-1.066 2.573c.94 1.543-.826 3.31-2.37 2.37a1.724 1.724 0 00-2.573 1.066c-.426 1.756-2.924 1.756-3.35 0a1.724 1.724 0 00-2.573-1.066c-1.543.94-3.31-.826-2.37-2.37a1.724 1.724 0 00-1.066-2.573c-1.756-.426-1.756-2.924 0-3.35a1.724 1.724 0 001.066-2.573c-.94-1.543.826-3.31 2.37-2.37.996.608 2.296.07 2.572-1.065z"/><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z"/></svg>
         </button>
@@ -199,17 +229,29 @@ import Layout from '../layouts/Layout.astro';
       <!-- Messages Area -->
       <div id="messages-area" class="hidden relative flex-1 overflow-y-auto px-2 sm:px-3 lg:px-4 pt-4 pb-24 chat-grid-bg">
         <!-- Conversation header: avatar + agent name over the card, Call / Invite right -->
-        <header id="muse-conv-header" class="hidden" aria-label="Conversation">
-          <div class="muse-conv-center">
-            <a href="/" class="muse-conv-avatar" title="haksterAi"><img src="/haksterai-logo.png" alt="Hakster-AI" /></a>
-            <span class="muse-conv-name">haksterai.agent</span>
+        <header id="hakster-conv-header" class="hidden" aria-label="Conversation">
+          <div class="hakster-conv-center">
+            <!-- HaksterAI avatar + live state (added 2026-12-12). One data-state
+                 drives the ring, badge, dots and status line. -->
+            <div id="hakster-agent" data-hakster-agent data-state="idle" aria-live="polite">
+              <a href="/" class="hakster-conv-avatar" title="haksterAi">
+                <img src="/haksterai-logo.png" alt="HaksterAI at his computer" />
+                <span class="hakster-ring" aria-hidden="true"></span>
+                <span class="hakster-badge" aria-hidden="true"></span>
+              </a>
+              <span class="hakster-conv-name">haksterai.agent</span>
+              <div class="hakster-status">
+                <span class="hakster-status-text"></span>
+                <span class="hakster-dots" aria-hidden="true"><i></i><i></i><i></i></span>
+              </div>
+            </div>
           </div>
-          <div class="muse-conv-actions">
-            <button type="button" id="muse-call-btn" class="muse-top-pill" title="Voice call — dictate and hear replies">
+          <div class="hakster-conv-actions">
+            <button type="button" id="hakster-call-btn" class="hakster-top-pill" title="Voice call — dictate and hear replies">
               <svg fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6 19.79 19.79 0 0 1-3.07-8.67A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72c.127.96.361 1.903.7 2.81a2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45c.907.339 1.85.573 2.81.7A2 2 0 0 1 22 16.92z"/></svg>
               <span>Call</span>
             </button>
-            <button type="button" id="muse-invite-btn" class="muse-top-pill" title="Copy your referral invite link">
+            <button type="button" id="hakster-invite-btn" class="hakster-top-pill" title="Copy your referral invite link">
               <svg fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24"><rect x="3" y="8" width="18" height="4" rx="1"/><path stroke-linecap="round" stroke-linejoin="round" d="M12 8v13M5 12v7a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-7M7.5 8a2.5 2.5 0 0 1 0-5C11 3 12 8 12 8s1-5 4.5-5a2.5 2.5 0 0 1 0 5"/></svg>
               <span>Invite</span>
             </button>
@@ -217,17 +259,17 @@ import Layout from '../layouts/Layout.astro';
         </header>
         <div class="chat-ink-frame w-full">
           <span class="ink-corner-tr"></span><span class="ink-corner-bl"></span>
-          <button type="button" id="muse-count-pill" class="hidden">0 messages</button>
+          <button type="button" id="hakster-count-pill" class="hidden">0 messages</button>
           <div id="messages-container" class="space-y-4"></div>
         </div>
       </div>
 
       <!-- Hero area -->
       <div id="hero-area" class="relative flex-1 flex flex-col items-center justify-center px-4 sm:px-6 w-full">
-        <a href="/" id="muse-hero-avatar" class="mb-4" title="haksterAi">
+        <a href="/" id="hakster-hero-avatar" class="mb-4" title="haksterAi">
           <img src="/haksterai-logo.png" alt="Hakster-AI" />
         </a>
-        <div id="muse-hero-name" class="muse-hero-name">haksterai.agent</div>
+        <div id="hakster-hero-name" class="hakster-hero-name">haksterai.agent</div>
         <h1 id="hero-heading" class="text-balance text-center text-xl font-medium leading-snug tracking-tight text-white/45 sm:text-2xl mb-7">What will you build today?</h1>
         <div class="flex items-center gap-3">
           <div class="flex items-center gap-2 rounded-full border border-[#333] bg-[#1a1a1a] px-3 py-1.5 text-xs text-[#999]">
@@ -238,18 +280,18 @@ import Layout from '../layouts/Layout.astro';
             <option value="">Loading models...</option>
           </select>
         </div>
-        <!-- Muse-style suggestion chips -->
-        <div id="muse-suggestions" class="w-full max-w-xl flex flex-col gap-2 mt-7 px-2">
-          <button type="button" class="muse-chip" data-prompt="Search the web for the latest advisories and CVEs on this target and summarise the exploitable ones">
-            <svg class="muse-chip-ico" fill="none" stroke="currentColor" stroke-width="1.7" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path stroke-linecap="round" stroke-linejoin="round" d="m8.5 12 2.5 2.5 4.5-5"/></svg>
+        <!-- HaksterAI suggestion chips -->
+        <div id="hakster-suggestions" class="w-full max-w-xl flex flex-col gap-2 mt-7 px-2">
+          <button type="button" class="hakster-chip" data-prompt="Search the web for the latest advisories and CVEs on this target and summarise the exploitable ones">
+            <svg class="hakster-chip-ico" fill="none" stroke="currentColor" stroke-width="1.7" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path stroke-linecap="round" stroke-linejoin="round" d="m8.5 12 2.5 2.5 4.5-5"/></svg>
             <span>Search the latest advisories for a target</span>
           </button>
-          <button type="button" class="muse-chip" data-prompt="Take a screenshot of this page, then use write_file to build a downloadable diagnostic script and explain how to run it safely">
-            <svg class="muse-chip-ico" fill="none" stroke="currentColor" stroke-width="1.7" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path stroke-linecap="round" stroke-linejoin="round" d="m8.5 12 2.5 2.5 4.5-5"/></svg>
+          <button type="button" class="hakster-chip" data-prompt="Take a screenshot of this page, then use write_file to build a downloadable diagnostic script and explain how to run it safely">
+            <svg class="hakster-chip-ico" fill="none" stroke="currentColor" stroke-width="1.7" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path stroke-linecap="round" stroke-linejoin="round" d="m8.5 12 2.5 2.5 4.5-5"/></svg>
             <span>Diagnose a machine and hand me a fix script</span>
           </button>
-          <button type="button" class="muse-chip" data-prompt="Scrape this reference URL and recreate the functionality in a clean, working build">
-            <svg class="muse-chip-ico" fill="none" stroke="currentColor" stroke-width="1.7" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path stroke-linecap="round" stroke-linejoin="round" d="m8.5 12 2.5 2.5 4.5-5"/></svg>
+          <button type="button" class="hakster-chip" data-prompt="Scrape this reference URL and recreate the functionality in a clean, working build">
+            <svg class="hakster-chip-ico" fill="none" stroke="currentColor" stroke-width="1.7" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path stroke-linecap="round" stroke-linejoin="round" d="m8.5 12 2.5 2.5 4.5-5"/></svg>
             <span>Scrape a reference page and rebuild it</span>
           </button>
         </div>
@@ -285,15 +327,15 @@ import Layout from '../layouts/Layout.astro';
           <span class="send-status-dot"></span>
           <span class="send-status-text">Working...</span>
         </div>
-        <div id="composer" class="muse-pill rounded-[22px] border border-[#333] bg-[#1a1a1a] py-3 shadow-[0_12px_32px_rgba(0,0,0,0.02)] overflow-hidden">
-          <div class="muse-input-row">
-            <button type="button" id="muse-plus-btn" class="muse-plus-btn" title="More tools" aria-label="More tools" aria-expanded="false">
+        <div id="composer" class="hakster-pill rounded-[22px] border border-[#333] bg-[#1a1a1a] py-3 shadow-[0_12px_32px_rgba(0,0,0,0.02)] overflow-hidden">
+          <div class="hakster-input-row">
+            <button type="button" id="hakster-plus-btn" class="hakster-plus-btn" title="More tools" aria-label="More tools" aria-expanded="false">
               <svg class="h-4 w-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" d="M12 5v14M5 12h14"/></svg>
             </button>
             <div class="overflow-y-auto flex-1 min-w-0">
               <textarea id="chat-input" rows="1" placeholder="Message" class="min-h-[28px] w-full resize-none border-0 bg-transparent p-0 pt-[1px] text-base leading-6 text-white outline-none placeholder:text-[#999]"></textarea>
             </div>
-            <button type="button" id="muse-mic-btn" class="muse-mic-btn" title="Dictate to agent" aria-label="Dictate to agent">
+            <button type="button" id="hakster-mic-btn" class="hakster-mic-btn" title="Dictate to agent" aria-label="Dictate to agent">
               <svg class="h-[15px] w-[15px]" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M12 3a3 3 0 0 0-3 3v5a3 3 0 0 0 6 0V6a3 3 0 0 0-3-3Z"/><path stroke-linecap="round" stroke-linejoin="round" d="M19 10v1a7 7 0 0 1-14 0v-1m7 8v3m-4 0h8"/></svg>
             </button>
           </div>
@@ -302,6 +344,9 @@ import Layout from '../layouts/Layout.astro';
             <input id="image-upload-input" type="file" accept="image/*" multiple class="hidden" />
             <button type="button" id="attach-image-btn" class="composer-btn" title="Attach image files"><svg class="h-[15px] w-[15px]" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="m21.44 11.05-8.49 8.49a6 6 0 0 1-8.49-8.49l9.19-9.19a4 4 0 0 1 5.66 5.66l-9.2 9.19a2 2 0 1 1-2.83-2.83l8.49-8.48"/></svg></button>
             <button type="button" id="firecrawl-btn" class="composer-btn" title="Search &amp; scrape with Firecrawl"><svg class="h-[15px] w-[15px]" fill="none" stroke="currentColor" viewBox="0 0 24 24"><circle cx="11" cy="11" r="8"/><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="m21 21-4.3-4.3"/></svg></button>
+            <!-- Added 2026-12-12 — Plugins from the composer tools, so phones
+                 (where the icon rail is hidden) can reach the same sheet. -->
+            <button type="button" id="plugins-tool-btn" class="composer-btn" title="Plugins — connect Google, Gmail and tools"><svg class="h-[15px] w-[15px]" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M9 3v5M15 3v5M7 8h10v3a5 5 0 0 1-10 0V8Z"/><path stroke-linecap="round" d="M12 16v5"/></svg></button>
             <button type="button" id="mode-btn" class="composer-pill" title="Switch between Hakster Agent and HakTerm"><svg class="h-3.5 w-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 10V3L4 14h7v7l9-11h-7z"/></svg><span id="mode-label">Agent</span></button>
             <button type="button" id="thinking-btn" class="composer-pill active" title="Toggle thinking aloud (Shift+Tab)"><svg class="h-3.5 w-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9.663 17h4.673M12 3v1m6.364 1.636l-.707.707M21 12h-1M4 12H3m3.343-5.657l-.707-.707m2.828 9.9a5 5 0 117.072 0l-.548.547A3.374 3.374 0 0014 18.469V19a2 2 0 11-4 0v-.531c0-1.068.304-2.112.876-3.036l-.548-.547z"/></svg><span id="thinking-label">Think</span></button>
             <button type="button" id="unrestricted-btn" class="composer-pill" title="Unrestricted mode — injects the refusal-override prompt for this session"><svg class="h-3.5 w-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 15v2m-6 4h12a2 2 0 002-2v-6a2 2 0 00-2-2H6a2 2 0 00-2 2v6a2 2 0 002 2zm10-10V7a4 4 0 00-8 0v4h8V7z"/></svg><span id="unrestricted-label">Safe</span></button>
@@ -1252,58 +1297,149 @@ import Layout from '../layouts/Layout.astro';
     .mem-entry:hover { border-color: rgba(124,58,237,0.3); }
 
     /* ══════════════════════════════════════════════════════════════════════
-       MUSE SKIN (additive). Nothing here removes a control: the icon rail
+       HAKSTERAI SKIN (additive). Renamed from third-party naming 2026-12-12.
+       Nothing here removes a control: the icon rail
        drives the existing sidebar, "Chats" opens it as a flyout, and the
        composer keeps every tool button behind the "+" toggle.
        ══════════════════════════════════════════════════════════════════════ */
     :root {
-      --muse-rail-w: 68px;
-      --muse-sans: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, Inter, Helvetica, Arial, sans-serif;
+      --hakster-rail-w: 68px;
+      --hakster-sans: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, Inter, Helvetica, Arial, sans-serif;
     }
     /* The shell anchors the "Chats" pill; the site header is fixed and 81px tall. */
     #hacker-chat { position: relative; }
 
     /* Icon rail */
-    #muse-rail {
+    #hakster-rail {
       display: none; position: fixed; left: 0; top: 81px; bottom: 0;
-      width: var(--muse-rail-w); z-index: 36;
+      width: var(--hakster-rail-w); z-index: 36;
       flex-direction: column; align-items: center; gap: 6px;
       padding: 10px 0 12px; background: #0f0f0f; border-right: 1px solid #222;
     }
     @media (min-width: 768px) {
-      #muse-rail { display: flex; }
-      #hacker-chat { padding-left: var(--muse-rail-w); }
+      #hakster-rail { display: flex; }
+      #hacker-chat { padding-left: var(--hakster-rail-w); }
     }
-    .muse-rail-btn {
+    .hakster-rail-btn {
       width: 42px; height: 42px; display: flex; align-items: center; justify-content: center;
       border-radius: 12px; color: #8b8b8b; transition: color .15s, background .15s;
     }
-    .muse-rail-btn:hover { color: #fff; background: #1c1c1c; }
-    .muse-rail-btn.is-active { color: #fff; }
-    .muse-rail-btn.muse-rail-square { border: 1px solid #2e2e2e; color: #e5e5e5; }
-    .muse-rail-sep { width: 22px; height: 1px; background: #262626; margin: 4px 0; }
+    .hakster-rail-btn:hover { color: #fff; background: #1c1c1c; }
+    .hakster-rail-btn.is-active { color: #fff; }
+    .hakster-rail-btn.hakster-rail-square { border: 1px solid #2e2e2e; color: #e5e5e5; }
+    .hakster-rail-sep { width: 22px; height: 1px; background: #262626; margin: 4px 0; }
+
+    /* ══════════════════════════════════════════════════════════════════════
+       PLUGINS SHEET (added 2026-12-12). Presentation only: the cards inside
+       are built by pluginsPanel() from real server answers. Sits under the
+       fixed site header (z-50) and above the chat drawer (z-44); on phones it
+       docks above the Phantom applet so nothing is covered (§18).
+       ══════════════════════════════════════════════════════════════════════ */
+    #plugins-backdrop {
+      position: fixed; inset: 0; z-index: 47; background: rgba(0, 0, 0, .55);
+      opacity: 0; visibility: hidden; transition: opacity .22s ease, visibility .22s ease;
+    }
+    #plugins-backdrop.is-open { opacity: 1; visibility: visible; }
+    #plugins-panel {
+      position: fixed; top: 81px; right: 0; bottom: 0; z-index: 48;
+      width: 400px; max-width: 100vw; display: flex; flex-direction: column;
+      background: #0f0f0f; border-left: 1px solid #222;
+      box-shadow: -18px 0 48px rgba(0, 0, 0, .55);
+      font-family: var(--hakster-sans); color: #e8e8e8;
+      transform: translateX(100%); visibility: hidden;
+      transition: transform .22s ease, visibility .22s ease;
+    }
+    #plugins-panel.is-open { transform: none; visibility: visible; }
+    .plugins-head {
+      display: flex; align-items: flex-start; justify-content: space-between; gap: 12px;
+      padding: 18px 18px 12px; border-bottom: 1px solid #1c1c1c;
+    }
+    #plugins-title { margin: 0; font-size: 16px; font-weight: 600; color: #f5f5f5; letter-spacing: -.01em; }
+    .plugins-sub { margin: 3px 0 0; font-size: 12px; color: #8b8b8b; }
+    .plugins-close {
+      width: 30px; height: 30px; flex: 0 0 auto; display: flex; align-items: center; justify-content: center;
+      border-radius: 8px; color: #9a9a9a; transition: color .15s, background .15s;
+    }
+    .plugins-close:hover { background: #1c1c1c; color: #fff; }
+    .plugins-search-wrap {
+      display: flex; align-items: center; gap: 8px; margin: 12px 18px 0; padding: 8px 10px;
+      background: #161616; border: 1px solid #262626; border-radius: 10px; color: #7d7d7d;
+    }
+    .plugins-search-wrap:focus-within { border-color: #3a3a3a; color: #a8a8a8; }
+    #plugins-search { flex: 1; min-width: 0; background: none; border: 0; outline: none; color: #e8e8e8; font-size: 13px; }
+    #plugins-search::placeholder { color: #6f6f6f; }
+    .plugins-body { flex: 1; min-height: 0; overflow-y: auto; padding: 14px 18px 24px; }
+    .plugins-group-label { font-size: 10px; letter-spacing: .16em; text-transform: uppercase; color: #6c6c6c; margin: 0 0 8px; }
+    .plugins-card {
+      display: flex; align-items: center; gap: 12px; padding: 12px; margin-bottom: 8px;
+      border: 1px solid #232323; border-radius: 12px; background: #141414;
+    }
+    .plugins-card:hover { background: #171717; border-color: #2c2c2c; }
+    .plugins-icon {
+      width: 36px; height: 36px; flex: 0 0 auto; display: flex; align-items: center; justify-content: center;
+      border-radius: 9px; background: #1d1d1d; border: 1px solid #2a2a2a; color: #d8d8d8;
+    }
+    .plugins-icon svg { width: 18px; height: 18px; }
+    .plugins-main { flex: 1; min-width: 0; }
+    .plugins-name { font-size: 13.5px; font-weight: 600; color: #f0f0f0; line-height: 1.3; }
+    .plugins-desc { font-size: 12px; color: #8a8a8a; line-height: 1.4; margin-top: 2px; overflow-wrap: anywhere; }
+    .plugins-state { display: inline-flex; align-items: center; gap: 5px; font-size: 11px; margin-top: 5px; color: #9a9a9a; overflow-wrap: anywhere; text-align: left; }
+    .plugins-dot { width: 6px; height: 6px; flex: 0 0 auto; border-radius: 999px; background: #555; }
+    .plugins-dot.ok { background: #00ff41; box-shadow: 0 0 6px rgba(0, 255, 65, .55); }
+    .plugins-dot.warn { background: #fbbf24; }
+    .plugins-error { font-size: 11.5px; line-height: 1.45; color: #fca5a5; margin-top: 5px; overflow-wrap: anywhere; }
+    .plugins-action {
+      flex: 0 0 auto; align-self: center; padding: 6px 12px; min-height: 30px;
+      border-radius: 8px; background: #1f1f1f; border: 1px solid #333; color: #e8e8e8;
+      font-size: 12px; font-weight: 600; line-height: 1; transition: background .15s, border-color .15s, color .15s;
+    }
+    .plugins-action:hover:not(:disabled) { background: #282828; border-color: #444; }
+    .plugins-action.primary { background: #0f2a17; border-color: rgba(0, 255, 65, .4); color: #7dffb3; }
+    .plugins-action.primary:hover:not(:disabled) { background: #133a1f; }
+    .plugins-action:disabled { opacity: .5; cursor: default; }
+    .plugins-foot { margin: 10px 0 0; font-size: 11px; line-height: 1.5; color: #6f6f6f; }
+    .plugins-skeleton {
+      height: 66px; margin-bottom: 8px; border-radius: 12px;
+      background: linear-gradient(90deg, #141414, #1b1b1b, #141414); background-size: 200% 100%;
+      animation: plugins-shimmer 1.2s linear infinite;
+    }
+    @keyframes plugins-shimmer { to { background-position: -200% 0; } }
+    @media (max-width: 640px) {
+      #plugins-panel {
+        left: 20px; right: 20px; top: 89px; width: auto;
+        bottom: calc(10px + var(--phantom-applet-h, 0px));
+        border: 1px solid #262626; border-radius: 16px;
+        transform: translateY(14px); opacity: 0;
+        transition: transform .22s ease, opacity .22s ease, visibility .22s ease;
+      }
+      #plugins-panel.is-open { transform: none; opacity: 1; }
+    }
+    @media (prefers-reduced-motion: reduce) {
+      #plugins-backdrop, #plugins-panel { transition: none; }
+      .plugins-skeleton { animation: none; }
+    }
 
     /* Chats pill */
-    #muse-chats-pill {
+    #hakster-chats-pill {
       position: absolute; top: 91px; left: 12px; z-index: 30;
       display: inline-flex; align-items: center; gap: 6px;
       padding: 7px 12px; border-radius: 999px; line-height: 1;
       background: #1d1d1d; border: 1px solid #2c2c2c; color: #d4d4d4; font-size: 12px;
-      font-family: var(--muse-sans);
+      font-family: var(--hakster-sans);
     }
-    #muse-chats-pill:hover { background: #262626; color: #fff; }
-    @media (min-width: 768px) { #muse-chats-pill { left: calc(var(--muse-rail-w) + 12px); } }
+    #hakster-chats-pill:hover { background: #262626; color: #fff; }
+    @media (min-width: 768px) { #hakster-chats-pill { left: calc(var(--hakster-rail-w) + 12px); } }
 
     /* Sidebar → flyout drawer */
     @media (min-width: 768px) {
       #sidebar {
-        position: fixed !important; top: 81px; bottom: 0; left: var(--muse-rail-w);
+        position: fixed !important; top: 81px; bottom: 0; left: var(--hakster-rail-w);
         width: 288px; min-width: 288px; z-index: 44; display: flex !important;
         transform: translateX(-112%); visibility: hidden;
         transition: transform .22s ease, visibility .22s ease;
         box-shadow: 14px 0 44px rgba(0,0,0,.5);
       }
-      #hacker-chat.muse-drawer-open #sidebar { transform: none; visibility: visible; }
+      #hacker-chat.hakster-drawer-open #sidebar { transform: none; visibility: visible; }
       #expand-sidebar-btn { display: none !important; }
     }
     @media (max-width: 767px) {
@@ -1312,8 +1448,8 @@ import Layout from '../layouts/Layout.astro';
         width: min(300px, 86vw); min-width: 0; z-index: 44;
         transition: transform .22s ease;
       }
-      #hacker-chat.muse-drawer-open #sidebar { display: flex !important; }
-      #hacker-chat.muse-drawer-open #sidebar-backdrop { display: block !important; }
+      #hacker-chat.hakster-drawer-open #sidebar { display: flex !important; }
+      #hacker-chat.hakster-drawer-open #sidebar-backdrop { display: block !important; }
     }
 
     /* Conversation surface: one soft card on the page, no grid, no watermark */
@@ -1331,43 +1467,121 @@ import Layout from '../layouts/Layout.astro';
       padding: 30px 30px 34px !important; border-radius: 26px !important;
       max-width: 1100px; margin: 0 auto; min-height: 100%;
       display: flex; flex-direction: column; flex: 1 0 auto;
-      font-family: var(--muse-sans);
+      font-family: var(--hakster-sans);
     }
 
     /* In-conversation header — avatar + name pill sit over the card's top edge */
-    #muse-conv-header {
+    #hakster-conv-header {
       position: sticky; top: 0; z-index: 20;
       display: grid; grid-template-columns: 1fr auto 1fr; align-items: start; column-gap: 10px;
       padding: 10px 6px 0;
       background: linear-gradient(#0b0b0b 76%, rgba(11, 11, 11, 0));
     }
-    #muse-conv-header.hidden { display: none !important; }
-    .muse-conv-center {
+    #hakster-conv-header.hidden { display: none !important; }
+    .hakster-conv-center {
       grid-column: 2; display: flex; flex-direction: column; align-items: center;
       margin-bottom: -34px;
     }
-    .muse-conv-avatar { display: block; }
-    .muse-conv-avatar img {
+    .hakster-conv-avatar { display: block; }
+    .hakster-conv-avatar img {
       height: 76px; width: 76px; border-radius: 50%; object-fit: cover; display: block;
       border: 1px solid #2e2e2e; box-shadow: 0 0 0 6px rgba(255, 255, 255, .02);
     }
-    .muse-conv-name {
+    .hakster-conv-name {
       position: relative; top: -14px; display: inline-flex; align-items: center; gap: 6px;
       padding: 6px 13px; border-radius: 999px; line-height: 1;
       background: #1e1e1e; border: 1px solid #2c2c2c; font-size: 12.5px; color: #e8e8e8;
-      font-family: var(--muse-sans);
+      font-family: var(--hakster-sans);
     }
-    .muse-conv-name::before { content: ''; width: 6px; height: 6px; border-radius: 50%; background: #22c55e; box-shadow: 0 0 6px rgba(34, 197, 94, .7); }
-    .muse-conv-actions { grid-column: 3; justify-self: end; display: flex; align-items: center; gap: 8px; padding-top: 8px; }
-    .muse-top-pill {
+    .hakster-conv-name::before { content: ''; width: 6px; height: 6px; border-radius: 50%; background: #00ff41; box-shadow: 0 0 6px rgba(0, 255, 65, .6); }
+
+    /* ── HaksterAI avatar live state (added 2026-12-12) ─────────────────────
+       Green-on-black theme. States: idle · listening · typing · working ·
+       speaking · done · error. The image is a still; the ring, badge and dots
+       are the live part, like the working indicator. */
+    .hakster-conv-avatar { position: relative; }
+    .hakster-ring {
+      position: absolute; inset: -4px; border-radius: 50%;
+      border: 2px solid transparent; pointer-events: none;
+      transition: border-color .2s ease;
+    }
+    .hakster-badge {
+      position: absolute; right: 2px; bottom: 2px; width: 13px; height: 13px;
+      border-radius: 50%; background: #207aff; border: 2px solid #0b0b0b;
+      box-shadow: 0 0 6px rgba(32, 122, 255, .7); pointer-events: none;
+    }
+    #hakster-agent { position: relative; display: flex; flex-direction: column; align-items: center; }
+    /* While the agent is active the name pill becomes the live status chip —
+       same slot, same centre, no layout shift and nothing pushed over the
+       conversation card. */
+    .hakster-status {
+      position: absolute; left: 50%; transform: translateX(-50%); bottom: 14px;
+      display: none; align-items: center; gap: 6px; white-space: nowrap;
+      padding: 6px 13px; border-radius: 999px; line-height: 1;
+      background: #1e1e1e; border: 1px solid #2c2c2c;
+      font-size: 12px; color: #9ca3af; font-family: var(--hakster-sans);
+      max-width: 78vw; overflow: hidden;
+    }
+    .hakster-status-text { overflow: hidden; text-overflow: ellipsis; }
+    #hakster-agent:not([data-state="idle"]) .hakster-status { display: flex; }
+    #hakster-agent:not([data-state="idle"]) .hakster-conv-name { visibility: hidden; }
+    .hakster-dots { display: none; gap: 3px; }
+    .hakster-dots i {
+      width: 5px; height: 5px; border-radius: 50%; background: #00ff41;
+      animation: hakster-bounce 1s infinite ease-in-out;
+    }
+    .hakster-dots i:nth-child(2) { animation-delay: .15s; }
+    .hakster-dots i:nth-child(3) { animation-delay: .3s; }
+    #hakster-agent[data-state="typing"] .hakster-dots,
+    #hakster-agent[data-state="working"] .hakster-dots { display: inline-flex; }
+    #hakster-agent[data-state="typing"] .hakster-ring,
+    #hakster-agent[data-state="working"] .hakster-ring {
+      border-color: rgba(0, 255, 65, .75); box-shadow: 0 0 10px rgba(0, 255, 65, .35); animation: hakster-pulse 1.4s infinite;
+    }
+    #hakster-agent[data-state="listening"] .hakster-ring {
+      border-color: #00ff41; box-shadow: 0 0 10px rgba(0, 255, 65, .45); animation: hakster-pulse 1s infinite;
+    }
+    #hakster-agent[data-state="speaking"] .hakster-ring {
+      border-color: #00ff41; box-shadow: 0 0 12px rgba(0, 255, 65, .55); animation: hakster-pulse .7s infinite;
+    }
+    #hakster-agent[data-state="typing"] .hakster-badge,
+    #hakster-agent[data-state="working"] .hakster-badge,
+    #hakster-agent[data-state="listening"] .hakster-badge,
+    #hakster-agent[data-state="speaking"] .hakster-badge {
+      background: #00ff41; box-shadow: 0 0 6px rgba(0, 255, 65, .8);
+    }
+    #hakster-agent[data-state="error"] .hakster-badge {
+      background: #ef4444; box-shadow: 0 0 6px rgba(239, 68, 68, .8);
+    }
+    #hakster-agent[data-state="error"] .hakster-status { color: #fca5a5; }
+    #hakster-agent[data-state="done"] .hakster-status { color: #86efac; }
+    @keyframes hakster-bounce {
+      0%, 80%, 100% { transform: translateY(0); opacity: .4; }
+      40% { transform: translateY(-4px); opacity: 1; }
+    }
+    @keyframes hakster-pulse {
+      0% { transform: scale(1); opacity: .9; }
+      50% { transform: scale(1.08); opacity: .35; }
+      100% { transform: scale(1); opacity: .9; }
+    }
+    @media (prefers-reduced-motion: reduce) {
+      .hakster-dots i, .hakster-ring { animation: none !important; }
+      .hakster-dots i { opacity: .7; }
+    }
+    @media (max-width: 640px) {
+      .hakster-status { bottom: 10px; font-size: 11px; padding: 5px 11px; max-width: 80vw; }
+      .hakster-badge { width: 11px; height: 11px; }
+    }
+    .hakster-conv-actions { grid-column: 3; justify-self: end; display: flex; align-items: center; gap: 8px; padding-top: 8px; }
+    .hakster-top-pill {
       display: inline-flex; align-items: center; gap: 7px;
       padding: 9px 16px; border-radius: 999px; line-height: 1;
       background: #1d1d1d; border: 1px solid #2c2c2c; color: #e5e5e5; font-size: 13px;
       transition: background .15s, color .15s;
-      font-family: var(--muse-sans);
+      font-family: var(--hakster-sans);
     }
-    .muse-top-pill:hover { background: #262626; color: #fff; }
-    .muse-top-pill svg { height: 15px; width: 15px; flex: 0 0 auto; }
+    .hakster-top-pill:hover { background: #262626; color: #fff; }
+    .hakster-top-pill svg { height: 15px; width: 15px; flex: 0 0 auto; }
     .chat-ink-frame::before, .chat-ink-frame::after,
     .chat-ink-frame > .ink-corner-tr, .chat-ink-frame > .ink-corner-bl { display: none !important; }
 
@@ -1375,30 +1589,30 @@ import Layout from '../layouts/Layout.astro';
     #messages-container > * + * { margin-top: 0 !important; }
 
     /* Count pill — rides the card's bottom edge like the reference */
-    #muse-count-pill {
+    #hakster-count-pill {
       order: 2; align-self: center; position: sticky; bottom: 10px; z-index: 6;
       display: flex; width: max-content; align-items: center; gap: 6px;
       margin: auto auto 0; padding: 9px 20px; border-radius: 999px;
       background: #1d4ed8; border: 1px solid rgba(96, 165, 250, .4); color: #eff6ff;
       font-size: 13px; line-height: 1; letter-spacing: .01em;
       box-shadow: 0 8px 22px rgba(0, 0, 0, .45);
-      font-family: var(--muse-sans);
+      font-family: var(--hakster-sans);
     }
-    #muse-count-pill::after {
+    #hakster-count-pill::after {
       content: ''; width: 7px; height: 7px; margin-left: 2px; margin-top: -3px;
       border-right: 1.7px solid currentColor; border-bottom: 1.7px solid currentColor;
       transform: rotate(45deg); opacity: .85;
     }
-    #muse-count-pill.hidden { display: none !important; }
+    #hakster-count-pill.hidden { display: none !important; }
 
-    /* Plain-text turns (Muse) — only the two conversational roles are flattened;
+    /* Plain-text turns — only the two conversational roles are flattened;
        search / confirmation / script cards keep their own card styling. */
     .msg-bubble { max-width: 100% !important; }
     .msg-assistant {
       width: 100%; padding: 0 !important; border: 0 !important;
       border-radius: 0 !important; background: none !important; box-shadow: none !important;
     }
-    /* Muse reads as one continuous transcript: role label + copy/paste stay in the
+    /* The page reads as one continuous transcript: role label + copy/paste stay in the
        DOM (still keyboard reachable) and fade in on hover / focus. */
     .bubble-header { opacity: 0; transition: opacity .16s ease; }
     .msg-bubble:hover > .bubble-header,
@@ -1418,7 +1632,7 @@ import Layout from '../layouts/Layout.astro';
     .msg-user .msg-body { color: #f0f0f0 !important; }
     .msg-assistant .msg-body { color: #d4d4d4; }
     .msg-body {
-      font-family: var(--muse-sans);
+      font-family: var(--hakster-sans);
       font-size: 19px; line-height: 1.55; letter-spacing: -.005em;
     }
     /* Code, commands and anything monospaced keeps its own face */
@@ -1445,67 +1659,67 @@ import Layout from '../layouts/Layout.astro';
     .msg-search > div:first-child { border-bottom: 0 !important; }
 
     /* Empty state */
-    #muse-hero-avatar { display: block; }
-    #muse-hero-avatar img {
+    #hakster-hero-avatar { display: block; }
+    #hakster-hero-avatar img {
       height: 76px; width: 76px; border-radius: 50%; object-fit: cover;
       border: 1px solid #2e2e2e; box-shadow: 0 0 0 6px rgba(255,255,255,.02);
     }
-    .muse-hero-name {
+    .hakster-hero-name {
       display: inline-flex; align-items: center; gap: 6px;
       margin-bottom: 14px; padding: 6px 14px; border-radius: 999px;
       background: #1e1e1e; border: 1px solid #2c2c2c;
       font-size: 13px; color: #e8e8e8; letter-spacing: .01em;
     }
-    .muse-hero-name::before { content: ''; width: 7px; height: 7px; border-radius: 50%; background: #22c55e; box-shadow: 0 0 8px rgba(34,197,94,.7); }
-    .muse-chip {
+    .hakster-hero-name::before { content: ''; width: 7px; height: 7px; border-radius: 50%; background: #22c55e; box-shadow: 0 0 8px rgba(34,197,94,.7); }
+    .hakster-chip {
       display: flex; align-items: center; gap: 10px; width: 100%; text-align: left;
       padding: 12px 16px; border-radius: 16px; border: 1px solid #333; background: transparent;
       color: #e5e5e5; font-size: 14px; line-height: 1.35; transition: background .15s, border-color .15s;
     }
-    .muse-chip:hover { background: #1b1b1b; border-color: #454545; }
-    .muse-chip-ico { height: 18px; width: 18px; flex: 0 0 auto; color: #a3a3a3; }
+    .hakster-chip:hover { background: #1b1b1b; border-color: #454545; }
+    .hakster-chip-ico { height: 18px; width: 18px; flex: 0 0 auto; color: #a3a3a3; }
 
     /* Composer capsule — wide, full-radius, + / Message / mic */
     #chat-form { max-width: 1240px; width: 100%; margin-left: auto; margin-right: auto; }
-    #composer.muse-pill { position: relative; border-radius: 999px !important; background: #1a1a1a !important; border-color: #2a2a2a !important; padding: 11px 14px !important; }
-    #composer.muse-open-tools { border-radius: 26px !important; }
-    .muse-input-row { display: flex; align-items: center; gap: 6px; padding: 0; }
+    #composer.hakster-pill { position: relative; border-radius: 999px !important; background: #1a1a1a !important; border-color: #2a2a2a !important; padding: 11px 14px !important; }
+    #composer.hakster-open-tools { border-radius: 26px !important; }
+    .hakster-input-row { display: flex; align-items: center; gap: 6px; padding: 0; }
     #chat-input {
       min-height: 40px; padding: 9px 4px !important; font-size: 19px !important;
-      font-family: var(--muse-sans);
+      font-family: var(--hakster-sans);
     }
-    .muse-plus-btn, .muse-mic-btn {
+    .hakster-plus-btn, .hakster-mic-btn {
       flex: 0 0 auto; width: 40px; height: 40px; border-radius: 50%;
       display: flex; align-items: center; justify-content: center;
       color: #b3b3b3; background: transparent; border: 0; transition: color .15s;
     }
-    .muse-plus-btn svg, .muse-mic-btn svg { height: 19px; width: 19px; }
-    .muse-plus-btn:hover, .muse-mic-btn:hover { color: #fff; border-color: #4a4a4a; }
-    #composer.muse-open-tools #muse-plus-btn svg { transform: rotate(45deg); transition: transform .15s; }
+    .hakster-plus-btn svg, .hakster-mic-btn svg { height: 19px; width: 19px; }
+    .hakster-plus-btn:hover, .hakster-mic-btn:hover { color: #fff; border-color: #4a4a4a; }
+    #composer.hakster-open-tools #hakster-plus-btn svg { transform: rotate(45deg); transition: transform .15s; }
     #composer-tools { flex-wrap: wrap; }
     /* Collapsed: only the send button remains, floated into the pill's right side */
-    #composer:not(.muse-open-tools) #composer-tools { position: absolute; right: 60px; bottom: 20px; padding: 0; gap: 0; }
-    #composer:not(.muse-open-tools) #composer-tools > *:not(#send-btn) { display: none !important; }
-    #composer.muse-open-tools #composer-tools { padding: 10px 4px 1px; }
+    #composer:not(.hakster-open-tools) #composer-tools { position: absolute; right: 60px; bottom: 20px; padding: 0; gap: 0; }
+    #composer:not(.hakster-open-tools) #composer-tools > *:not(#send-btn) { display: none !important; }
+    #composer.hakster-open-tools #composer-tools { padding: 10px 4px 1px; }
     #send-btn { margin-left: auto; }
 
     /* Phones: compact header, icon-only top pills, nothing clipped */
     @media (max-width: 640px) {
-      #muse-conv-header { padding: 8px 2px 0; }
-      .muse-conv-avatar img { height: 58px; width: 58px; }
-      .muse-conv-center { margin-bottom: -26px; }
-      .muse-conv-name { font-size: 11.5px; padding: 5px 11px; top: -10px; }
-      .muse-top-pill { padding: 8px 11px; }
-      .muse-top-pill span { display: none; }
+      #hakster-conv-header { padding: 8px 2px 0; }
+      .hakster-conv-avatar img { height: 58px; width: 58px; }
+      .hakster-conv-center { margin-bottom: -26px; }
+      .hakster-conv-name { font-size: 11.5px; padding: 5px 11px; top: -10px; }
+      .hakster-top-pill { padding: 8px 11px; }
+      .hakster-top-pill span { display: none; }
       #messages-area.chat-grid-bg { padding-left: 20px !important; padding-right: 20px !important; }
       #chat-form { padding-left: 20px !important; padding-right: 20px !important; }
       .chat-ink-frame { padding: 22px 18px 28px !important; border-radius: 22px !important; }
       .msg-body { font-size: 17px; line-height: 1.55; }
       .msg-confirmation .msg-body { font-size: 17px; }
-      #muse-count-pill { padding: 8px 16px; }
-      #composer.muse-pill { padding: 9px 10px !important; }
+      #hakster-count-pill { padding: 8px 16px; }
+      #composer.hakster-pill { padding: 9px 10px !important; }
       #chat-input { font-size: 16px !important; }
-      #composer:not(.muse-open-tools) #composer-tools { right: 50px; bottom: 16px; }
+      #composer:not(.hakster-open-tools) #composer-tools { right: 50px; bottom: 16px; }
     }
   </style>
 
@@ -2559,6 +2773,14 @@ import Layout from '../layouts/Layout.astro';
     let thinkingEnabled = localStorage.getItem('hakster-thinking-enabled') !== 'false';
     let recognition: any = null;
     let listening = false;
+    // 2026-12-12 — server dictation fallback for browsers with no
+    // SpeechRecognition (Firefox desktop + Android). MediaRecorder → /api/voice/stt.
+    let serverStt = false;
+    let mediaRecorder: MediaRecorder | null = null;
+    let mediaChunks: Blob[] = [];
+    let mediaStream: MediaStream | null = null;
+    let dictating = false;
+    let callMode = false;
     let availableVoices: SpeechSynthesisVoice[] = [];
 
     // ===== Client Device Detection (comprehensive) =====
@@ -3325,14 +3547,14 @@ import Layout from '../layouts/Layout.astro';
       renderHistoryList();
     }
 
-    // ===== Sidebar controls (Muse skin: the sidebar is a flyout drawer) =====
+    // ===== Sidebar controls (HaksterAI skin: the sidebar is a flyout drawer) =====
     // The drawer lives on one class on the chat shell so the icon rail, the
     // "Chats" pill and the old collapse/expand buttons all drive the same state.
     collapseSidebarBtn.addEventListener('click', () => {
-      (window as any).__museSetDrawer?.(false);
+      (window as any).__haksterSetDrawer?.(false);
     });
     expandSidebarBtn.addEventListener('click', () => {
-      (window as any).__museSetDrawer?.(true);
+      (window as any).__haksterSetDrawer?.(true);
     });
     let settingsOpen = false;
     settingsToggle.addEventListener('click', () => {
@@ -3501,11 +3723,36 @@ import Layout from '../layouts/Layout.astro';
     function setReadyState() { sendBtn.disabled = (!chatInput.value.trim() && pendingImages.length === 0) || busy; }
     const sendStatusEl = document.getElementById('send-status') as HTMLElement | null;
     const sendStatusTextEl = sendStatusEl?.querySelector('.send-status-text') as HTMLElement | null;
+
+    // ===== HaksterAI avatar live state (added 2026-12-12) =====
+    // One call drives the header avatar: idle | listening | typing | working |
+    // speaking | done | error. The status line is plain text from the real
+    // stream events — never a guessed percentage — and every terminal state
+    // clears itself so a stale indicator never outlives the run.
+    let haksterAgentResetTimer: number | undefined;
+    // A terminal state (done/error) is held until its own timer clears it, so the
+    // end-of-run setBusyState(false) and late voice callbacks cannot stomp it in
+    // the same tick and leave the operator with no outcome on screen.
+    let haksterHold = false;
+    function haksterAgent(state: string, text = '') {
+      window.clearTimeout(haksterAgentResetTimer);
+      haksterHold = state === 'done' || state === 'error';
+      document.querySelectorAll('[data-hakster-agent]').forEach((el) => el.setAttribute('data-state', state));
+      document.querySelectorAll('[data-hakster-agent] .hakster-status-text').forEach((el) => { el.textContent = text; });
+    }
+    function haksterAgentThenIdle(state: string, text = '', delay = 2800) {
+      haksterAgent(state, text);
+      haksterAgentResetTimer = window.setTimeout(() => haksterAgent('idle', ''), delay);
+    }
+
     function setLiveStatus(text: string) {
       if (sendStatusTextEl) sendStatusTextEl.textContent = text;
+      if (busy) haksterAgent('working', text);
     }
     function setBusyState(isBusy: boolean) {
       busy = isBusy;
+      if (isBusy) haksterAgent('typing', 'Working…');
+      else if (!haksterHold && !listening && !('speechSynthesis' in window && window.speechSynthesis.speaking)) haksterAgent('idle', '');
       sendBtn.classList.toggle('busy', isBusy);
       sendStatusEl?.classList.toggle('hidden', !isBusy);
       sendStatusEl?.classList.toggle('spinning', isBusy);
@@ -3619,9 +3866,9 @@ import Layout from '../layouts/Layout.astro';
       if (selected) utterance.voice = selected;
       utterance.rate = Number(voiceRate.value || 1);
       utterance.pitch = Number(voicePitch.value || 1);
-      utterance.onstart = () => setVoiceStatus('Speaking agent reply...');
-      utterance.onend = () => setVoiceStatus('Voice ready.');
-      utterance.onerror = () => setVoiceStatus('Voice playback stopped.');
+      utterance.onstart = () => { setVoiceStatus('Speaking agent reply...'); haksterAgent('speaking', 'Speaking…'); };
+      utterance.onend = () => { setVoiceStatus('Voice ready.'); if (!busy && !haksterHold) haksterAgent('idle', ''); armCallListen(); };
+      utterance.onerror = () => { setVoiceStatus('Voice playback stopped.'); if (!busy && !haksterHold) haksterAgent('idle', ''); };
       window.speechSynthesis.speak(utterance);
     }
 
@@ -3635,8 +3882,12 @@ import Layout from '../layouts/Layout.astro';
     function setupSpeechRecognition() {
       const SpeechRecognitionCtor = (window as any).SpeechRecognition || (window as any).webkitSpeechRecognition;
       if (!SpeechRecognitionCtor) {
-        voiceInputBtn.classList.add('disabled');
-        setVoiceStatus('Speech recognition is not supported in this browser.');
+        // Firefox has no SpeechRecognition. Record with MediaRecorder and let
+        // the server transcribe instead of disabling the mic.
+        serverStt = true;
+        voiceInputBtn.classList.remove('disabled');
+        voiceInputBtn.title = 'Dictate (server speech-to-text)';
+        setVoiceStatus('Mic dictation uses server speech-to-text in this browser.');
         return;
       }
       recognition = new SpeechRecognitionCtor();
@@ -3652,6 +3903,7 @@ import Layout from '../layouts/Layout.astro';
         // composer on every result re-appended interim words to themselves.
         dictationBase = chatInput.value.replace(/\s*\[listening:.*?\]\s*$/i, '').trim();
         setVoiceStatus('Listening...');
+        haksterAgent('listening', 'Listening…');
         updateVoiceButtons();
       };
       recognition.onresult = (event: any) => {
@@ -3678,7 +3930,112 @@ import Layout from '../layouts/Layout.astro';
         setReadyState();
         updateVoiceButtons();
         setVoiceStatus('Mic ready.');
+        if (!busy && !haksterHold) haksterAgent('idle', '');
+        // Hands-free call: a finished sentence is sent, the reply is spoken,
+        // and armCallListen re-opens the mic when speaking ends.
+        if (callMode && !busy) { const p = chatInput.value.trim(); if (p) sendMessage(p); }
       };
+    }
+
+    // ===== Server dictation (2026-12-12) — Firefox and any browser without
+    // SpeechRecognition record a clip and post it to /api/voice/stt. Same
+    // composer behaviour as browser dictation: text lands in the input, and in
+    // call mode it auto-sends so the loop is speak → answer → speak again.
+    function pickAudioMime() {
+      const candidates = ['audio/webm;codecs=opus', 'audio/webm', 'audio/ogg;codecs=opus', 'audio/mp4'];
+      for (const m of candidates) {
+        try { if (typeof MediaRecorder !== 'undefined' && MediaRecorder.isTypeSupported(m)) return m; } catch { /* keep trying */ }
+      }
+      return '';
+    }
+
+    async function startServerDictation() {
+      if (dictating) return;
+      if (!navigator.mediaDevices?.getUserMedia || typeof MediaRecorder === 'undefined') {
+        setVoiceStatus('This browser cannot record audio for dictation.');
+        return;
+      }
+      try {
+        mediaStream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true } });
+      } catch (err: any) {
+        const why = err?.name === 'NotAllowedError' ? 'permission denied' : (err?.message || 'could not open the mic');
+        setVoiceStatus(`Mic error: ${why}`);
+        return;
+      }
+      const mime = pickAudioMime();
+      mediaChunks = [];
+      try { mediaRecorder = mime ? new MediaRecorder(mediaStream, { mimeType: mime }) : new MediaRecorder(mediaStream); }
+      catch { mediaRecorder = new MediaRecorder(mediaStream); }
+      mediaRecorder.ondataavailable = (e: BlobEvent) => { if (e.data && e.data.size) mediaChunks.push(e.data); };
+      mediaRecorder.onstop = () => { void submitServerDictation(); };
+      dictating = true;
+      listening = true;
+      mediaRecorder.start();
+      setVoiceStatus('Listening… tap the mic again to send.');
+      haksterAgent('listening', 'Listening…');
+      updateVoiceButtons();
+    }
+
+    function stopServerDictation() {
+      if (!dictating || !mediaRecorder) return;
+      dictating = false;
+      setVoiceStatus('Transcribing…');
+      haksterAgent('typing', 'Transcribing…');
+      try {
+        if (mediaRecorder.state === 'inactive') void submitServerDictation();
+        else mediaRecorder.stop();
+      } catch { void submitServerDictation(); }
+    }
+
+    async function submitServerDictation() {
+      try { mediaStream?.getTracks().forEach((t) => t.stop()); } catch { /* already gone */ }
+      mediaStream = null;
+      const type = mediaChunks[0]?.type || mediaRecorder?.mimeType || 'audio/webm';
+      const blob = new Blob(mediaChunks, { type });
+      mediaChunks = [];
+      listening = false;
+      updateVoiceButtons();
+      if (!blob.size) {
+        setVoiceStatus('Mic ready. Nothing recorded.');
+        if (!busy && !haksterHold) haksterAgent('idle', '');
+        return;
+      }
+      const token = getStoredAuthToken();
+      try {
+        const r = await fetch(`${API}/api/voice/stt`, {
+          method: 'POST',
+          headers: { 'Content-Type': blob.type || 'audio/webm', ...(token ? { 'x-api-key': token } : {}) },
+          body: blob,
+        });
+        const data = await r.json().catch(() => ({} as any));
+        if (!r.ok || !data?.ok) throw new Error(data?.message || `Speech-to-text failed (${r.status})`);
+        const text = String(data.text || '').trim();
+        if (!text) {
+          setVoiceStatus('Did not catch that — try again.');
+          if (!busy && !haksterHold) haksterAgent('idle', '');
+          return;
+        }
+        const base = chatInput.value.replace(/\s*\[listening:.*?\]\s*$/i, '').trim();
+        chatInput.value = `${base}${base ? ' ' : ''}${text}`.trimStart();
+        setReadyState();
+        setVoiceStatus('Mic ready.');
+        if (!busy && !haksterHold) haksterAgent('done', '✓');
+        if (callMode && !busy) sendMessage(chatInput.value.trim());
+      } catch (err: any) {
+        setVoiceStatus(`Dictation error: ${err?.message || err}`);
+        if (!busy && !haksterHold) haksterAgentThenIdle('error', '✗ dictation', 3000);
+      }
+    }
+
+    // Re-open the mic after the agent finishes speaking, so call mode loops.
+    function armCallListen() {
+      if (!callMode) return;
+      window.setTimeout(() => {
+        if (!callMode || busy) return;
+        if (!serverStt && listening) return;
+        if (serverStt) { if (!dictating) void startServerDictation(); return; }
+        if (recognition) { try { recognition.continuous = false; recognition.start(); } catch { /* already running */ } }
+      }, 420);
     }
 
     // ===== Voice wiring: mic dictation + spoken replies =====
@@ -3694,15 +4051,25 @@ import Layout from '../layouts/Layout.astro';
       if ('speechSynthesis' in window) window.speechSynthesis.onvoiceschanged = populateVoices;
       setupSpeechRecognition();
       updateVoiceButtons();
-      setVoiceStatus(voiceEnabled ? 'Voice is on. Replies are read aloud.' : 'Mic uses your browser speech recognition.');
+      setVoiceStatus(
+        serverStt ? 'Mic uses server speech-to-text (Groq Whisper).'
+          : voiceEnabled ? 'Voice is on. Replies are read aloud.'
+            : 'Mic uses your browser speech recognition.'
+      );
 
       voiceInputBtn.addEventListener('click', () => {
+        if (serverStt) {
+          if (dictating) stopServerDictation(); else void startServerDictation();
+          chatInput.focus();
+          return;
+        }
         if (!recognition) setupSpeechRecognition();
         if (!recognition) return;
         if (listening) {
           try { recognition.stop(); } catch { /* already stopping */ }
           setVoiceStatus('Stopping mic...');
         } else {
+          recognition.continuous = callMode ? false : true;
           try { recognition.start(); } catch (err: any) {
             setVoiceStatus(`Mic error: ${err?.message || 'could not start'}`);
           }
@@ -3724,6 +4091,7 @@ import Layout from '../layouts/Layout.astro';
         e.stopPropagation();
         if ('speechSynthesis' in window) window.speechSynthesis.cancel();
         setVoiceStatus('Voice playback stopped.');
+        if (!busy && !haksterHold) haksterAgent('idle', '');
       });
 
       [voiceSelect, voiceRate, voicePitch].forEach((el) => {
@@ -4161,20 +4529,24 @@ import Layout from '../layouts/Layout.astro';
                 } else if (event.type === 'done') {
                   setAgentLoopStatus(lastBubble, '✅ Done', true);
                   setLiveStatus('✅ Done');
+                  haksterAgentThenIdle('done', 'Done');
                   setThinkingFinished(lastBubble);
                   document.getElementById('thinking-bar')?.classList.add('thinking-bar-hidden');
                 } else if (event.type === 'max_turns') {
                   setAgentLoopStatus(lastBubble, 'Stopped at turn limit', true);
                   setLiveStatus('⏹ Turn limit reached');
+                  haksterAgentThenIdle('done', 'Stopped at turn limit', 4000);
                   setThinkingFinished(lastBubble);
                   document.getElementById('thinking-bar')?.classList.add('thinking-bar-hidden');
                 } else if (event.type === 'loop_detected') {
                   setAgentLoopStatus(lastBubble, event.message || 'Loop stopped', true);
                   setLiveStatus('⏹ Loop stopped');
+                  haksterAgentThenIdle('done', 'Loop stopped', 4000);
                   setThinkingFinished(lastBubble);
                   document.getElementById('thinking-bar')?.classList.add('thinking-bar-hidden');
                 } else if (event.type === 'error') {
                   const errText = event.error || event.message || 'Unknown error';
+                  if (errText && !errText.includes('aborted')) haksterAgentThenIdle('error', '✗ ' + errText.slice(0, 80), 5000);
                   document.getElementById('thinking-bar')?.classList.add('thinking-bar-hidden');
                   // Skip aborted streams and duplicate errors; suppress non-critical errors if a file was already downloaded
                   if (errText && !errText.includes('aborted') && !conv.messages.some(m => m.content === `Error: ${errText}`)) {
@@ -4217,6 +4589,10 @@ import Layout from '../layouts/Layout.astro';
       } catch (err: any) {
         // Don't show error if the stream already delivered results (file download, content, etc.)
         const hadResults = assistantContent.trim().length > 0 || fileCreatedThisStream;
+        // Failure the run never reported in-stream: say so on the avatar plainly.
+        // A stream that already delivered results is not shown as a failure.
+        const showsError = !hadResults || err.message?.includes('limit');
+        if (showsError) haksterAgentThenIdle('error', '✗ ' + String(err?.message || err).slice(0, 80), 5000);
         if (!hadResults || err.message?.includes('limit')) {
           let errorContent = `Error: ${err.message || String(err)}`;
           if (err.status === 402 || (err.message && err.message.includes('limit'))) {
@@ -4967,30 +5343,30 @@ import Layout from '../layouts/Layout.astro';
     }
 
     // ══════════════════════════════════════════════════════════════════════
-    // MUSE SKIN WIRING (additive) — the rail, the "Chats" pill and the mobile
+    // HAKSTERAI SKIN WIRING (additive) — the rail, the "Chats" pill and the mobile
     // menu button all drive ONE drawer class on the chat shell. Every existing
     // control keeps its own handler; nothing here replaces or disables one.
     // ══════════════════════════════════════════════════════════════════════
-    (function museSkin() {
+    (function haksterSkin() {
       const shell = document.getElementById('hacker-chat');
-      const rail = document.getElementById('muse-rail');
+      const rail = document.getElementById('hakster-rail');
       if (!shell || !rail) return;
 
-      const pill = document.getElementById('muse-chats-pill') as HTMLButtonElement | null;
+      const pill = document.getElementById('hakster-chats-pill') as HTMLButtonElement | null;
       const backdrop = document.getElementById('sidebar-backdrop');
       const sidebarEl = document.getElementById('sidebar');
       const filterInput = document.getElementById('history-filter') as HTMLInputElement | null;
-      const countPill = document.getElementById('muse-count-pill') as HTMLButtonElement | null;
+      const countPill = document.getElementById('hakster-count-pill') as HTMLButtonElement | null;
       const listEl = document.getElementById('history-list');
       const areaEl = document.getElementById('messages-area');
       const containerEl = document.getElementById('messages-container');
       const composerEl = document.getElementById('composer');
-      const plusBtn = document.getElementById('muse-plus-btn');
-      const headerEl = document.getElementById('muse-conv-header');
-      const callBtn = document.getElementById('muse-call-btn') as HTMLButtonElement | null;
-      const inviteBtn = document.getElementById('muse-invite-btn') as HTMLButtonElement | null;
+      const plusBtn = document.getElementById('hakster-plus-btn');
+      const headerEl = document.getElementById('hakster-conv-header');
+      const callBtn = document.getElementById('hakster-call-btn') as HTMLButtonElement | null;
+      const inviteBtn = document.getElementById('hakster-invite-btn') as HTMLButtonElement | null;
 
-      const isOpen = () => shell.classList.contains('muse-drawer-open');
+      const isOpen = () => shell.classList.contains('hakster-drawer-open');
       let toastTimer: number | undefined;
 
       function flash(text: string) {
@@ -5002,28 +5378,28 @@ import Layout from '../layouts/Layout.astro';
       }
 
       function setDrawer(open: boolean, opts: { focusSearch?: boolean } = {}) {
-        shell.classList.toggle('muse-drawer-open', open);
-        rail!.querySelector('#muse-rail-chats')?.classList.toggle('is-active', open);
+        shell.classList.toggle('hakster-drawer-open', open);
+        rail!.querySelector('#hakster-rail-chats')?.classList.toggle('is-active', open);
         pill?.setAttribute('aria-expanded', String(open));
         if (open && opts.focusSearch) window.setTimeout(() => filterInput?.focus(), 60);
       }
       // The old collapse/expand buttons live above this block, so they reach the
       // drawer through the window handle rather than a duplicate state flag.
-      (window as any).__museSetDrawer = setDrawer;
+      (window as any).__haksterSetDrawer = setDrawer;
       const toggleDrawer = () => setDrawer(!isOpen());
 
       pill?.addEventListener('click', toggleDrawer);
-      rail.querySelector('#muse-rail-chats')?.addEventListener('click', toggleDrawer);
-      rail.querySelector('#muse-rail-menu')?.addEventListener('click', toggleDrawer);
+      rail.querySelector('#hakster-rail-chats')?.addEventListener('click', toggleDrawer);
+      rail.querySelector('#hakster-rail-menu')?.addEventListener('click', toggleDrawer);
 
-      rail.querySelector('#muse-rail-search')?.addEventListener('click', () => setDrawer(true, { focusSearch: true }));
+      rail.querySelector('#hakster-rail-search')?.addEventListener('click', () => setDrawer(true, { focusSearch: true }));
 
-      rail.querySelector('#muse-rail-new')?.addEventListener('click', () => {
+      rail.querySelector('#hakster-rail-new')?.addEventListener('click', () => {
         (document.getElementById('new-hack-btn') as HTMLButtonElement | null)?.click();
         setDrawer(false);
       });
 
-      rail.querySelector('#muse-rail-more')?.addEventListener('click', () => {
+      rail.querySelector('#hakster-rail-more')?.addEventListener('click', () => {
         setDrawer(true);
         const panel = document.getElementById('settings-panel');
         const toggle = document.getElementById('settings-toggle') as HTMLButtonElement | null;
@@ -5032,7 +5408,7 @@ import Layout from '../layouts/Layout.astro';
       });
 
       // Export the open conversation as Markdown — a client-side download, no upload.
-      rail.querySelector('#muse-rail-export')?.addEventListener('click', () => {
+      rail.querySelector('#hakster-rail-export')?.addEventListener('click', () => {
         const conv = loadConversations().find(c => c.id === getActiveId());
         if (!conv || !conv.messages.length) { flash('Nothing to export yet'); return; }
         const out: string[] = [`# ${conv.title || 'Chat'}`, '', `_Exported ${new Date().toISOString()}_`, ''];
@@ -5056,29 +5432,40 @@ import Layout from '../layouts/Layout.astro';
       document.addEventListener('click', (e) => {
         if (!isOpen()) return;
         const t = e.target as Element | null;
-        if (t?.closest?.('#sidebar, #muse-rail, #muse-chats-pill, #mobile-sidebar-btn, #expand-sidebar-btn')) return;
+        if (t?.closest?.('#sidebar, #hakster-rail, #hakster-chats-pill, #mobile-sidebar-btn, #expand-sidebar-btn')) return;
         if (sidebarEl?.contains(e.target as Node)) return;
         setDrawer(false);
       });
 
       // "+" reveals the full tool row inside the pill; send stays visible either way.
       plusBtn?.addEventListener('click', () => {
-        const open = composerEl?.classList.toggle('muse-open-tools') ?? false;
+        const open = composerEl?.classList.toggle('hakster-open-tools') ?? false;
         plusBtn.setAttribute('aria-expanded', String(open));
         if (open) chatInput.focus();
       });
 
-      (document.getElementById('muse-mic-btn') as HTMLButtonElement | null)
+      (document.getElementById('hakster-mic-btn') as HTMLButtonElement | null)
         ?.addEventListener('click', () => (document.getElementById('voice-input-btn') as HTMLButtonElement | null)?.click());
 
-      // "Call" drives the existing voice pair — replies read aloud + dictation on.
+      // "Call" is a hands-free loop: speak → send → reply read aloud → mic re-arms.
+      // (2026-12-12) It works on browsers with SpeechRecognition and on Firefox
+      // via the server dictation fallback.
       callBtn?.addEventListener('click', () => {
         const outBtn = document.getElementById('voice-output-btn') as HTMLButtonElement | null;
         const inBtn = document.getElementById('voice-input-btn') as HTMLButtonElement | null;
-        const wasOn = !!inBtn?.classList.contains('active');
+        if (callMode) {
+          callMode = false;
+          if (dictating) stopServerDictation();
+          if (inBtn?.classList.contains('active')) inBtn.click();
+          if ('speechSynthesis' in window) window.speechSynthesis.cancel();
+          flash('Voice call ended');
+          return;
+        }
+        callMode = true;
         if (outBtn && !outBtn.classList.contains('active')) outBtn.click();
-        inBtn?.click();
-        flash(wasOn ? 'Voice call ended' : 'Voice call on');
+        if (serverStt) { if (!dictating) void startServerDictation(); }
+        else if (inBtn && !inBtn.classList.contains('active')) inBtn.click();
+        flash('Voice call on — speak, pause to send');
       });
 
       // "Invite" copies the real referral link the sidebar already loaded.
@@ -5090,7 +5477,7 @@ import Layout from '../layouts/Layout.astro';
         catch { setDrawer(true); flash('Copy failed — link is in the Chats panel'); }
       });
 
-      document.querySelectorAll<HTMLButtonElement>('.muse-chip').forEach((chip) => {
+      document.querySelectorAll<HTMLButtonElement>('.hakster-chip').forEach((chip) => {
         chip.addEventListener('click', () => {
           const p = chip.dataset.prompt || chip.textContent || '';
           chatInput.value = p;
@@ -5121,14 +5508,382 @@ import Layout from '../layouts/Layout.astro';
         if (!listEl) return;
         const q = (filterInput?.value || '').trim().toLowerCase();
         listEl.querySelectorAll<HTMLElement>('.history-item').forEach((el) => {
-          if (!el.dataset.museLabel) el.dataset.museLabel = (el.textContent || '').toLowerCase();
-          el.style.display = !q || (el.dataset.museLabel || '').includes(q) ? '' : 'none';
+          if (!el.dataset.haksterLabel) el.dataset.haksterLabel = (el.textContent || '').toLowerCase();
+          el.style.display = !q || (el.dataset.haksterLabel || '').includes(q) ? '' : 'none';
         });
       }
       filterInput?.addEventListener('input', applyFilter);
       if (listEl && 'MutationObserver' in window) {
         new MutationObserver(applyFilter).observe(listEl, { childList: true });
       }
+    })();
+
+    // ══════════════════════════════════════════════════════════════════════
+    // PLUGINS PANEL (added 2026-12-12)
+    // The HaksterAI connector sheet. Every state it prints comes from a real
+    // answer: /api/auth/me for this account, /api/admin/gmail/status for the
+    // owner's Gmail link, /api/integrations for Firecrawl. A connector the
+    // signed-in account cannot use is not rendered at all — no fake "Connect"
+    // button, and nothing that points a visitor at an admin route (§34).
+    // Connect opens the real Google consent screen; the server returns to
+    // /build through the additive returnTo support (server/src/index.js).
+    // ══════════════════════════════════════════════════════════════════════
+    (function pluginsPanel() {
+      const panel = document.getElementById('plugins-panel') as HTMLElement | null;
+      const backdrop = document.getElementById('plugins-backdrop');
+      const closeBtn = document.getElementById('plugins-close');
+      const searchInput = document.getElementById('plugins-search') as HTMLInputElement | null;
+      const listEl = document.getElementById('plugins-list');
+      const footEl = document.getElementById('plugins-foot');
+      const railBtn = document.getElementById('hakster-rail-plugins');
+      const toolBtn = document.getElementById('plugins-tool-btn');
+      if (!panel || !listEl) return;
+
+      type Card = {
+        key: string;
+        name: string;
+        desc: string;
+        iconSvg: string;
+        tone: '' | 'ok' | 'warn';
+        status: string;
+        actionLabel?: string;
+        actionKind?: 'primary' | 'plain';
+        actionDisabled?: boolean;
+        onAction?: () => void;
+        error?: string;
+      };
+
+      const state: {
+        me: any | null;
+        meKnown: boolean;
+        gmail: any | null;
+        gmailStatus: number;
+        firecrawl: any | null;
+        firecrawlFailed: boolean;
+        notice: string;
+        busy: boolean;
+        open: boolean;
+      } = { me: null, meKnown: false, gmail: null, gmailStatus: 0, firecrawl: null, firecrawlFailed: false, notice: '', busy: false, open: false };
+
+      const ICON = {
+        google: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path stroke-linecap="round" stroke-linejoin="round" d="M20.5 12.2c0-.7-.06-1.2-.19-1.8H12v3.4h4.8a4.1 4.1 0 0 1-1.78 2.7v2.2h2.88c1.68-1.55 2.6-3.83 2.6-6.5Z"/><path stroke-linecap="round" stroke-linejoin="round" d="M12 21c2.4 0 4.42-.8 5.9-2.3l-2.88-2.2c-.8.54-1.82.86-3.02.86-2.32 0-4.29-1.57-4.99-3.68H4.03v2.28A9 9 0 0 0 12 21Z"/><path stroke-linecap="round" stroke-linejoin="round" d="M7.01 13.68a5.4 5.4 0 0 1 0-3.36V8.04H4.03a9 9 0 0 0 0 7.92l2.98-2.28Z"/><path stroke-linecap="round" stroke-linejoin="round" d="M12 6.64c1.3 0 2.48.45 3.4 1.33l2.55-2.55C16.42 3.9 14.4 3 12 3a9 9 0 0 0-7.97 5.04l2.98 2.28C7.71 8.21 9.68 6.64 12 6.64Z"/></svg>',
+        gmail: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3" y="5" width="18" height="14" rx="2"/><path stroke-linecap="round" stroke-linejoin="round" d="m4 7 8 6 8-6"/></svg>',
+        firecrawl: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path stroke-linecap="round" stroke-linejoin="round" d="M12 3s5 4.2 5 9a5 5 0 0 1-10 0c0-2 .8-3.6 2-5 .2 1.6 1 2.6 2 3 0-2.6.4-5 1-7Z"/></svg>',
+      };
+
+      function make(tag: string, cls?: string, text?: string): HTMLElement {
+        const node = document.createElement(tag);
+        if (cls) node.className = cls;
+        if (text != null) node.textContent = text;
+        return node;
+      }
+
+      function authHeader(): Record<string, string> {
+        const headers: Record<string, string> = { Accept: 'application/json' };
+        const token = getStoredAuthToken();
+        if (token) headers.Authorization = `Bearer ${token}`;
+        return headers;
+      }
+
+      async function getJSON(path: string): Promise<{ status: number; data: any }> {
+        try {
+          const res = await fetch(`${API}${path}`, { headers: authHeader(), cache: 'no-store' });
+          let data: any = null;
+          try { data = await res.json(); } catch { data = null; }
+          return { status: res.status, data };
+        } catch {
+          return { status: 0, data: null };
+        }
+      }
+
+      const GMAIL_ERRORS: Record<string, string> = {
+        state: 'The sign-in link expired before it finished. Press Connect and try again.',
+        owner: 'This account is not allowed to connect Gmail.',
+        denied: 'Google sign-in was cancelled, so Gmail was not connected.',
+        code: 'Google did not return an authorization code. Try Connect again.',
+        token: 'Google refused the token exchange. Check the OAuth client and its redirect URI, then try again.',
+        scope: 'Gmail permissions were not granted. Reconnect and approve read and send access.',
+        profile: 'Google did not return the mailbox profile. Try Connect again.',
+        refresh_token: 'Google did not issue a refresh token. Remove HaksterAI at myaccount.google.com/permissions, then reconnect.',
+        connection: 'The Gmail connection could not be saved. Try again, or check the server log.',
+      };
+
+      function cards(): Card[] {
+        const out: Card[] = [];
+
+        // ── Google account ────────────────────────────────────────────────
+        const me = state.me;
+        if (!me) {
+          out.push({
+            key: 'google',
+            name: 'Google',
+            desc: 'Sign in to HaksterAI with your Google account.',
+            iconSvg: ICON.google,
+            tone: state.meKnown && state.me === null ? 'warn' : '',
+            status: state.meKnown ? 'Not signed in' : 'Checking sign-in…',
+            actionLabel: 'Sign in',
+            actionKind: 'primary',
+            actionDisabled: !state.meKnown,
+            onAction: () => triggerGoogleRedirect(),
+          });
+        } else {
+          out.push({
+            key: 'google',
+            name: 'Google',
+            desc: 'Signed in with Google.',
+            iconSvg: ICON.google,
+            tone: 'ok',
+            status: me.email ? `Connected as ${me.email}` : 'Connected',
+          });
+        }
+
+        // ── Gmail (owner's own mailbox link; owner-only by construction) ──
+        if (me?.is_owner) {
+          const g = state.gmail;
+          const base: Card = {
+            key: 'gmail',
+            name: 'Gmail',
+            desc: 'Read the inbox and send mail from this account.',
+            iconSvg: ICON.gmail,
+            tone: '',
+            status: 'Checking…',
+          };
+          if (!g && state.gmailStatus === 401) {
+            base.status = 'Sign in required';
+            base.actionLabel = 'Sign in';
+            base.actionKind = 'primary';
+            base.onAction = () => triggerGoogleRedirect();
+          } else if (!g && state.gmailStatus === 403) {
+            base.tone = 'warn';
+            base.status = 'Not available for this account';
+          } else if (!g && state.gmailStatus === 0) {
+            base.tone = 'warn';
+            base.status = 'Could not read Gmail status';
+            base.actionLabel = 'Retry';
+            base.onAction = () => void refresh();
+          } else if (!g) {
+            base.tone = 'warn';
+            base.status = 'Status unavailable';
+            base.actionLabel = 'Retry';
+            base.onAction = () => void refresh();
+          } else if (!g.configured) {
+            base.tone = 'warn';
+            base.status = 'Setup required';
+            base.desc = 'Google OAuth is not configured on the server yet.';
+          } else if (g.connected) {
+            base.tone = 'ok';
+            base.status = g.sendEnabled === false
+              ? `Connected as ${g.email || 'Gmail'} · send not granted`
+              : `Connected as ${g.email || 'Gmail'}`;
+            base.actionLabel = state.busy ? 'Working…' : 'Disconnect';
+            base.actionDisabled = state.busy;
+            base.onAction = () => void disconnectGmail();
+          } else {
+            base.status = 'Not connected';
+            base.actionLabel = state.busy ? 'Connecting…' : 'Connect';
+            base.actionKind = 'primary';
+            base.actionDisabled = state.busy;
+            base.onAction = () => void connectGmail();
+          }
+          if (state.notice) base.error = state.notice;
+          out.push(base);
+        }
+
+        // ── Firecrawl (web search + scrape, server-configured) ────────────
+        const f = state.firecrawl;
+        out.push({
+          key: 'firecrawl',
+          name: 'Web search & scrape',
+          desc: 'Search the web and read pages for this chat.',
+          iconSvg: ICON.firecrawl,
+          tone: f?.configured ? 'ok' : 'warn',
+          status: f?.configured ? 'Connected' : (state.firecrawlFailed ? 'Status unavailable' : 'Setup required'),
+        });
+
+        return out;
+      }
+
+      function applyFilter(): void {
+        const q = (searchInput?.value || '').trim().toLowerCase();
+        listEl!.querySelectorAll<HTMLElement>('.plugins-card').forEach((node) => {
+          const hay = (node.dataset.search || '').toLowerCase();
+          node.style.display = !q || hay.includes(q) ? '' : 'none';
+        });
+        const anyShown = Array.from(listEl!.querySelectorAll<HTMLElement>('.plugins-card')).some((n) => n.style.display !== 'none');
+        listEl!.querySelectorAll<HTMLElement>('.plugins-empty').forEach((n) => n.remove());
+        if (!anyShown && (searchInput?.value || '').trim()) {
+          listEl!.appendChild(make('p', 'plugins-foot plugins-empty', 'No plugins match that search.'));
+        }
+      }
+
+      function render(): void {
+        if (!state.meKnown && !state.gmail && !state.firecrawl) {
+          listEl!.replaceChildren();
+          for (let i = 0; i < 3; i += 1) listEl!.appendChild(make('div', 'plugins-skeleton'));
+          return;
+        }
+        listEl!.replaceChildren();
+        cards().forEach((card) => {
+          const row = make('div', 'plugins-card') as HTMLElement;
+          // Added 2026-12-12: match the plugin's own name and description only —
+          // the live status carries the connected mailbox, so including it made a
+          // search for "gmail" hit the Google card through "@gmail.com".
+          row.dataset.search = `${card.name} ${card.desc}`;
+
+          const icon = make('div', 'plugins-icon');
+          icon.innerHTML = card.iconSvg; // static constants only
+          row.appendChild(icon);
+
+          const main = make('div', 'plugins-main');
+          main.appendChild(make('div', 'plugins-name', card.name));
+          main.appendChild(make('div', 'plugins-desc', card.desc));
+          const stateRow = make('div', 'plugins-state');
+          stateRow.appendChild(make('span', `plugins-dot ${card.tone}`.trim()));
+          stateRow.appendChild(make('span', '', card.status));
+          main.appendChild(stateRow);
+          if (card.error) main.appendChild(make('div', 'plugins-error', card.error));
+          row.appendChild(main);
+
+          if (card.actionLabel && card.onAction) {
+            const btn = make('button', `plugins-action ${card.actionKind === 'primary' ? 'primary' : ''}`.trim(), card.actionLabel) as HTMLButtonElement;
+            btn.type = 'button';
+            btn.disabled = Boolean(card.actionDisabled);
+            btn.addEventListener('click', card.onAction);
+            row.appendChild(btn);
+          }
+
+          listEl!.appendChild(row);
+        });
+        applyFilter();
+      }
+
+      async function connectGmail(): Promise<void> {
+        state.busy = true;
+        state.notice = '';
+        render();
+        try {
+          const token = getStoredAuthToken();
+          const res = await fetch(`${API}/api/admin/gmail/connect`, {
+            method: 'POST',
+            headers: { ...authHeader(), 'Content-Type': 'application/json' },
+            body: JSON.stringify({ returnTo: '/build' }),
+          });
+          let data: any = null;
+          try { data = await res.json(); } catch { data = null; }
+          if (res.ok && data?.authorizationUrl) {
+            window.location.href = String(data.authorizationUrl);
+            return;
+          }
+          if (res.status === 401) {
+            state.notice = 'Sign in with Google first, then press Connect again.';
+          } else {
+            state.notice = String(data?.error || `Gmail connect failed (${res.status || 'network'}).`).slice(0, 600);
+          }
+        } catch {
+          state.notice = 'Gmail connect could not be reached. Check the connection and try again.';
+        } finally {
+          state.busy = false;
+          render();
+        }
+      }
+
+      async function disconnectGmail(): Promise<void> {
+        if (!window.confirm('Disconnect Gmail from HaksterAI? The mailbox stays untouched; only this app loses access.')) return;
+        state.busy = true;
+        state.notice = '';
+        render();
+        try {
+          const res = await fetch(`${API}/api/admin/gmail/disconnect`, { method: 'POST', headers: authHeader() });
+          if (!res.ok) {
+            let data: any = null;
+            try { data = await res.json(); } catch { data = null; }
+            state.notice = String(data?.error || `Disconnect failed (${res.status}).`).slice(0, 400);
+          }
+        } catch {
+          state.notice = 'Disconnect could not be reached. Try again.';
+        } finally {
+          state.busy = false;
+          await refresh();
+        }
+      }
+
+      async function refresh(): Promise<void> {
+        const meRes = await getJSON('/api/auth/me');
+        state.me = meRes.status === 200 ? (meRes.data?.user || null) : null;
+        state.meKnown = true;
+
+        const jobs: Promise<void>[] = [
+          getJSON('/api/integrations').then((res) => {
+            state.firecrawl = res.status === 200 ? (res.data?.firecrawl || null) : null;
+            state.firecrawlFailed = res.status !== 200;
+          }),
+        ];
+        if (state.me?.is_owner) {
+          jobs.push(getJSON('/api/admin/gmail/status').then((res) => {
+            state.gmailStatus = res.status;
+            state.gmail = res.status === 200 ? res.data : null;
+          }));
+        } else {
+          state.gmail = null;
+          state.gmailStatus = 0;
+        }
+        await Promise.all(jobs);
+        if (state.open) render();
+      }
+
+      function open(): void {
+        state.open = true;
+        state.notice = state.notice || '';
+        panel!.classList.add('is-open');
+        panel!.setAttribute('aria-hidden', 'false');
+        backdrop?.classList.add('is-open');
+        railBtn?.setAttribute('aria-expanded', 'true');
+        toolBtn?.setAttribute('aria-expanded', 'true');
+        (panel as HTMLElement).tabIndex = -1;
+        if (window.matchMedia('(min-width: 641px)').matches) searchInput?.focus();
+        else (panel as HTMLElement).focus({ preventScroll: true });
+        render();
+        void refresh();
+      }
+
+      function close(): void {
+        state.open = false;
+        panel!.classList.remove('is-open');
+        panel!.setAttribute('aria-hidden', 'true');
+        backdrop?.classList.remove('is-open');
+        railBtn?.setAttribute('aria-expanded', 'false');
+        toolBtn?.setAttribute('aria-expanded', 'false');
+        if (window.matchMedia('(min-width: 768px)').matches) (railBtn as HTMLElement | null)?.focus?.();
+        else (toolBtn as HTMLElement | null)?.focus?.();
+      }
+
+      railBtn?.addEventListener('click', () => (state.open ? close() : open()));
+      toolBtn?.addEventListener('click', () => (state.open ? close() : open()));
+      closeBtn?.addEventListener('click', close);
+      backdrop?.addEventListener('click', close);
+      searchInput?.addEventListener('input', applyFilter);
+      document.addEventListener('keydown', (event) => {
+        if (event.key === 'Escape' && state.open) {
+          event.preventDefault();
+          close();
+        }
+      });
+
+      // Returning from Google: ?gmail=connected or ?gmail_error=<code>.
+      try {
+        const params = new URLSearchParams(window.location.search);
+        const gmailResult = params.get('gmail');
+        const gmailError = params.get('gmail_error');
+        if (gmailResult === 'connected' || gmailError) {
+          if (gmailResult === 'connected') state.notice = '';
+          if (gmailError) state.notice = GMAIL_ERRORS[gmailError] || 'Gmail could not be connected. Try again.';
+          params.delete('gmail');
+          params.delete('gmail_error');
+          const qs = params.toString();
+          window.history.replaceState({}, '', `${window.location.pathname}${qs ? `?${qs}` : ''}` + window.location.hash);
+          window.setTimeout(() => open(), 120);
+        }
+      } catch { /* URL parsing never breaks the page */ }
     })();
   </script>
 </Layout>
