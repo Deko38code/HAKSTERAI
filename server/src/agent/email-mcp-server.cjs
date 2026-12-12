@@ -140,13 +140,16 @@ function thunderbirdFolders() {
 function resolveThunderbirdFolder(folder) {
   const folders = thunderbirdFolders();
   if (!folder) {
-    const inbox = folders.find((f) => /(^|\/)INBOX$/.test(f.key)) || folders.find((f) => f.size > 0);
-    return inbox || null;
+    // Default to the largest INBOX: readdirSync is alphabetical, so imap.gmail-1.com
+    // (a secondary account) would otherwise win over the primary imap.gmail.com.
+    const inboxes = folders.filter((f) => /(^|\/)INBOX$/.test(f.key)).sort((a, b) => b.size - a.size);
+    return inboxes[0] || folders.filter((f) => f.size > 0).sort((a, b) => b.size - a.size)[0] || null;
   }
   const wanted = String(folder).toLowerCase();
+  const biggest = (list) => list.sort((a, b) => b.size - a.size)[0];
   return folders.find((f) => f.key.toLowerCase() === wanted)
-    || folders.find((f) => f.key.toLowerCase().endsWith('/' + wanted))
-    || folders.find((f) => path.basename(f.key).toLowerCase() === wanted)
+    || biggest(folders.filter((f) => f.key.toLowerCase().endsWith('/' + wanted)))
+    || biggest(folders.filter((f) => path.basename(f.key).toLowerCase() === wanted))
     || null;
 }
 
