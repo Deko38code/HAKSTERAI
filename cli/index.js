@@ -1116,6 +1116,85 @@ program
     }
   });
 
+// ── balance ─────────────────────────────────────────────────────────────
+// Read the live Stripe account balance from the owner's account. The CLI only
+// ever receives figures: the key stays on the server and the balance is read
+// through the existing owner-only, read-only Stripe bridge (§9, §23, §52).
+// `--local` reads the project's own .env on this box through the same
+// read-only script, for when the server is down.
+function _fmtMoney(amount, currency) {
+  const value = Number(amount || 0) / 100;
+  try {
+    return new Intl.NumberFormat('en-US', { style: 'currency', currency: String(currency || 'usd').toUpperCase() }).format(value);
+  } catch { return `${value.toFixed(2)} ${String(currency || 'usd').toUpperCase()}`; }
+}
+
+function _printBalance(available, pending, mode) {
+  console.log(`Stripe balance · ${mode === 'test' ? 'test' : 'live'} account`);
+  if (!(available || []).length && !(pending || []).length) console.log('  (no balance entries)');
+  for (const e of available || []) console.log(`  available  ${_fmtMoney(e.amount, e.currency)}`);
+  for (const e of pending || []) console.log(`  pending    ${_fmtMoney(e.amount, e.currency)}`);
+}
+
+program
+  .command('balance')
+  .description("Show the Stripe account balance (available + pending)")
+  .option('--json', 'Print the raw balance JSON')
+  .option('--local', "Read this box's own server/.env through scripts/stripe-balance.cjs")
+  .action(async (opts) => {
+    const runLocal = () => {
+      const { spawnSync } = require('child_process');
+      const script = path.join(__dirname, '..', 'scripts', 'stripe-balance.cjs');
+      if (!fs.existsSync(script)) return false;
+      const r = spawnSync(process.execPath, [script, ...(opts.json ? ['--json'] : [])], { stdio: 'inherit' });
+      return r.status === 0 ? 0 : r.status || 1;
+    };
+    if (opts.local) {
+      const code = runLocal();
+      if (code === false) {
+        console.error('scripts/stripe-balance.cjs is not present in this install — use the server route (drop --local).');
+        process.exit(1);
+      }
+      process.exit(code);
+    }
+    const cfg = loadConfig();
+    if (!cfg.server) {
+      const code = runLocal();
+      if (code !== false) process.exit(code);
+      console.error('No server configured. Run: hakster config set server http://your-server:3579');
+      process.exit(1);
+    }
+    // The key rides in x-api-key, which the API checks before any bearer token
+    // (fetchUrl also stamps the ambient HAKSTER_API_KEY there, and that can be
+    // a non-owner agent key). This route is owner-only by design (§52).
+    const headers = {};
+    const ownerKey = cfg.ownerApiKey || cfg.apiKey;
+    if (ownerKey) headers['x-api-key'] = ownerKey;
+    try {
+      const data = await fetchJson(`${cfg.server}/api/admin/stripe-cli?balance=1`, { headers, timeoutMs: 20000 });
+      const balance = data && data.balance;
+      if (!balance || balance.error) {
+        // A server that predates the balance flag answers without the field —
+        // on the box that holds the key, read it locally instead of failing.
+        const code = runLocal();
+        if (code !== false) process.exit(code);
+        console.error(`Stripe balance unavailable: ${(balance && balance.error) || 'no balance in the response'}`);
+        process.exit(1);
+      }
+      if (opts.json) console.log(JSON.stringify(balance, null, 2));
+      else _printBalance(balance.available, balance.pending, balance.mode);
+    } catch (err) {
+      const refused = /\b(401|403)\b/.test(String(err.message));
+      if (!refused) {
+        const code = runLocal();
+        if (code !== false) process.exit(code);
+      }
+      const hint = refused ? ' (this command is owner-only)' : '';
+      console.error(`Stripe balance unavailable: ${err.message}${hint}`);
+      process.exit(1);
+    }
+  });
+
 // ── health ──────────────────────────────────────────────────────────────
 program
   .command('health')

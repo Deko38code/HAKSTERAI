@@ -11042,7 +11042,17 @@ app.get('/api/admin/stripe-cli', requireOwner, async (req, res) => {
     const catalog = (priceRefreshCache?.catalog || PRICING_CATALOG)
       .filter(p => p.stripeProductName)
       .map(p => ({ id: p.id, name: p.name, stripeProductName: p.stripeProductName, prices: planPricesFromCatalog(p.id)?.prices || [] }));
-    res.json(stripeCliPayload(db, { status, catalog, now: Math.floor(Date.now() / 1000) }));
+    // Opt-in only (`?balance=1`): the account balance through the existing
+    // read-only CLI bridge. Off by default so the polled status route keeps its
+    // cost; owner-only, like everything else on this route (§52).
+    let balance = null;
+    if (String(req.query.balance || '') === '1') {
+      const read = await stripeCli.runConsole(['balance', 'retrieve']);
+      balance = (read.ok && read.data)
+        ? { mode: stripeCli.keyMode(), livemode: Boolean(read.data.livemode), available: read.data.available || [], pending: read.data.pending || [] }
+        : { error: read.error || 'balance read failed' };
+    }
+    res.json(stripeCliPayload(db, { status, catalog, balance, now: Math.floor(Date.now() / 1000) }));
   } catch (err) {
     res.status(500).json({ error: 'stripe cli status failed', detail: err.message, actions: stripeCli.recentActions(db, 12) });
   }
