@@ -319,7 +319,11 @@ function thunderbirdSearch({ query, folder, limit, maxScanMb }) {
   const terms = String(query || '').toLowerCase().split(/\s+/).filter(Boolean);
   if (!terms.length) throw new Error('query is required');
   const cap = clamp(limit, 1, 100, 20);
-  const targets = folder ? [resolveThunderbirdFolder(folder)].filter(Boolean) : thunderbirdFolders().filter((f) => f.size > 0);
+  // Largest mailbox first: readdirSync is alphabetical, so a duplicate account dir
+  // (imap.gmail-1.com) otherwise fills the hit cap before the primary inbox is scanned.
+  const targets = folder
+    ? [resolveThunderbirdFolder(folder)].filter(Boolean)
+    : thunderbirdFolders().filter((f) => f.size > 0).sort((a, b) => b.size - a.size);
   if (!targets.length) throw new Error('No Thunderbird mail store found');
   const results = [];
   const searched = [];
