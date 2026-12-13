@@ -26,6 +26,16 @@ import Layout from '../layouts/Layout.astro';
       <button type="button" id="hakster-rail-plugins" class="hakster-rail-btn" title="Plugins" aria-label="Plugins" aria-expanded="false">
         <svg class="h-[18px] w-[18px]" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M9 3v5M15 3v5M7 8h10v3a5 5 0 0 1-10 0V8Z"/><path stroke-linecap="round" d="M12 16v5"/></svg>
       </button>
+      <!-- Labs (owner only, added 2026-12-13). The chat page gets its own entry
+           to the HaksterAI Labs / Security Center. It is hidden by default and
+           revealed only after /api/auth/me confirms the owner inside
+           gateOwnerOnlyPanels() below — a normal user, or a failed lookup,
+           never sees it (fail-closed). -->
+      <div id="hakster-rail-labs-wrap" class="hidden" data-owner-only>
+        <button type="button" id="hakster-rail-labs" class="hakster-rail-btn" title="Labs — owner only" aria-label="Labs">
+          <svg class="h-[18px] w-[18px]" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M9 3h6M10 3v5.5L5.2 17a2 2 0 0 0 1.8 3h10a2 2 0 0 0 1.8-3L14 8.5V3"/><path stroke-linecap="round" d="M7.5 14h9"/></svg>
+        </button>
+      </div>
       <button type="button" id="hakster-rail-more" class="hakster-rail-btn" title="Options" aria-label="Options">
         <svg class="h-[18px] w-[18px]" fill="currentColor" viewBox="0 0 24 24"><circle cx="5" cy="12" r="1.6"/><circle cx="12" cy="12" r="1.6"/><circle cx="19" cy="12" r="1.6"/></svg>
       </button>
@@ -183,6 +193,14 @@ import Layout from '../layouts/Layout.astro';
           <img id="sidebar-google-avatar" class="h-4 w-4 rounded-full" alt="" />
           <span id="sidebar-google-name" class="text-xs text-white/70 truncate">—</span>
           <button id="sidebar-google-logout" class="ml-auto text-[10px] text-white/30 hover:text-[#ef4444] transition">Logout</button>
+        </div>
+        <!-- Labs (owner only, added 2026-12-13) — the phone-reachable twin of the
+             rail entry, behind the same fail-closed owner gate. -->
+        <div id="sidebar-labs-wrap" class="hidden mb-2" data-owner-only>
+          <a href="/labs" class="flex items-center justify-center gap-2 rounded-lg border border-[#7c3aed]/40 bg-[#7c3aed]/10 px-3 py-2 text-xs font-semibold text-[#c4b5fd] hover:bg-[#7c3aed]/20 hover:border-[#7c3aed]/60 transition">
+            🧪 Labs
+            <span class="rounded bg-[#7c3aed]/25 px-1.5 py-0.5 text-[9px] font-bold uppercase tracking-wider text-[#a78bfa]">owner</span>
+          </a>
         </div>
         <div class="flex items-center justify-between">
           <a href="/" class="flex items-center gap-1.5 text-white/30 hover:text-white/60 transition text-xs">
@@ -5656,7 +5674,7 @@ import Layout from '../layouts/Layout.astro';
     // failed lookup — never gets a way into the box's shell. The owner keeps every
     // control (2026-12-08: "don't want users having access to the terminal").
     (function gateOwnerOnlyPanels() {
-      const OWNER_ONLY_IDS = ['freebuff-btn', 'omp-btn', 'codex-cli-btn', 'claude-cli-btn', 'deepseek-cli-btn', 'terminal-btn', 'shell-btn', 'pentester-btn'];
+      const OWNER_ONLY_IDS = ['freebuff-btn', 'omp-btn', 'codex-cli-btn', 'claude-cli-btn', 'deepseek-cli-btn', 'terminal-btn', 'shell-btn', 'pentester-btn', 'hakster-rail-labs-wrap', 'sidebar-labs-wrap'];
       const hideAll = () => {
         OWNER_ONLY_IDS.forEach((id) => document.getElementById(id)?.classList.add('hidden'));
         document.querySelectorAll('[data-owner-only]').forEach((el) => el.classList.add('hidden'));
@@ -5739,6 +5757,10 @@ import Layout from '../layouts/Layout.astro';
         (document.getElementById('new-hack-btn') as HTMLButtonElement | null)?.click();
         setDrawer(false);
       });
+
+      // Labs entry (owner only, added 2026-12-13) — navigates to the Labs page.
+      // The wrapper is shown by gateOwnerOnlyPanels() only for the owner.
+      rail.querySelector('#hakster-rail-labs')?.addEventListener('click', () => { window.location.href = '/labs'; });
 
       rail.querySelector('#hakster-rail-more')?.addEventListener('click', () => {
         setDrawer(true);
