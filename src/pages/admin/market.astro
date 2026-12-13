@@ -88,6 +88,10 @@ import Layout from '../../layouts/Layout.astro';
     .w-btn:disabled{opacity:.55;cursor:default;}
     .w-sel{font:600 11.5px/1 ui-monospace,monospace;color:#e2e8f0;background:#0e0e16;border:1px solid #1b1b28;border-radius:9px;padding:10px 11px;min-height:42px;}
     .w-body{margin-top:12px;}
+    .w-manual{display:flex;flex-wrap:wrap;gap:8px;margin-top:8px;}
+    .w-inp{flex:1 1 220px;min-width:0;font:600 12px/1.2 ui-monospace,monospace;color:#e2e8f0;background:#0e0e16;border:1px solid #1b1b28;border-radius:9px;padding:10px 11px;min-height:42px;}
+    .w-inp:focus{outline:none;border-color:#7c3aed;}
+    .w-link{color:#a5b4fc;}
     .w-addr{display:flex;flex-wrap:wrap;gap:8px;align-items:center;font:600 12.5px/1.3 ui-monospace,monospace;color:#cbd5e1;overflow-wrap:anywhere;}
     .w-big{font:700 26px/1.15 ui-monospace,monospace;color:#e2e8f0;font-variant-numeric:tabular-nums;margin:6px 0 2px;}
     .w-big small{font:600 12px/1 ui-monospace,monospace;color:#64748b;margin-left:6px;}
@@ -182,6 +186,10 @@ import Layout from '../../layouts/Layout.astro';
           <button class="w-btn" id="w-connect" type="button">Connect MetaMask</button>
           <select class="w-sel" id="w-chain" aria-label="Chain"></select>
           <button class="w-btn ghost" id="w-refresh" type="button">Refresh balances</button>
+        </div>
+        <div class="w-manual">
+          <input class="w-inp" id="w-addr" type="text" inputmode="text" autocomplete="off" spellcheck="false" placeholder="0x… paste a wallet address" aria-label="Wallet address">
+          <button class="w-btn ghost" id="w-use-addr" type="button">Use address</button>
         </div>
         <div class="w-body" id="w-body"></div>
       </div>
@@ -641,6 +649,63 @@ import Layout from '../../layouts/Layout.astro';
       var HAX = { '0x1': 'ethereum', '0x2105': 'base', '0x38': 'bsc', '0xa4b1': 'arbitrum', '0x89': 'polygon' };
 
       var walletState = { address: null, chain: 'ethereum', chains: [], note: '' };
+
+      /* Provider discovery — EIP-6963 first (several wallets can announce at once),
+         then the legacy window.ethereum including its .providers array. Firefox on
+         Android cannot run the MetaMask extension, so this card also accepts a
+         pasted address; both paths read the same balances from public RPC. */
+      var announced = [];
+      var wiredProviders = [];
+      function walletProvider() {
+        var list = announced.slice();
+        if (!list.length && window.ethereum) {
+          list = Array.isArray(window.ethereum.providers) ? window.ethereum.providers.slice() : [window.ethereum];
+        }
+        var first = null;
+        for (var i = 0; i < list.length; i++) {
+          var p = list[i];
+          if (!p || typeof p.request !== 'function') continue;
+          if (!first) first = p;
+          var rdns = (p.providerInfo && p.providerInfo.rdns) || (p.isMetaMask ? 'io.metamask' : '');
+          if (/metamask/i.test(String(rdns))) return p;
+        }
+        return first;
+      }
+      function metaMaskLink() {
+        var hostPath = location.host + location.pathname + location.search;
+        return 'https://metamask.app.link/dapp/' + hostPath.replace(/^https?:\/\//, '');
+      }
+      function walletError(e) {
+        var code = e && e.code;
+        var m = String((e && e.message) || e || 'unknown error');
+        if (code === 4001 || /reject|denied|declined/i.test(m)) return 'MetaMask request was declined.';
+        if (code === -32002) return 'MetaMask already has a request open — open the extension, finish or dismiss it, then press Connect again.';
+        if (code === 4900 || /disconnected/i.test(m)) return 'MetaMask is disconnected. Open the extension, unlock it, then press Connect again.';
+        if (code === 4902 || /unrecognized chain|not added/i.test(m)) return 'That chain is not in MetaMask yet — approve the add-network prompt, then press Connect again.';
+        return 'MetaMask connect failed: ' + m;
+      }
+      function wireProvider(eth) {
+        if (!eth || typeof eth.on !== 'function' || wiredProviders.indexOf(eth) >= 0) return;
+        wiredProviders.push(eth);
+        eth.on('accountsChanged', function (accounts) {
+          walletState.address = (accounts && accounts[0]) || null;
+          saveWallet();
+          renderShell();
+          if (walletState.address) readBalances(); else walletBody('MetaMask is locked or no account is authorised.');
+        });
+        eth.on('chainChanged', function (cid) {
+          if (HAX[cid]) { walletState.chain = HAX[cid]; saveWallet(); renderShell(); }
+          readBalances();
+        });
+      }
+      window.addEventListener('eip6963:announceProvider', function (ev) {
+        var p = ev && ev.detail && ev.detail.provider;
+        if (!p || announced.indexOf(p) >= 0) return;
+        announced.push(p);
+        wireProvider(p);
+        if (!walletState.address && token) walletBody();
+      });
+      try { window.dispatchEvent(new Event('eip6963:requestProvider')); } catch (e) {}
       try {
         var savedW = JSON.parse(localStorage.getItem('hakster_wallet') || 'null');
         if (savedW && typeof savedW.address === 'string' && /^0x[0-9a-fA-F]{40}$/.test(savedW.address)) walletState.address = savedW.address;
@@ -664,9 +729,27 @@ import Layout from '../../layouts/Layout.astro';
 
       function walletBody(message) {
         if (!token) { $('w-body').innerHTML = '<p class="td-empty">Owner sign-in required.</p>'; return; }
-        $('w-body').innerHTML = walletState.address
-          ? '<p class="td-empty">Reading balances for ' + esc(shortAddr(walletState.address)) + '…</p>'
-          : '<p class="td-empty">Not connected. Connecting asks MetaMask for the public address only — balances are read by the server from public RPC. Nothing is signed, nothing is sent.</p>' + (message ? '<p class="td-sub">' + esc(message) + '</p>' : '');
+        if (walletState.address) {
+          $('w-body').innerHTML = '<p class="td-empty">Reading balances for ' + esc(shortAddr(walletState.address)) + '…</p>' + (message ? '<p class="td-sub">' + esc(message) + '</p>' : '');
+          return;
+        }
+        var hint = walletProvider() ? '' :
+          '<p class="td-sub">No MetaMask detected in this browser. On Android, Firefox cannot run the MetaMask extension — ' +
+          '<a class="w-link" href="' + esc(metaMaskLink()) + '" target="_blank" rel="noopener noreferrer">open this page in the MetaMask app ↗</a> ' +
+          'and connect there, or paste the address MetaMask shows for your account in the box above and press Use address. Both read the same balances.</p>';
+        $('w-body').innerHTML = '<p class="td-empty">Not connected. Connecting asks MetaMask for the public address only — balances are read by the server from public RPC. Nothing is signed, nothing is sent.</p>' + hint + (message ? '<p class="td-sub">' + esc(message) + '</p>' : '');
+      }
+
+      function useAddress(raw) {
+        var a = String(raw || '').trim();
+        if (!/^0x[0-9a-fA-F]{40}$/.test(a)) {
+          walletBody('That is not a wallet address. Paste the 0x… value MetaMask shows under your account name (40 hex characters after 0x).');
+          return;
+        }
+        walletState.address = a.toLowerCase();
+        saveWallet();
+        renderShell();
+        readBalances();
       }
 
       function renderWallet(d) {
@@ -720,7 +803,7 @@ import Layout from '../../layouts/Layout.astro';
       }
 
       async function ensureChain(chainKey) {
-        var eth = window.ethereum;
+        var eth = walletProvider();
         if (!eth) return;
         var hex = ({ ethereum: '0x1', base: '0x2105', bsc: '0x38', arbitrum: '0xa4b1', polygon: '0x89' })[chainKey];
         if (!hex) return;
@@ -742,16 +825,17 @@ import Layout from '../../layouts/Layout.astro';
       }
 
       async function connect() {
-        if (!window.ethereum) {
-          $('w-body').innerHTML = '<p class="td-empty">No MetaMask detected in this browser. Install the extension (or open this page in a browser that has it), then press Connect. This page reads the connected account only; it never asks for a private key or a seed phrase.</p>';
+        var eth = walletProvider();
+        if (!eth) {
+          walletBody('No MetaMask provider in this browser. Use “open this page in the MetaMask app” below, or paste your address above.');
           return;
         }
         $('w-connect').disabled = true;
         try {
-          var accounts = await window.ethereum.request({ method: 'eth_requestAccounts' });
-          if (!accounts || !accounts.length) throw new Error('no account authorised');
+          var accounts = await eth.request({ method: 'eth_requestAccounts' });
+          if (!accounts || !accounts.length) throw new Error('MetaMask returned no account');
           walletState.address = accounts[0];
-          var cid = await window.ethereum.request({ method: 'eth_chainId' }).catch(function () { return null; });
+          var cid = await eth.request({ method: 'eth_chainId' }).catch(function () { return null; });
           if (cid && HAX[cid]) walletState.chain = HAX[cid];
           saveWallet();
           renderShell();
@@ -759,8 +843,7 @@ import Layout from '../../layouts/Layout.astro';
           await ensureChain(walletState.chain);
           await readBalances();
         } catch (e) {
-          var m = String((e && e.message) || e || 'unknown error');
-          walletBody(/reject|denied/i.test(m) ? 'MetaMask request was declined.' : m);
+          walletBody(walletError(e));
         } finally {
           $('w-connect').disabled = false;
         }
@@ -776,18 +859,11 @@ import Layout from '../../layouts/Layout.astro';
           await ensureChain(walletState.chain);
           await readBalances();
         });
-        if (window.ethereum) {
-          window.ethereum.on && window.ethereum.on('accountsChanged', function (accounts) {
-            walletState.address = (accounts && accounts[0]) || null;
-            saveWallet();
-            renderShell();
-            if (walletState.address) readBalances(); else walletBody('MetaMask is locked or no account is authorised.');
-          });
-          window.ethereum.on && window.ethereum.on('chainChanged', function (cid) {
-            if (HAX[cid]) { walletState.chain = HAX[cid]; saveWallet(); renderShell(); }
-            readBalances();
-          });
-        }
+        $('w-use-addr').addEventListener('click', function () { useAddress($('w-addr').value); });
+        $('w-addr').addEventListener('keydown', function (e) {
+          if (e.key === 'Enter') { e.preventDefault(); useAddress($('w-addr').value); }
+        });
+        wireProvider(walletProvider());
       }
 
       async function loadChains() {
