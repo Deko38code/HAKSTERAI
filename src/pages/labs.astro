@@ -1,10 +1,784 @@
+---
+// Hakster Labs — interactive, self-contained security simulations.
+// Owner-only surface (same gate as /hack). Every "server" is a fake that runs
+// in the browser: nothing here touches the network, the host, or any real
+// system. The point is to teach the *class* of bug by letting you actually
+// trigger it against a simulated target.
+const haksterBuildId = typeof __HAKSTER_BUILD_ID__ !== 'undefined' ? __HAKSTER_BUILD_ID__ : '';
+---
+
 <!doctype html>
-<html lang="en">
+<html lang="en" data-hakster-build={haksterBuildId}>
   <head>
-    <meta charset="utf-8" />
-    <meta http-equiv="refresh" content="0;url=/hack" />
-    <title>Opening HaksterAI Labs</title>
-    <script>window.location.replace('/hack');</script>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="robots" content="noindex, nofollow" />
+    <title>Hakster Labs — interactive security simulations</title>
+    <link rel="icon" type="image/png" sizes="32x32" href="/logo-32.png" />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@300;400;500;600;700;800&display=swap" rel="stylesheet" />
+    <style>
+      :root{
+        --bg:#050507; --panel:#0b0b12; --panel2:#11111a; --line:#1e1e2e;
+        --txt:#e2e8f0; --muted:#8b93a7; --purple:#7c3aed; --green:#00ff41;
+        --emit:#34d399; --red:#f87171; --amber:#fbbf24; --blue:#60a5fa;
+      }
+      *{margin:0;padding:0;box-sizing:border-box}
+      html,body{width:100%;min-height:100%}
+      body{background:var(--bg);color:var(--txt);font-family:'JetBrains Mono',ui-monospace,monospace;line-height:1.5;overflow-x:hidden}
+      a{color:var(--purple);text-decoration:none}
+      a:hover{color:#a78bfa}
+      ::-webkit-scrollbar{width:9px;height:9px}
+      ::-webkit-scrollbar-track{background:#0a0a0f}
+      ::-webkit-scrollbar-thumb{background:#1e1e2e;border-radius:999px}
+      ::-webkit-scrollbar-thumb:hover{background:var(--purple)}
+
+      /* ── top nav ── */
+      #nav{position:sticky;top:0;z-index:50;height:48px;display:flex;align-items:center;justify-content:space-between;gap:10px;padding:0 14px;background:rgba(8,8,13,.94);border-bottom:1px solid var(--line);backdrop-filter:blur(8px)}
+      #nav .brand{display:flex;align-items:center;gap:8px;min-width:0}
+      #nav .brand img{width:24px;height:24px;border-radius:5px}
+      #nav .brand b{font-size:15px;font-weight:800;white-space:nowrap}
+      #nav .brand b .ai{color:var(--purple)}
+      #nav .links{display:flex;gap:16px;align-items:center;flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none}
+      #nav .links::-webkit-scrollbar{display:none}
+      #nav .links a{color:var(--muted);font-size:12.5px;font-weight:700;white-space:nowrap}
+      #nav .links a:hover{color:var(--txt)}
+      #nav .links a.active{color:var(--purple)}
+
+      /* ── hero ── */
+      .hero{padding:26px 18px 10px;max-width:1180px;margin:0 auto;width:100%}
+      .hero h1{font-size:clamp(20px,4vw,30px);font-weight:800;letter-spacing:-.01em}
+      .hero h1 .g{color:var(--green)}
+      .hero p{color:var(--muted);font-size:13px;margin-top:6px;max-width:760px}
+      .score{margin-top:14px;display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+      .score .bar{flex:1 1 200px;max-width:340px;height:8px;border-radius:999px;background:#15151f;overflow:hidden;border:1px solid var(--line)}
+      .score .bar > i{display:block;height:100%;width:0%;background:linear-gradient(90deg,var(--purple),var(--green));transition:width .3s}
+      .score .lbl{font-size:12px;color:var(--muted);white-space:nowrap}
+      .score .pts{color:var(--green);font-weight:800}
+
+      /* ── shell ── */
+      .shell{max-width:1180px;margin:0 auto;padding:10px 18px 40px;display:grid;grid-template-columns:290px minmax(0,1fr);gap:18px;align-items:start}
+      .side{position:sticky;top:64px;background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:10px;max-height:calc(100vh - 90px);overflow:auto}
+      .side h2{font-size:10px;letter-spacing:.14em;text-transform:uppercase;color:var(--muted);padding:6px 8px 8px}
+      .labitem{display:flex;gap:10px;align-items:center;width:100%;text-align:left;background:transparent;border:1px solid transparent;color:var(--txt);font-family:inherit;font-size:12.5px;padding:9px 9px;border-radius:9px;cursor:pointer;transition:.15s}
+      .labitem:hover{background:#14141f;border-color:var(--line)}
+      .labitem.active{background:#17122a;border-color:#3b2f66}
+      .labitem .dot{flex:0 0 16px;width:16px;height:16px;border-radius:50%;border:1px solid #3a3a52;display:grid;place-items:center;font-size:10px;color:#0a0a0f;background:transparent}
+      .labitem.done .dot{background:var(--green);border-color:var(--green)}
+      .labitem .nm{flex:1 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+      .labitem .df{font-size:9px;font-weight:800;letter-spacing:.06em;text-transform:uppercase;color:var(--muted)}
+      .labitem .df.easy{color:var(--emit)} .labitem .df.medium{color:var(--amber)} .labitem .df.hard{color:var(--red)}
+
+      /* ── main ── */
+      .main{min-width:0}
+      .card{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:16px}
+      .dash-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:12px}
+      .dcard{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:14px;cursor:pointer;transition:.15s;display:flex;flex-direction:column;gap:8px;min-width:0}
+      .dcard:hover{border-color:#3b2f66;background:#0f0f18;transform:translateY(-1px)}
+      .dcard .top{display:flex;justify-content:space-between;align-items:center;gap:8px}
+      .dcard h3{font-size:13.5px;font-weight:800}
+      .dcard .sum{font-size:11.5px;color:var(--muted);line-height:1.45;flex:1}
+      .dcard .foot{display:flex;justify-content:space-between;align-items:center;font-size:10.5px}
+      .donebadge{color:var(--green);font-weight:800}
+
+      /* lab view */
+      .lab-head{display:flex;justify-content:space-between;align-items:flex-start;gap:12px;flex-wrap:wrap}
+      .lab-head h2{font-size:19px;font-weight:800}
+      .chips{display:flex;gap:6px;flex-wrap:wrap;margin-top:6px}
+      .chip{font-size:9.5px;font-weight:800;letter-spacing:.06em;text-transform:uppercase;padding:3px 8px;border-radius:999px;border:1px solid var(--line);color:var(--muted)}
+      .chip.easy{color:var(--emit);border-color:#134e2e} .chip.medium{color:var(--amber);border-color:#4a3a10} .chip.hard{color:var(--red);border-color:#4a1515}
+      .pts-badge{font-size:11px;font-weight:800;color:var(--green);border:1px solid #134e2e;background:#0a1710;border-radius:999px;padding:5px 10px;white-space:nowrap}
+      .lab-summary{color:#c6cdda;font-size:13px;margin-top:12px}
+      .scenario{margin-top:12px;background:#0a0a11;border:1px dashed var(--line);border-radius:10px;padding:11px 12px;font-size:12px;color:var(--muted)}
+      .scenario b{color:var(--txt)}
+
+      .sim{margin-top:14px;border:1px solid var(--line);border-radius:12px;overflow:hidden;background:#080810}
+      .sim-bar{display:flex;align-items:center;gap:8px;background:#11111a;padding:8px 12px;font-size:11.5px;color:#a9b2c3;border-bottom:1px solid var(--line)}
+      .sim-bar .dots{display:flex;gap:5px}
+      .sim-bar .dots i{width:9px;height:9px;border-radius:50%;background:#33334a;display:block}
+      .sim-body{padding:14px}
+      .field{display:flex;flex-direction:column;gap:5px;margin-bottom:10px;min-width:0}
+      .field label{font-size:10.5px;letter-spacing:.06em;text-transform:uppercase;color:var(--muted)}
+      input[type=text],input[type=password],textarea,select{width:100%;background:#0c0c15;border:1px solid var(--line);border-radius:8px;color:var(--txt);font-family:inherit;font-size:13px;padding:9px 10px;outline:none;min-width:0}
+      input:focus,textarea:focus{border-color:var(--purple);box-shadow:0 0 0 2px #7c3aed33}
+      textarea{resize:vertical;min-height:64px;line-height:1.5}
+      .row{display:flex;gap:8px;flex-wrap:wrap;align-items:flex-end;min-width:0}
+      .row > .field{flex:1 1 140px}
+      button.btn{background:var(--purple);color:#fff;border:0;border-radius:8px;font-family:inherit;font-weight:800;font-size:12.5px;padding:10px 14px;cursor:pointer;transition:.15s;white-space:nowrap}
+      button.btn:hover{background:#6d28d9}
+      button.btn.ghost{background:#17172a;color:var(--txt);border:1px solid var(--line)}
+      button.btn.ghost:hover{background:#1f1f34;border-color:#3b2f66}
+      button.btn.green{background:var(--green);color:#04140a}
+      .out{margin-top:12px;background:#050509;border:1px solid var(--line);border-radius:8px;padding:11px;font-size:12.5px;white-space:pre-wrap;word-break:break-word;min-height:42px;color:#cdd5e3;overflow-x:auto}
+      .out .k{color:var(--green)} .out .r{color:var(--red)} .out .m{color:var(--muted)} .out .b{color:var(--blue)}
+      .qbox{font-size:11.5px;color:var(--muted);background:#0a0a11;border:1px solid var(--line);border-radius:8px;padding:9px;margin-top:10px;white-space:pre-wrap;word-break:break-word;overflow-x:auto}
+      .qbox code{color:var(--amber)}
+
+      .hints{margin-top:16px}
+      .hints button{background:#12121d;border:1px solid var(--line);color:var(--muted);font-family:inherit;font-size:11.5px;font-weight:700;padding:7px 12px;border-radius:8px;cursor:pointer}
+      .hints button:hover{color:var(--txt);border-color:#3b2f66}
+      .hints ol{margin:10px 0 0;padding-left:18px;color:#c6cdda;font-size:12.5px;display:none}
+      .hints ol.show{display:block}
+      .hints li{margin:6px 0}
+      .hints code{background:#171727;border:1px solid var(--line);border-radius:5px;padding:1px 6px;color:var(--green);font-size:12px;word-break:break-all}
+
+      .flagwin{margin-top:16px;border:1px solid #1f7a44;background:linear-gradient(180deg,#0a1a11,#07120c);border-radius:12px;padding:14px;display:none}
+      .flagwin.show{display:block;animation:pop .35s ease}
+      @keyframes pop{from{transform:scale(.97);opacity:0}to{transform:scale(1);opacity:1}}
+      .flagwin .t{font-size:11px;letter-spacing:.12em;text-transform:uppercase;color:var(--green);font-weight:800}
+      .flagwin .f{font-family:inherit;font-size:15px;font-weight:800;color:var(--green);margin-top:6px;word-break:break-all;text-shadow:0 0 10px #00ff4155}
+      .flagwin .d{font-size:12px;color:#9fb0a6;margin-top:6px}
+
+      .backbar{display:flex;justify-content:space-between;align-items:center;gap:10px;margin-bottom:12px;flex-wrap:wrap}
+      .backbar button{background:transparent;border:1px solid var(--line);color:var(--muted);font-family:inherit;font-size:12px;font-weight:700;padding:7px 12px;border-radius:8px;cursor:pointer}
+      .backbar button:hover{color:var(--txt);border-color:#3b2f66}
+
+      /* footer credit (CLAUDE.md §21) */
+      footer{padding:26px 18px 34px;text-align:center;border-top:1px solid var(--line);margin-top:10px}
+      .credit{display:inline-flex;flex-wrap:wrap;align-items:center;justify-content:center;gap:8px;max-width:100%;border:1px solid #00ff4140;background:#00ff410d;border-radius:999px;padding:7px 14px;font-size:12px;transition:.2s}
+      .credit:hover{border-color:#00ff4199;background:#00ff411a}
+      .credit .ph{font-weight:800;letter-spacing:.1em;color:var(--green)}
+      .credit .lnk{color:#8b93a7}
+      .credit:hover .lnk{color:#cbd5e1}
+      footer .own{margin-top:10px;font-size:11.5px;color:var(--muted)}
+      footer .own a{color:var(--green)}
+
+      .hidden{display:none !important}
+
+      /* ── responsive ── */
+      @media (max-width:900px){
+        .shell{grid-template-columns:minmax(0,1fr);padding:8px 12px 30px;gap:12px}
+        .side{position:static;max-height:none;display:flex;gap:8px;overflow-x:auto;padding:8px;scrollbar-width:thin}
+        .side h2{display:none}
+        .labitem{flex:0 0 auto;white-space:nowrap;border:1px solid var(--line)}
+        .labitem .nm{max-width:150px}
+        .labitem .df{display:none}
+        #nav{height:auto;flex-wrap:wrap;padding:8px 12px;gap:8px}
+        #nav .links{gap:12px;width:100%;justify-content:flex-start;padding-bottom:2px}
+        .hero{padding:18px 12px 8px}
+      }
+      @media (max-width:420px){
+        #nav .brand b{font-size:13px}
+        #nav .links a{font-size:11.5px}
+        .card{padding:12px}
+        .sim-body{padding:11px}
+        .lab-head h2{font-size:16.5px}
+        .dash-grid{grid-template-columns:minmax(0,1fr)}
+      }
+    </style>
   </head>
-  <body><a href="/hack">Continue to HaksterAI Labs</a></body>
+  <body>
+    <div id="nav">
+      <div class="brand">
+        <a href="/"><img src="/logo-192.png" alt="haksterAi" /></a>
+        <a href="/" style="color:inherit"><b>Hakster<span class="ai">AI</span></b></a>
+      </div>
+      <div class="links">
+        <a href="/">🏠 Home</a>
+        <a href="/terminal">⌨️ Terminal</a>
+        <a href="/hack">🛡 Security Center</a>
+        <a href="/build">💬 Chat</a>
+        <a class="active" href="/labs">🧪 Labs</a>
+        <a href="/dashboard">📊 Dashboard</a>
+      </div>
+    </div>
+
+    <section class="hero">
+      <h1>Hakster <span class="g">Labs</span></h1>
+      <p>Interactive security simulations. Every target below is a fake app that runs entirely in your browser —
+        nothing is sent anywhere and no real system is touched. Break the simulated target, capture the flag, learn the class of bug.</p>
+      <div class="score">
+        <div class="bar"><i id="score-bar"></i></div>
+        <span class="lbl"><span id="score-done">0</span>/<span id="score-total">8</span> labs · <span class="pts" id="score-pts">0</span> pts</span>
+        <button class="btn ghost" id="reset-all" style="padding:6px 10px;font-size:11px">Reset progress</button>
+      </div>
+    </section>
+
+    <div class="shell">
+      <aside class="side" id="side" aria-label="Labs list"></aside>
+      <main class="main" id="main"></main>
+    </div>
+
+    <footer>
+      <a class="credit" href="https://phantomide.com/" target="_blank" rel="noopener noreferrer" aria-label="Built and powered by Phantom IDE. Visit phantomide.com.">
+        <span aria-hidden="true" style="color:#00ff41;filter:drop-shadow(0 0 6px rgba(0,255,65,.8))">&#128123;</span>
+        <span style="color:#8b93a7">Built and powered by</span>
+        <span class="ph">PHANTOM IDE</span>
+        <span class="lnk">phantomide.com ↗</span>
+      </a>
+      <p class="own">HaksterAI — Powered by <a href="https://phantomide.com/" target="_blank" rel="noopener noreferrer">PhantomIDE.com</a></p>
+    </footer>
+
+    <!-- Owner gate: identical behaviour to /hack. Non-owner → /build. -->
+    <script is:inline>
+      (function () {
+        var token = localStorage.getItem('hakster_google_token') || localStorage.getItem('hakster_api_key');
+        var authParam = new URLSearchParams(window.location.search).get('google_auth');
+        if (!token && !authParam) {
+          window.location.href = '/?signin=1&redirect=' + encodeURIComponent(window.location.pathname);
+        }
+      })();
+      setTimeout(function () {
+        var token = localStorage.getItem('hakster_google_token') || localStorage.getItem('hakster_api_key');
+        if (!token) return;
+        var apiBase = window.location.port === '4321' ? 'http://localhost:3579' : '';
+        fetch(apiBase + '/api/auth/me', { headers: { 'x-api-key': token } })
+          .then(function (res) {
+            if (res.status === 401) {
+              window.location.href = '/?signin=1&redirect=' + encodeURIComponent(window.location.pathname);
+              return;
+            }
+            if (!res.ok) return;
+            return res.json().catch(function () { return null; });
+          })
+          .then(function (data) {
+            if (data && data.user && !data.user.is_owner) window.location.replace('/build');
+          })
+          .catch(function () {});
+      }, 1500);
+    </script>
+
+    <!-- Labs engine (in-line so globals used by injected payloads resolve). -->
+    <script is:inline>
+    (function () {
+      'use strict';
+
+      /* ───────────────────────── lab catalogue ───────────────────────── */
+      var LABS = [
+        {
+          id: 'xss-reflected', title: 'Reflected XSS', tag: 'Web', diff: 'easy', points: 10,
+          flag: 'HKS{xss_reflected_d03}',
+          summary: 'A search box echoes your query straight back into the page. Make it execute code.',
+          scenario: '<b>Acme Store</b> has a product search at <b>/search?q=</b>. The query is written back into the results page with no encoding. Get JavaScript to run in the victim’s browser.',
+          hints: [
+            'Anything you type is placed into the page as HTML, not text.',
+            'An <code>img</code> with a broken <code>src</code> fires <code>onerror</code>.',
+            'Try: <code>&lt;img src=x onerror=__labXss()&gt;</code>'
+          ],
+          mount: function (el, win) {
+            el.innerHTML =
+              '<div class="sim"><div class="sim-bar"><span class="dots"><i></i><i></i><i></i></span> acme-store.test — /search</div>' +
+              '<div class="sim-body">' +
+              '<form id="xs-f" class="row"><div class="field" style="flex:1 1 220px"><label>Search products</label>' +
+              '<input id="xs-q" type="text" placeholder="e.g. shoes" autocomplete="off" spellcheck="false"></div>' +
+              '<button class="btn" type="submit">Search</button></form>' +
+              '<div class="out" id="xs-out"><span class="m">Enter a search term to see results.</span></div>' +
+              '</div></div>';
+            var f = el.querySelector('#xs-f'), q = el.querySelector('#xs-q'), out = el.querySelector('#xs-out');
+            f.addEventListener('submit', function (e) {
+              e.preventDefault();
+              var v = q.value || '';
+              // VULNERABLE BY DESIGN: raw HTML interpolation.
+              out.innerHTML = 'Results for <b>“' + v + '”</b> — 0 products found.';
+            });
+            window.__labXss = function () { win(); };
+          },
+          cleanup: function () { try { delete window.__labXss; } catch (e) { window.__labXss = undefined; } }
+        },
+        {
+          id: 'xss-stored', title: 'Stored XSS', tag: 'Web', diff: 'easy', points: 10,
+          flag: 'HKS{xss_stored_4f1}',
+          summary: 'A guestbook saves your message and shows it to every visitor. Plant a payload that runs for them.',
+          scenario: '<b>Acme Guestbook</b> stores each message and renders the whole board unescaped. Anything you submit executes for every visitor who loads the page — including the admin who reviews new entries.',
+          hints: [
+            'Your message is stored and rendered with <code>innerHTML</code> for everyone.',
+            'A payload that runs on load: <code>&lt;img src=x onerror=__labStored()&gt;</code>',
+            'Post it, then it executes when the board re-renders.'
+          ],
+          mount: function (el, win) {
+            var msgs = [{ n: 'visitor', m: 'Great store!' }];
+            el.innerHTML =
+              '<div class="sim"><div class="sim-bar"><span class="dots"><i></i><i></i><i></i></span> acme-store.test — /guestbook</div>' +
+              '<div class="sim-body">' +
+              '<form id="gb-f"><div class="row"><div class="field" style="flex:1 1 120px"><label>Name</label><input id="gb-n" type="text" placeholder="anon" autocomplete="off"></div></div>' +
+              '<div class="field"><label>Message</label><textarea id="gb-m" placeholder="Say hi…"></textarea></div>' +
+              '<button class="btn" type="submit">Post message</button></form>' +
+              '<div class="out" id="gb-out" style="background:#0b0b14"></div>' +
+              '</div></div>';
+            var f = el.querySelector('#gb-f'), n = el.querySelector('#gb-n'), m = el.querySelector('#gb-m'), out = el.querySelector('#gb-out');
+            function paint() {
+              var html = '';
+              for (var i = 0; i < msgs.length; i++) {
+                // VULNERABLE BY DESIGN: message body interpolated raw.
+                html += '<div style="border-bottom:1px solid #1e1e2e;padding:7px 0"><b style="color:#60a5fa">' +
+                  msgs[i].n.replace(/[<>&]/g, function (c) { return { '<': '&lt;', '>': '&gt;', '&': '&amp;' }[c]; }) +
+                  '</b>: ' + msgs[i].m + '</div>';
+              }
+              out.innerHTML = html;
+            }
+            f.addEventListener('submit', function (e) {
+              e.preventDefault();
+              msgs.push({ n: (n.value || 'anon'), m: (m.value || '') });
+              m.value = '';
+              paint();
+            });
+            paint();
+            window.__labStored = function () { win(); };
+          },
+          cleanup: function () { try { delete window.__labStored; } catch (e) { window.__labStored = undefined; } }
+        },
+        {
+          id: 'sqli-login', title: 'SQL Injection — Login Bypass', tag: 'Web', diff: 'medium', points: 15,
+          flag: 'HKS{sqli_auth_bypass_c7}',
+          summary: 'A login form concatenates your input into a SQL query. Log in as admin without the password.',
+          scenario: '<b>Acme Admin</b> builds its login query by string concatenation. The target account is <b>admin</b>. You do not know the password — make the WHERE clause true anyway.',
+          hints: [
+            'The whole thing is one string: <code>username = \'…\' AND password = \'…\'</code>',
+            'A SQL comment (<code>-- </code>) truncates the rest of the query.',
+            'Username: <code>admin\' -- </code> …or use a tautology: <code>\' OR 1=1 -- </code>'
+          ],
+          mount: function (el, win) {
+            el.innerHTML =
+              '<div class="sim"><div class="sim-bar"><span class="dots"><i></i><i></i><i></i></span> acme-admin.test — /login</div>' +
+              '<div class="sim-body">' +
+              '<form id="sq-f"><div class="row"><div class="field"><label>Username</label><input id="sq-u" type="text" autocomplete="off" spellcheck="false"></div>' +
+              '<div class="field"><label>Password</label><input id="sq-p" type="text" autocomplete="off" spellcheck="false"></div></div>' +
+              '<button class="btn" type="submit">Log in</button></form>' +
+              '<div class="qbox" id="sq-q"><span class="m">Query preview appears here.</span></div>' +
+              '<div class="out" id="sq-out"><span class="m">Awaiting credentials…</span></div>' +
+              '</div></div>';
+            var f = el.querySelector('#sq-f'), u = el.querySelector('#sq-u'), p = el.querySelector('#sq-p'),
+                qb = el.querySelector('#sq-q'), out = el.querySelector('#sq-out');
+
+            // Column values of the row being tested (the admin account).
+            var COLS = { username: 'admin', user: 'admin', password: 'SuperSecret123', pass: 'SuperSecret123' };
+
+            function operand(tok) {
+              tok = tok.trim();
+              while (tok.length > 1 && tok[0] === '(' && tok[tok.length - 1] === ')') tok = tok.slice(1, -1).trim();
+              if (/^'.*'$/.test(tok) || /^".*"$/.test(tok)) return tok.slice(1, -1);
+              if (/^-?\d+(\.\d+)?$/.test(tok)) return Number(tok);
+              var k = tok.toLowerCase();
+              if (Object.prototype.hasOwnProperty.call(COLS, k)) return COLS[k];
+              if (k === 'true') return true; if (k === 'false') return false;
+              return tok;
+            }
+            function term(t) {
+              var i = t.indexOf('=');
+              if (i < 0) return false;
+              return String(operand(t.slice(0, i))) === String(operand(t.slice(i + 1)));
+            }
+            function group(g) { return g.split(/\s+and\s+/i).every(term); }
+            function clause(c) { return c.split(/\s+or\s+/i).some(group); }
+
+            f.addEventListener('submit', function (e) {
+              e.preventDefault();
+              var U = u.value || '', P = p.value || '';
+              var raw = "username = '" + U + "' AND password = '" + P + "'";
+              qb.innerHTML = 'WHERE <code>' + raw.replace(/[<>&]/g, function (c) { return { '<': '&lt;', '>': '&gt;', '&': '&amp;' }[c]; }) + '</code>';
+              // Strip comments the way the naive backend's SQL engine would.
+              var effective = raw.replace(/\/\*[\s\S]*?\*\//g, '').replace(/--[^\n]*/g, '').replace(/#[^\n]*/g, '');
+              var ok = false;
+              try { ok = clause(effective); } catch (err) { ok = false; }
+              if (ok) {
+                out.innerHTML = '<span class="k">✔ Login accepted — session: admin</span>\n' +
+                  '<span class="m">Welcome back, administrator. Secret record unlocked.</span>\n' +
+                  '<span class="k">' + LAB_FIND('sqli-login').flag + '</span>';
+                win();
+              } else {
+                out.innerHTML = '<span class="r">✖ Invalid credentials.</span>';
+              }
+            });
+          }
+        },
+        {
+          id: 'cmd-injection', title: 'Command Injection', tag: 'Web', diff: 'medium', points: 15,
+          flag: 'HKS{cmd_injection_r00t}',
+          summary: 'A ping tool passes your host straight to the shell. Read a file that was never meant for you.',
+          scenario: '<b>Net Tool</b> lets staff ping a host. The server runs <code>ping -c 1 &lt;your-input&gt;</code> through a shell. There is a <b>flag.txt</b> in the working directory. Make the shell run a second command.',
+          hints: [
+            'Shell metacharacters separate commands: <code>;</code> <code>&amp;&amp;</code> <code>|</code>',
+            'Try: <code>127.0.0.1; cat flag.txt</code>',
+            'Command substitution also works: <code>$(cat flag.txt)</code>'
+          ],
+          mount: function (el, win) {
+            el.innerHTML =
+              '<div class="sim"><div class="sim-bar"><span class="dots"><i></i><i></i><i></i></span> net-tool.test — /ping</div>' +
+              '<div class="sim-body">' +
+              '<form id="ci-f" class="row"><div class="field" style="flex:1 1 220px"><label>Host to ping</label>' +
+              '<input id="ci-h" type="text" placeholder="127.0.0.1" autocomplete="off" spellcheck="false"></div>' +
+              '<button class="btn" type="submit">Ping</button></form>' +
+              '<div class="qbox" id="ci-c"><span class="m">Command preview…</span></div>' +
+              '<div class="out" id="ci-out" style="font-family:inherit;min-height:70px"><span class="m">No output yet.</span></div>' +
+              '</div></div>';
+            var f = el.querySelector('#ci-f'), h = el.querySelector('#ci-h'), c = el.querySelector('#ci-c'), out = el.querySelector('#ci-out');
+            var FLAG = LAB_FIND('cmd-injection').flag;
+            function oneterm(cmd) {
+              cmd = cmd.trim();
+              if (!cmd) return '';
+              if (/^ping\b/.test(cmd)) {
+                var arg = cmd.replace(/^ping\b/, '').replace(/-[A-Za-z]+(\s+\d+)?/g, '').trim();
+                return 'PING ' + (arg || '127.0.0.1') + ' ... 64 bytes from ' + (arg || '127.0.0.1') + ': icmp_seq=1 ttl=64 time=0.041 ms\n--- 1 packets transmitted, 1 received ---';
+              }
+              if (/^cat\b/.test(cmd)) {
+                var farg = cmd.replace(/^cat\b/, '').trim().replace(/^['"]|['"]$/g, '');
+                if (/flag/i.test(farg)) return FLAG;
+                if (/passwd/.test(farg)) return 'root:x:0:0:root:/root:/bin/bash\ndaemon:x:1:1:daemon:/usr/sbin:/usr/sbin/nologin';
+                return 'cat: ' + farg + ': No such file or directory';
+              }
+              if (/^(id|whoami)\b/.test(cmd)) return 'uid=33(www-data) gid=33(www-data) groups=33(www-data)';
+              if (/^ls\b/.test(cmd)) return 'index.js  node_modules  package.json  server.log  flag.txt';
+              if (/^(uname)\b/.test(cmd)) return 'Linux net-tool 6.1.0 x86_64 GNU/Linux';
+              return 'sh: ' + cmd.split(/\s+/)[0] + ': command not found';
+            }
+            function run(cmd) {
+              var segs = cmd.split(/\|\||&&|;|\n|\|/);
+              var lines = [];
+              for (var i = 0; i < segs.length; i++) {
+                var s = segs[i].trim();
+                if (!s) continue;
+                var sub = s.match(/\$\(([^)]+)\)|`([^`]+)`/);
+                if (sub) { lines.push(oneterm(sub[1] || sub[2])); continue; }
+                lines.push(oneterm(s));
+              }
+              return lines.join('\n');
+            }
+            f.addEventListener('submit', function (e) {
+              e.preventDefault();
+              var host = h.value || '';
+              var cmd = 'ping -c 1 ' + host;
+              c.innerHTML = '$ <code>' + cmd.replace(/[<>&]/g, function (ch) { return { '<': '&lt;', '>': '&gt;', '&': '&amp;' }[ch]; }) + '</code>';
+              var res = run(cmd);
+              var got = res.indexOf(FLAG) >= 0;
+              out.textContent = res || '(no output)';
+              if (got) win();
+            });
+          }
+        },
+        {
+          id: 'idor', title: 'IDOR — Insecure Direct Object Reference', tag: 'Web', diff: 'easy', points: 10,
+          flag: 'HKS{idor_object_access_9a}',
+          summary: 'A profile API trusts the id you send. Read a record that belongs to someone else.',
+          scenario: '<b>Acme Profiles</b> serves <code>/api/profile/{id}</code> to any logged-in user and only checks that you are signed in — not that the record is yours. You are account <b>1003</b>. The admin is <b>1001</b>.',
+          hints: [
+            'Your own id is 1003. The endpoint does not verify ownership.',
+            'Change the id in the request to 1001.',
+            'Request <code>GET /api/profile/1001</code>.'
+          ],
+          mount: function (el, win) {
+            var PROFILES = {
+              '1001': { id: 1001, name: 'root', role: 'admin', email: 'root@acme.test', secret: LAB_FIND('idor').flag },
+              '1002': { id: 1002, name: 'alice', role: 'user', email: 'alice@acme.test', secret: 'nothing here' },
+              '1003': { id: 1003, name: 'you', role: 'user', email: 'you@acme.test', secret: 'nothing here' }
+            };
+            el.innerHTML =
+              '<div class="sim"><div class="sim-bar"><span class="dots"><i></i><i></i><i></i></span> acme-profiles.test — session: user#1003</div>' +
+              '<div class="sim-body">' +
+              '<div class="field" style="max-width:360px"><label>Request path</label><input id="id-p" type="text" value="/api/profile/1003" autocomplete="off" spellcheck="false"></div>' +
+              '<button class="btn" id="id-go" type="button">Send GET</button>' +
+              '<div class="out" id="id-out"><span class="m">Send a request to /api/profile/{id}.</span></div>' +
+              '</div></div>';
+            var p = el.querySelector('#id-p'), go = el.querySelector('#id-go'), out = el.querySelector('#id-out');
+            function send() {
+              var path = (p.value || '').trim();
+              var m = path.match(/\/api\/profile\/(\d+)/);
+              if (!m) { out.innerHTML = '<span class="r">404 Not Found</span>'; return; }
+              var id = m[1];
+              var rec = PROFILES[id];
+              if (!rec) { out.innerHTML = '<span class="r">404 Not Found</span> — no such object.'; return; }
+              out.textContent = 'HTTP/1.1 200 OK\nContent-Type: application/json\n\n' + JSON.stringify(rec, null, 2);
+              if (id === '1001') win();
+            }
+            go.addEventListener('click', send);
+            p.addEventListener('keydown', function (e) { if (e.key === 'Enter') send(); });
+          }
+        },
+        {
+          id: 'path-traversal', title: 'Path Traversal', tag: 'Web', diff: 'medium', points: 15,
+          flag: 'HKS{path_traversal_z2}',
+          summary: 'A file download joins your filename onto a directory without sanitising “..”. Escape the directory.',
+          scenario: '<b>Acme Files</b> serves <code>/download?file=</code> from <code>/var/www/files/</code>. The filename is concatenated onto the base path and passed to the disk read. A <b>flag.txt</b> sits at the filesystem root.',
+          hints: [
+            'The base path is <code>/var/www/files</code>. Each <code>../</code> goes up one directory.',
+            'You need three levels up to reach <code>/</code>.',
+            'Try: <code>../../../flag.txt</code>'
+          ],
+          mount: function (el, win) {
+            el.innerHTML =
+              '<div class="sim"><div class="sim-bar"><span class="dots"><i></i><i></i><i></i></span> acme-files.test — /download</div>' +
+              '<div class="sim-body">' +
+              '<form id="pt-f" class="row"><div class="field" style="flex:1 1 240px"><label>file</label>' +
+              '<input id="pt-p" type="text" value="invoice-2026.pdf" autocomplete="off" spellcheck="false"></div>' +
+              '<button class="btn" type="submit">Download</button></form>' +
+              '<div class="qbox" id="pt-q"><span class="m">Resolved path…</span></div>' +
+              '<div class="out" id="pt-out"><span class="m">No file requested.</span></div>' +
+              '</div></div>';
+            var f = el.querySelector('#pt-f'), p = el.querySelector('#pt-p'), q = el.querySelector('#pt-q'), out = el.querySelector('#pt-out');
+            var BASE = '/var/www/files';
+            var FLAG = LAB_FIND('path-traversal').flag;
+            function resolve(base, name) {
+              var full = base + '/' + name;
+              var parts = full.split('/'), stack = [];
+              for (var i = 0; i < parts.length; i++) {
+                var s = parts[i];
+                if (s === '' || s === '.') continue;
+                if (s === '..') { stack.pop(); } else { stack.push(s); }
+              }
+              return '/' + stack.join('/');
+            }
+            f.addEventListener('submit', function (e) {
+              e.preventDefault();
+              var raw = p.value || '';
+              var name = raw;
+              try { name = decodeURIComponent(raw); } catch (err) { /* keep raw */ }
+              var resolved = resolve(BASE, name);
+              q.innerHTML = 'Reading <code>' + resolved.replace(/[<>&]/g, function (ch) { return { '<': '&lt;', '>': '&gt;', '&': '&amp;' }[ch]; }) + '</code>';
+              if (resolved === '/flag.txt') {
+                out.textContent = FLAG;
+                win();
+              } else if (resolved === '/etc/passwd') {
+                out.textContent = 'root:x:0:0:root:/root:/bin/bash\nwww-data:x:33:33:www-data:/var/www:/usr/sbin/nologin';
+              } else if (resolved.indexOf(BASE + '/') === 0) {
+                out.textContent = '[PDF] ' + resolved.split('/').pop() + ' — 41,204 bytes';
+              } else {
+                out.innerHTML = '<span class="r">404 — no such file.</span>';
+              }
+            });
+          }
+        },
+        {
+          id: 'jwt-none', title: 'JWT — “alg: none” Forgery', tag: 'Auth', diff: 'hard', points: 25,
+          flag: 'HKS{jwt_alg_none_b3}',
+          summary: 'A token verifier trusts the algorithm the token declares. Forge an admin token with no signature.',
+          scenario: '<b>Acme Portal</b> validates your session JWT. It reads <code>alg</code> from the token header, and when that value is <code>none</code> it accepts the payload without checking a signature. Escalate your <code>role</code> to <code>admin</code>.',
+          hints: [
+            'A JWT is <code>base64url(header) + "." + base64url(payload) + "." + signature</code>.',
+            'Set <code>"alg":"none"</code> in the header and <code>"role":"admin"</code> in the payload.',
+            'Leave the signature empty (the token ends with a trailing dot).'
+          ],
+          mount: function (el, win) {
+            var guestHeader = { alg: 'HS256', typ: 'JWT' };
+            var guestPayload = { sub: 'guest', role: 'user', iat: 1766000000 };
+            el.innerHTML =
+              '<div class="sim"><div class="sim-bar"><span class="dots"><i></i><i></i><i></i></span> acme-portal.test — /admin (session)</div>' +
+              '<div class="sim-body">' +
+              '<div class="row"><div class="field" style="flex:1 1 200px"><label>Header (JSON)</label><textarea id="j-h" spellcheck="false"></textarea></div>' +
+              '<div class="field" style="flex:1 1 200px"><label>Payload (JSON)</label><textarea id="j-p" spellcheck="false"></textarea></div></div>' +
+              '<div class="qbox" id="j-token"><span class="m">Token…</span></div>' +
+              '<button class="btn" id="j-go" type="button">Send to /admin</button>' +
+              '<div class="out" id="j-out"><span class="m">No request sent.</span></div>' +
+              '</div></div>';
+            var h = el.querySelector('#j-h'), p = el.querySelector('#j-p'), tok = el.querySelector('#j-token'), go = el.querySelector('#j-go'), out = el.querySelector('#j-out');
+            h.value = JSON.stringify(guestHeader);
+            p.value = JSON.stringify(guestPayload);
+            function b64u(obj) {
+              var s = JSON.stringify(obj);
+              return btoa(unescape(encodeURIComponent(s))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+            }
+            function preview() {
+              var t;
+              try { t = b64u(JSON.parse(h.value)) + '.' + b64u(JSON.parse(p.value)) + '.' + 'ZmFrZXNpZw'; }
+              catch (e) { t = '(invalid JSON)'; }
+              tok.innerHTML = '<span class="m">Authorization: Bearer</span> <code style="word-break:break-all">' + t.replace(/[<>&]/g, function (c) { return { '<': '&lt;', '>': '&gt;', '&': '&amp;' }[c]; }) + '</code>';
+            }
+            h.addEventListener('input', preview); p.addEventListener('input', preview); preview();
+            go.addEventListener('click', function () {
+              var hd, pl;
+              try { hd = JSON.parse(h.value); pl = JSON.parse(p.value); }
+              catch (e) { out.innerHTML = '<span class="r">✖ Malformed token — header/payload must be JSON.</span>'; return; }
+              var alg = String(hd.alg || '').toLowerCase();
+              if (alg === 'none') {
+                if (pl.role === 'admin') {
+                  out.innerHTML = '<span class="k">✔ Token accepted (alg=none, signature not checked)</span>\n' +
+                    '<span class="m">role=admin — admin console unlocked.</span>\n<span class="k">' + LAB_FIND('jwt-none').flag + '</span>';
+                  win();
+                } else {
+                  out.innerHTML = '<span class="r">✖ 200 OK — but role=' + (pl.role || 'none') + ', access denied.</span>';
+                }
+              } else {
+                out.innerHTML = '<span class="r">✖ Invalid signature — you cannot sign for HS256 without the key.</span>';
+              }
+            });
+          }
+        },
+        {
+          id: 'ssrf', title: 'SSRF — Cloud Metadata', tag: 'Web', diff: 'hard', points: 25,
+          flag: 'HKS{ssrf_metadata_6e}',
+          summary: 'A URL fetcher blocks “localhost” but forgets the cloud metadata address. Read the internal secret.',
+          scenario: '<b>Acme Thumbs</b> fetches remote images server-side. Its blocklist covers <code>localhost</code> and <code>127.0.0.1</code> — but not the link-local cloud metadata service at <b>169.254.169.254</b>, which holds credentials.',
+          hints: [
+            'The blocklist only knows <code>localhost</code> / <code>127.0.0.1</code>.',
+            'Cloud metadata lives at <code>169.254.169.254</code>.',
+            'Try: <code>http://169.254.169.254/latest/meta-data/iam/security-credentials/flag</code>'
+          ],
+          mount: function (el, win) {
+            el.innerHTML =
+              '<div class="sim"><div class="sim-bar"><span class="dots"><i></i><i></i><i></i></span> acme-thumbs.test — /fetch</div>' +
+              '<div class="sim-body">' +
+              '<form id="ss-f" class="row"><div class="field" style="flex:1 1 260px"><label>Image URL</label>' +
+              '<input id="ss-u" type="text" placeholder="https://example.com/cat.png" autocomplete="off" spellcheck="false"></div>' +
+              '<button class="btn" type="submit">Fetch</button></form>' +
+              '<div class="out" id="ss-out"><span class="m">No URL fetched.</span></div>' +
+              '</div></div>';
+            var f = el.querySelector('#ss-f'), u = el.querySelector('#ss-u'), out = el.querySelector('#ss-out');
+            var FLAG = LAB_FIND('ssrf').flag;
+            f.addEventListener('submit', function (e) {
+              e.preventDefault();
+              var url = (u.value || '').trim();
+              var host, path;
+              try { var U = new URL(url); host = U.hostname.toLowerCase(); path = U.pathname + U.search; }
+              catch (err) { out.innerHTML = '<span class="r">Invalid URL.</span>'; return; }
+              var blocked = host === 'localhost' || host === '127.0.0.1' || host === '::1' || host === '[::1]' ||
+                /^10\./.test(host) || /^192\.168\./.test(host) || /^172\.(1[6-9]|2\d|3[01])\./.test(host) || /\.internal$/.test(host);
+              if (blocked) { out.innerHTML = '<span class="r">✖ Blocked:</span> internal address is not allowed by the fetcher.'; return; }
+              var isMetadata = host === '169.254.169.254' || host === '0.0.0.0' || host === '2852039166';
+              if (isMetadata && /meta-data|security-credentials|flag/i.test(path)) {
+                out.textContent = FLAG + '\n\n# cloud metadata response (link-local — never meant to be reachable)';
+                win();
+              } else if (isMetadata) {
+                out.textContent = 'ami-id: i-0hks\ninstance-type: t3.micro\n# metadata reachable — try the security-credentials path';
+              } else {
+                out.textContent = '200 OK · ' + host + '\nfetched image (image/png, 3.4 kB)';
+              }
+            });
+          }
+        }
+      ];
+
+      /* ───────────────────────── state ───────────────────────── */
+      var STORE_KEY = 'hakster_labs_progress_v1';
+      var done = {};
+      try { done = JSON.parse(localStorage.getItem(STORE_KEY) || '{}') || {}; } catch (e) { done = {}; }
+      var currentId = null;
+
+      function LAB_FIND(id) { for (var i = 0; i < LABS.length; i++) if (LABS[i].id === id) return LABS[i]; return null; }
+      window.LAB_FIND = LAB_FIND;
+
+      function saveProgress() { try { localStorage.setItem(STORE_KEY, JSON.stringify(done)); } catch (e) {} }
+      function totalPoints() { var t = 0; for (var i = 0; i < LABS.length; i++) t += (done[LABS[i].id] ? LABS[i].points : 0); return t; }
+      function doneCount() { var n = 0; for (var i = 0; i < LABS.length; i++) if (done[LABS[i].id]) n++; return n; }
+
+      function esc(s) { return String(s).replace(/[<>&]/g, function (c) { return { '<': '&lt;', '>': '&gt;', '&': '&amp;' }[c]; }); }
+
+      /* ───────────────────────── scoreboard ───────────────────────── */
+      function paintScore() {
+        var d = doneCount(), n = LABS.length, pct = Math.round((d / n) * 100);
+        document.getElementById('score-done').textContent = d;
+        document.getElementById('score-total').textContent = n;
+        document.getElementById('score-pts').textContent = totalPoints();
+        document.getElementById('score-bar').style.width = pct + '%';
+        var side = document.getElementById('side');
+        var items = side.querySelectorAll('.labitem');
+        for (var i = 0; i < items.length; i++) {
+          var id = items[i].getAttribute('data-id');
+          items[i].classList.toggle('done', !!done[id]);
+          var dEl = items[i].querySelector('.dot');
+          if (dEl) dEl.textContent = done[id] ? '✓' : '';
+        }
+      }
+
+      function buildSidebar() {
+        var side = document.getElementById('side');
+        var html = '<h2>Labs</h2>';
+        for (var i = 0; i < LABS.length; i++) {
+          var L = LABS[i];
+          html += '<button class="labitem" data-id="' + L.id + '" type="button">' +
+            '<span class="dot"></span>' +
+            '<span class="nm">' + esc(L.title) + '</span>' +
+            '<span class="df ' + L.diff + '">' + L.diff + '</span></button>';
+        }
+        side.innerHTML = html;
+        side.querySelectorAll('.labitem').forEach(function (b) {
+          b.addEventListener('click', function () { openLab(b.getAttribute('data-id')); });
+        });
+        paintScore();
+      }
+
+      /* ───────────────────────── dashboard ───────────────────────── */
+      function renderDashboard() {
+        currentId = null;
+        if (window.__labActiveCleanup) { try { window.__labActiveCleanup(); } catch (e) {} window.__labActiveCleanup = null; }
+        var main = document.getElementById('main');
+        var html = '<div class="card" style="margin-bottom:14px"><div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap">' +
+          '<div><div style="font-weight:800;font-size:14px">Choose a target</div>' +
+          '<div style="color:var(--muted);font-size:12px;margin-top:3px">' + LABS.length + ' simulations · all client-side · capture the flag in each.</div></div>' +
+          '<div class="pts-badge">' + doneCount() + '/' + LABS.length + ' solved</div></div></div>' +
+          '<div class="dash-grid">';
+        for (var i = 0; i < LABS.length; i++) {
+          var L = LABS[i];
+          html += '<button class="dcard" data-id="' + L.id + '" type="button" style="text-align:left;font-family:inherit;color:inherit">' +
+            '<div class="top"><h3>' + esc(L.title) + '</h3>' + (done[L.id] ? '<span class="donebadge">✓</span>' : '') + '</div>' +
+            '<div class="chips"><span class="chip ' + L.diff + '">' + L.diff + '</span><span class="chip">' + esc(L.tag) + '</span></div>' +
+            '<div class="sum">' + esc(L.summary) + '</div>' +
+            '<div class="foot"><span style="color:var(--muted)">' + L.points + ' pts</span><span style="color:var(--purple);font-weight:800">Open →</span></div>' +
+            '</button>';
+        }
+        html += '</div>';
+        main.innerHTML = html;
+        main.querySelectorAll('.dcard').forEach(function (b) {
+          b.addEventListener('click', function () { openLab(b.getAttribute('data-id')); });
+        });
+      }
+
+      /* ───────────────────────── lab view ───────────────────────── */
+      function openLab(id) {
+        var L = LAB_FIND(id);
+        if (!L) return;
+        if (window.__labActiveCleanup) { try { window.__labActiveCleanup(); } catch (e) {} window.__labActiveCleanup = null; }
+        currentId = id;
+        var main = document.getElementById('main');
+        var hints = '';
+        for (var i = 0; i < L.hints.length; i++) hints += '<li>' + L.hints[i] + '</li>';
+        main.innerHTML =
+          '<div class="card">' +
+          '<div class="backbar"><button id="lab-back" type="button">← All labs</button>' +
+          '<span class="pts-badge">' + L.points + ' pts</span></div>' +
+          '<div class="lab-head"><div><h2>' + esc(L.title) + '</h2>' +
+          '<div class="chips"><span class="chip ' + L.diff + '">' + L.diff + '</span><span class="chip">' + esc(L.tag) + '</span>' +
+          (done[L.id] ? '<span class="chip" style="color:var(--green);border-color:#134e2e">✓ solved</span>' : '') + '</div></div></div>' +
+          '<p class="lab-summary">' + esc(L.summary) + '</p>' +
+          '<div class="scenario">🧪 ' + L.scenario + '</div>' +
+          '<div id="lab-body"></div>' +
+          '<div class="hints"><button id="hint-toggle" type="button">💡 Show hints</button><ol id="hint-list">' + hints + '</ol></div>' +
+          '<div class="flagwin" id="lab-flag"><div class="t">🚩 Flag captured</div><div class="f" id="lab-flag-txt"></div>' +
+          '<div class="d">That is the objective of this lab. Next target is waiting in the list.</div></div>' +
+          '</div>';
+
+        main.querySelector('#lab-back').addEventListener('click', renderDashboard);
+        var ht = main.querySelector('#hint-toggle'), hl = main.querySelector('#hint-list');
+        ht.addEventListener('click', function () {
+          var on = hl.classList.toggle('show');
+          ht.textContent = on ? '💡 Hide hints' : '💡 Show hints';
+        });
+
+        var flagWin = main.querySelector('#lab-flag');
+        var flagTxt = main.querySelector('#lab-flag-txt');
+        function win() {
+          flagTxt.textContent = L.flag;
+          flagWin.classList.add('show');
+          if (!done[L.id]) {
+            done[L.id] = { at: Date.now() };
+            saveProgress();
+            paintScore();
+          }
+        }
+        if (done[L.id]) { flagTxt.textContent = L.flag; flagWin.classList.add('show'); }
+
+        var body = main.querySelector('#lab-body');
+        try { L.mount(body, win); } catch (e) {
+          body.innerHTML = '<div class="out"><span class="r">Lab failed to load: ' + esc(e.message) + '</span></div>';
+        }
+        window.__labActiveCleanup = (L.cleanup ? function () { L.cleanup(); } : null);
+
+        // On phones the sidebar scrolls; make sure the lab content is in view.
+        if (window.innerWidth <= 900) {
+          setTimeout(function () { window.scrollTo({ top: document.getElementById('main').offsetTop - 60, behavior: 'smooth' }); }, 30);
+        }
+        // Reflect active state.
+        document.querySelectorAll('.labitem').forEach(function (b) {
+          b.classList.toggle('active', b.getAttribute('data-id') === id);
+        });
+      }
+
+      /* ───────────────────────── boot ───────────────────────── */
+      buildSidebar();
+      renderDashboard();
+      document.getElementById('reset-all').addEventListener('click', function () {
+        done = {}; saveProgress(); paintScore();
+        if (currentId) openLab(currentId); else renderDashboard();
+      });
+    })();
+    </script>
+  </body>
 </html>
