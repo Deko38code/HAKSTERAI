@@ -3149,8 +3149,18 @@ function ownerAuthThrottled(req) {
   return false;
 }
 function ownerAuthFailed(req, user) {
+  // A denial is only a brute-force signal when a credential was actually
+  // presented and it was not recognised. 2026-12-13: the site's own pages ask
+  // for /api/dashboard (owner-gated) on load with no key while signed out, so
+  // a few ordinary page loads counted as 12+ "failed owner attempts" and
+  // blocked the owner's own network for 10 minutes on every owner route
+  // (measured: five [owner-auth] blocks from one IPv6 /64). No credential at
+  // all is a signed-out page load, and a signed-in non-owner is a permission
+  // denial — neither may spend the guess budget.
+  const presentedKey = providerKeyFromReq(req);
+  if (!presentedKey) return;
   const ip = ownerAuthIp(req);
-  if (!ownerAuthExempt(ip)) {
+  if (!ownerAuthExempt(ip) && !user) {
     const t = Date.now();
     let b = ownerAuthBuckets.get(ip);
     if (!b || t - b.firstAt > OWNER_AUTH_WINDOW_MS) b = { count: 0, firstAt: t, untilAt: 0 };
