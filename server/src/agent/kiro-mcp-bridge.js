@@ -98,7 +98,7 @@ function doLogin() {
   }
 }
 
-function callKiro(prompt) {
+function callKiro(prompt, opts = {}) {
   return new Promise((resolve) => {
     if (!KIRO_BIN) {
       resolve({ content: [{ type: 'text', text: 'Error: kiro-cli binary not found. Install kiro-cli or set KIRO_BIN env var.' }] });
@@ -123,7 +123,14 @@ function callKiro(prompt) {
     // made the real call `chat chat <prompt>` — kiro-cli then rejected the
     // prompt as an unexpected argument (2026-11-24). Send the prompt alone to
     // the wrapper; a bare kiro binary still needs the `chat` subcommand.
-    const args = /kiro-wrapper$/.test(KIRO_BIN) ? [prompt] : ['chat', prompt];
+    // 2026-12-13: the MCP schema advertised `trustAllTools` but the flag was
+    // never forwarded, so every tool call was refused with "tool permission
+    // approval is not supported in non-interactive mode" and kiro could only
+    // plan, never act. `-a/--trust-all-tools` is kiro-cli's real chat flag; the
+    // cine-vault wrapper forwards "$@" into `kiro-cli chat`, so it goes before
+    // the prompt on both paths.
+    const trustArgs = opts.trustAllTools ? ['--trust-all-tools'] : [];
+    const args = /kiro-wrapper$/.test(KIRO_BIN) ? [...trustArgs, prompt] : ['chat', ...trustArgs, prompt];
     const child = spawn(KIRO_BIN, args, {
       env: HEADLESS_ENV,
       stdio: ['ignore', 'pipe', 'pipe'],
@@ -183,7 +190,7 @@ rl.on('line', (line) => {
       const toolName = msg.params?.name;
       const args = msg.params?.arguments || {};
       if (toolName === 'kiro') {
-        callKiro(args.prompt).then((result) => {
+        callKiro(args.prompt, { trustAllTools: args.trustAllTools === true }).then((result) => {
           send({ jsonrpc: '2.0', id: msg.id, result });
         });
       } else {

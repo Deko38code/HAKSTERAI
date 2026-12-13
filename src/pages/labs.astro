@@ -216,6 +216,36 @@ const haksterBuildId = typeof __HAKSTER_BUILD_ID__ !== 'undefined' ? __HAKSTER_B
         .acad-list{max-height:none}
         .acad-row .acad-meta{width:100%}
       }
+
+      /* ── teaching layer: how the bug works · payload strip · debrief ── */
+      .teach{margin-top:14px;border:1px solid #1e1b33;background:linear-gradient(180deg,#0b0a14,#08080f);border-radius:12px;padding:14px 15px}
+      .teach h4{margin:0 0 8px;font-size:13px;color:#c4b5fd;letter-spacing:.02em;display:flex;align-items:center;gap:7px}
+      .teach .tgrid{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+      .teach .tcell{background:#0a0a12;border:1px solid var(--line);border-radius:9px;padding:10px 11px}
+      .teach .tcell .lbl{font-size:9.5px;font-weight:900;letter-spacing:.14em;text-transform:uppercase;color:#7c6ba8;margin-bottom:5px}
+      .teach .tcell p{margin:0;font-size:12px;line-height:1.55;color:#c6cdda}
+      .teach code{background:#171727;border:1px solid var(--line);border-radius:5px;padding:1px 6px;color:var(--green);font-size:11.5px;word-break:break-word}
+      .teach details.spoiler{margin-top:10px;border:1px solid #134e2e;border-radius:9px;background:#050b07;overflow:hidden}
+      .teach details.spoiler summary{cursor:pointer;padding:9px 12px;font-size:12px;font-weight:800;color:#6ee7b7;list-style:none;user-select:none}
+      .teach details.spoiler summary::-webkit-details-marker{display:none}
+      .teach details.spoiler summary:before{content:'▸ ';color:#4f7a63}
+      .teach details.spoiler[open] summary:before{content:'▾ '}
+      .teach .fixpre{margin:0;background:#050b07;border-top:1px solid #134e2e;padding:10px 12px;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:11.5px;line-height:1.6;color:#9fe8bd;white-space:pre-wrap;word-break:break-word;overflow-x:auto}
+      .teach .note{margin-top:9px;color:var(--muted);font-size:11px;line-height:1.5}
+      .paystrip{margin-top:12px;border:1px dashed #2a2440;border-radius:11px;padding:11px 12px;background:#08070f}
+      .paystrip .ph{font-size:10px;font-weight:900;letter-spacing:.14em;text-transform:uppercase;color:#8b7fb8;margin-bottom:8px;display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+      .paystrip .pay{display:inline-flex;align-items:center;gap:6px;margin:0 6px 6px 0;background:#101021;border:1px solid #2c2550;color:#cfd6ff;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:11px;padding:6px 10px;border-radius:7px;cursor:pointer;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+      .paystrip .pay:hover{border-color:#5b46b8;background:#151030;color:#fff}
+      .paystrip .pay:active{transform:translateY(1px)}
+      .paystrip .note{color:var(--muted);font-size:11px;line-height:1.5;display:block;margin-top:2px}
+      .flagwin{padding:16px 16px 18px}
+      .flagwin.show{border-color:#1f7a48;box-shadow:0 0 0 1px #00ff4122,0 12px 40px -18px #00ff4166;animation:flagpop .45s cubic-bezier(.2,1.4,.4,1)}
+      @keyframes flagpop{0%{transform:scale(.97);opacity:.35}60%{transform:scale(1.015)}100%{transform:scale(1);opacity:1}}
+      .flagwin .fixmini{margin-top:12px;background:#050b07;border:1px solid #134e2e;border-radius:9px;padding:10px 12px;font-size:12px;line-height:1.6;color:#9fe8bd}
+      .flagwin .fixmini b{color:#b9f6d0}
+      .flagwin .nextrow{display:flex;gap:8px;flex-wrap:wrap;margin-top:12px}
+      .flagwin .nextrow .btn{font-size:12px;padding:8px 13px}
+      @media (max-width:700px){.teach .tgrid{grid-template-columns:minmax(0,1fr)}}
     </style>
   </head>
   <body>
@@ -237,12 +267,14 @@ const haksterBuildId = typeof __HAKSTER_BUILD_ID__ !== 'undefined' ? __HAKSTER_B
     <section class="hero">
       <h1>Hakster <span class="g">Labs</span></h1>
       <p>Interactive security simulations. Every target below is a fake app that runs entirely in your browser —
-        nothing is sent anywhere and no real system is touched. Break the simulated target, capture the flag, learn the class of bug.
-        A new <b style="color:#a78bfa">Burp Suite track</b> mirrors Proxy → Repeater → Intruder → Decoder using the payload
+        nothing is sent anywhere and no real system is touched. Break the simulated target, capture the flag, then read
+        <b style="color:#c4b5fd">how the bug works</b>, what it costs in the real world, and the exact code that prevents it.
+        Each lab ships a <b style="color:#c4b5fd">payload library</b> — click one to load it, then fire it yourself.
+        A <b style="color:#a78bfa">Burp Suite track</b> mirrors Proxy → Repeater → Intruder → Decoder using the payload
         lists and request templates from our own Burp toolkit. The <b style="color:#00ff41">Academy library</b> indexes 278 real labs from the public PortSwigger catalogue and links straight to each.</p>
       <div class="score">
         <div class="bar"><i id="score-bar"></i></div>
-        <span class="lbl"><span id="score-done">0</span>/<span id="score-total">8</span> labs · <span class="pts" id="score-pts">0</span> pts</span>
+        <span class="lbl"><span id="score-done">0</span>/<span id="score-total">12</span> labs · <span class="pts" id="score-pts">0</span> pts</span>
         <button class="btn ghost" id="reset-all" style="padding:6px 10px;font-size:11px">Reset progress</button>
       </div>
     </section>
@@ -920,6 +952,148 @@ const haksterBuildId = typeof __HAKSTER_BUILD_ID__ !== 'undefined' ? __HAKSTER_B
         }
       ];
 
+      /* ───────────────────── teaching layer ─────────────────────
+         One entry per lab: the bug class, the mechanism (why the code
+         is wrong), the real-world impact, the secure pattern, and a
+         one-line fix used in the debrief. Text only — rendered escaped. */
+      var TEACH = {
+        'xss-reflected': {
+          cwe: 'CWE-79 · cross-site scripting, reflected',
+          concept: 'The server copies your search term straight into the HTML it returns. The browser cannot tell your text from the site’s own markup, so a tag you send becomes a tag it executes.',
+          impact: 'Script runs with the target site’s origin: steal session cookies and tokens, rewrite the page, log keystrokes, or act as the victim. Delivering it is just a crafted link.',
+          fix: 'Encode on output for the exact context — HTML text, attribute, JS string, URL — and never build HTML by concatenation. Use escape-html or a templating engine that escapes by default, add a strict Content-Security-Policy, and keep session cookies HttpOnly.\n\n// safe — the value is data, never markup\nel.textContent = "Results for " + q;\n\n// unsafe — the value becomes markup\nel.innerHTML = "Results for " + q;',
+          fixShort: 'output-encode by context (or use textContent) and never innerHTML; add CSP.'
+        },
+        'xss-stored': {
+          cwe: 'CWE-79 · cross-site scripting, stored',
+          concept: 'Your message is saved and later rendered into the page for every visitor. The payload is not in the link you send — it is in the database, so it fires for anyone who opens the board, including staff who review entries.',
+          impact: 'Persistent compromise of every visitor’s session — mass cookie theft, actions performed as admins, redirects to malware. No crafted link needed once it is stored.',
+          fix: 'Escape untrusted data at render time; if HTML is genuinely required, sanitize on input with an allow-list (DOMPurify) and store the sanitized result. Store text where you can, and serve a strict CSP so inline script cannot run even when a sink is missed.\n\nconst safe = DOMPurify.sanitize(msg, { ALLOWED_TAGS: ["b","i","a"] });',
+          fixShort: 'store text, escape on render, allow-list any HTML with DOMPurify, add CSP.'
+        },
+        'sqli-login': {
+          cwe: 'CWE-89 · SQL injection',
+          concept: 'The login query is built by pasting your username and password into one SQL string. A quote in your input closes the string literal early, so everything after it is read as SQL. -- comments out the password check.',
+          impact: 'Authentication bypass, then read/write on the whole database: password hashes, customer records, and often OS command execution through database features. One of the highest-impact web bugs there is.',
+          fix: 'Use parameterized queries (prepared statements) so input is bound as data and can never change the query’s structure. Never concatenate SQL. Run the app on a least-privilege database account and return generic login errors.\n\n// safe — input can never become SQL syntax\nawait db.query("SELECT id FROM users WHERE username = ? AND password_hash = ?", [u, hash(p)]);',
+          fixShort: 'parameterized queries — bind input as data and never concatenate SQL.'
+        },
+        'cmd-injection': {
+          cwe: 'CWE-78 · OS command injection',
+          concept: 'The handler shells out with "ping -c 1 " + your input. The shell treats ; && | and $() as syntax, so your text is not one argument — it is additional commands, run with the web server’s privileges.',
+          impact: 'Remote code execution on the server: read files, pivot to internal services, install persistence. Usually the top of the impact scale.',
+          fix: 'Never hand user input to a shell. Call a program with an argument array and no shell (child_process.execFile or spawn with shell:false), and validate the value against a strict allow-list first.\n\n// safe — no shell, host is exactly one argv entry\nexecFile("ping", ["-c", "1", host], cb);',
+          fixShort: 'execFile/spawn with an argv array and shell:false, plus an allow-list.'
+        },
+        'idor': {
+          cwe: 'CWE-639 · authorization bypass through user-controlled key (IDOR)',
+          concept: 'The API looks up whatever id you put in the URL and returns the record. It checks that you are signed in, but never that the object belongs to you — object-level authorization is missing from the read.',
+          impact: 'Read and often modify other users’ data by changing a number: profiles, invoices, messages, admin records. Trivial to exploit and extremely common in real applications.',
+          fix: 'Enforce object-level authorization on every access: compare the record’s owner with the session user on the server, or scope the query by owner. Unpredictable ids are defence-in-depth, not the control.\n\n// safe — the row cannot be another user’s\nSELECT * FROM profiles WHERE id = ? AND owner_id = ?',
+          fixShort: 'check ownership server-side on every object read and write.'
+        },
+        'path-traversal': {
+          cwe: 'CWE-22 · path traversal',
+          concept: 'The download joins your filename onto a base directory and opens the result. ../ means "parent directory", so enough of them climb out of /var/www/files and reach any readable path. The code never confirms the resolved path is still inside the base.',
+          impact: 'Read any file the service can reach: source code, configuration, credentials, SSH keys, /etc/passwd — the foothold for a full compromise.',
+          fix: 'Resolve the real path and reject it unless it stays inside the base directory; prefer mapping an opaque id to a stored file; reject absolute paths and null bytes.\n\nconst p = path.resolve(BASE, name);\nif (!p.startsWith(BASE + path.sep)) return res.sendStatus(403);',
+          fixShort: 'canonicalize, then require the resolved path to stay inside the base directory.'
+        },
+        'jwt-none': {
+          cwe: 'CWE-347 · improper verification of cryptographic signature',
+          concept: 'A JWT declares its own signing algorithm in the header. This verifier reads alg and trusts it — so alg:"none" tells it "this token has no signature, do not check one", and the payload you wrote is accepted as-is.',
+          impact: 'Complete authentication bypass: forge a token for any user and any role. Every API that trusts this verifier is effectively open.',
+          fix: 'Pin the expected algorithm in code and verify the signature; reject alg:none outright. Pass an explicit allow-list to a maintained JWT library — never the value from the header.\n\njwt.verify(token, SECRET, { algorithms: ["HS256"] });',
+          fixShort: 'pin the algorithm server-side, verify the signature, reject "none".'
+        },
+        'ssrf': {
+          cwe: 'CWE-918 · server-side request forgery',
+          concept: 'The image fetcher requests whatever URL you give it — from inside the network. A block-list that names localhost and 127.0.0.1 misses the link-local metadata address 169.254.169.254, which hands out cloud instance credentials.',
+          impact: 'Read cloud credentials and internal services, then pivot into the account. On AWS and GCP the metadata service is often the fastest route to full cloud takeover.',
+          fix: 'Allow-list destinations instead of block-listing. Resolve DNS and reject every private, loopback, link-local and metadata address — re-checking each resolved address to stop DNS rebinding — disable redirects, and require IMDSv2. Never let user input choose the host.\n\n// an allow-list cannot miss a range the way a deny-list does\nconst ok = ALLOWED_HOSTS.has(u.hostname);',
+          fixShort: 'allow-list hosts and IPs, deny link-local/metadata, re-check after DNS.'
+        },
+        'burp-repeater': {
+          cwe: 'CWE-472 · external control of assumed-immutable web parameter',
+          concept: 'Checkout prices the order from unitPrice in the JSON body. Burp Repeater lets you edit that number and resend. The server never re-looks-up the price for the SKU, so the client decides what it pays.',
+          impact: 'Buy anything for any price, or set a negative total for credit. A business-logic flaw that bypasses payment entirely — and it needs no special tooling beyond devtools.',
+          fix: 'Never trust prices, totals or discounts from the client. Look the price up on the server from the SKU, compute the total there, and sign or tokenize the cart so the amount cannot be altered in transit.\n\nconst price = await getPrice(sku);      // server source of truth\nconst total = price * qty;',
+          fixShort: 'price from the SKU on the server; ignore client-supplied totals.'
+        },
+        'burp-intruder': {
+          cwe: 'CWE-89 · SQL injection behind a filter that inspects the wrong representation',
+          concept: 'A WAF blocks requests containing a raw quote. But the WAF inspects the wire bytes while the app URL-decodes the value first. One level of encoding slips past the filter and arrives as a quote inside the query.',
+          impact: 'Any filter that inspects a different representation than the code consumes can be bypassed. The underlying injection is still there — the WAF was only a false sense of safety.',
+          fix: 'Fix the injection itself with parameterized queries and treat the WAF as defence-in-depth, never as the control. Normalize and validate after decoding, exactly once and in one place, so the value checked is the value used.\n\nconst v = normalize(decodeOnce(raw));   // the value you validate is the value you use',
+          fixShort: 'parameterize the query, normalize once before validating; the WAF is not the fix.'
+        },
+        'burp-decoder': {
+          cwe: 'CWE-22 · path traversal through double encoding',
+          concept: 'The filter rejects ../ and ..%2F, then the app decodes the parameter twice. Double-encoding (..%252F) does not match the filter but decodes back to ../ inside the app — the filter checked a different string than the one that gets opened.',
+          impact: 'The same arbitrary file read as plain traversal: credentials, keys and source code. Encoding tricks do not create the bug, they only walk around the thing meant to hide it.',
+          fix: 'Decode exactly once, then validate the fully-decoded value after canonicalization — never decode twice. Resolve and confine the path to the base directory, or allow-list file names.\n\nconst once = decodeURIComponent(raw);          // once, not twice\nconst p = path.resolve(BASE, once);\nif (!p.startsWith(BASE + path.sep)) throw new Error("403");',
+          fixShort: 'decode once, canonicalize, confine the path to the base directory.'
+        },
+        'burp-interceptor': {
+          cwe: 'CWE-602 · client-side enforcement of server-side security',
+          concept: 'The browser decides what to show from role and isAdmin in the response. Intercepting that response and editing it makes the client render the admin panel — but whether that is a real vulnerability depends entirely on whether the server checks too.',
+          impact: 'If the server enforces authorization, editing the response only changes your own view — a UI illusion. If it does not (or the response itself already carried privileged data), you have admin. The lesson is that any authorization decided in the client is no authorization at all.',
+          fix: 'Enforce authorization on the server for every request and every field. The client may hide UI, but it must never be the gate. Return only the data the caller is entitled to, and never send role/isAdmin for the UI to police.\n\n// server, on every admin request\nif (!req.user || !req.user.isAdmin) return res.sendStatus(403);',
+          fixShort: 'authorize on the server for every request; the client is not a gate.'
+        }
+      };
+
+      /* Payload library: clicking a chip fills the lab’s own field.
+         The learner still presses the lab’s button — the point is to
+         see the payload, not to have the lab solve itself. */
+      var EXAMPLES = {
+        'xss-reflected': [
+          { l: '<img onerror>', v: '<img src=x onerror=__labXss()>', s: '#xs-q' },
+          { l: '<svg onload>', v: '<svg onload=__labXss()>', s: '#xs-q' },
+          { l: 'attribute breakout', v: '"><script>__labXss()<\/script>', s: '#xs-q' },
+          { l: 'benign control', v: 'shoes', s: '#xs-q' }
+        ],
+        'xss-stored': [
+          { l: '<img onerror>', v: '<img src=x onerror=__labStored()>' , s: '#gb-m' },
+          { l: '<svg onload>', v: '<svg onload=__labStored()>' , s: '#gb-m' }
+        ],
+        'sqli-login': [
+          { l: "admin' --", v: "admin' -- " , s: '#sq-u' },
+          { l: "' OR 1=1 --", v: "' OR 1=1 -- " , s: '#sq-u' },
+          { l: "' OR '1'='1' --", v: "' OR '1'='1' -- " , s: '#sq-u' },
+          { l: 'wrong password', v: "admin' AND '1'='2" , s: '#sq-u' }
+        ],
+        'cmd-injection': [
+          { l: '; cat flag.txt', v: '127.0.0.1; cat flag.txt' , s: '#ci-h' },
+          { l: '&& cat flag.txt', v: '127.0.0.1 && cat flag.txt' , s: '#ci-h' },
+          { l: '$(cat flag.txt)', v: '$(cat flag.txt)' , s: '#ci-h' },
+          { l: '; id', v: '127.0.0.1; id' , s: '#ci-h' }
+        ],
+        'idor': [
+          { l: 'your record 1003', v: '/api/profile/1003' , s: '#id-p' },
+          { l: 'neighbour 1002', v: '/api/profile/1002' , s: '#id-p' },
+          { l: 'admin 1001', v: '/api/profile/1001' , s: '#id-p' }
+        ],
+        'path-traversal': [
+          { l: '../../../flag.txt', v: '../../../flag.txt' , s: '#pt-p' },
+          { l: '../../../etc/passwd', v: '../../../etc/passwd' , s: '#pt-p' },
+          { l: 'url-encoded', v: '..%2F..%2F..%2Fflag.txt' , s: '#pt-p' }
+        ],
+        'jwt-none': [
+          { l: 'header: alg=none', v: '{"alg":"none","typ":"JWT"}', s: '#j-h' },
+          { l: 'payload: role=admin', v: '{"sub":"guest","role":"admin","iat":1766000000}', s: '#j-p' }
+        ],
+        'ssrf': [
+          { l: 'metadata root', v: 'http://169.254.169.254/latest/meta-data/' , s: '#ss-u' },
+          { l: 'iam creds', v: 'http://169.254.169.254/latest/meta-data/iam/security-credentials/' , s: '#ss-u' },
+          { l: 'blocked: localhost', v: 'http://127.0.0.1:8080/admin' , s: '#ss-u' }
+        ],
+        'burp-decoder': [
+          { l: 'double-encoded', v: '..%252F..%252F..%252F..%252Fetc%252Fpasswd' },
+          { l: 'plain (blocked)', v: '../../../../etc/passwd' }
+        ]
+      };
+
       /* ───────────────────────── state ───────────────────────── */
       var STORE_KEY = 'hakster_labs_progress_v1';
       var done = {};
@@ -1047,10 +1221,20 @@ const haksterBuildId = typeof __HAKSTER_BUILD_ID__ !== 'undefined' ? __HAKSTER_B
         currentId = null;
         if (window.__labActiveCleanup) { try { window.__labActiveCleanup(); } catch (e) {} window.__labActiveCleanup = null; }
         var main = document.getElementById('main');
-        var html = '<div class="card" style="margin-bottom:14px"><div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap">' +
-          '<div><div style="font-weight:800;font-size:14px">Choose a target</div>' +
-          '<div style="color:var(--muted);font-size:12px;margin-top:3px">' + LABS.length + ' simulations · all client-side · capture the flag in each.</div></div>' +
-          '<div class="pts-badge">' + doneCount() + '/' + LABS.length + ' solved</div></div></div>' +
+        var nextId = null, totalPts = 0;
+        for (var ni = 0; ni < LABS.length; ni++) {
+          totalPts += LABS[ni].points;
+          if (nextId === null && !done[LABS[ni].id]) nextId = LABS[ni].id;
+        }
+        var nextL = nextId ? LAB_FIND(nextId) : null;
+        var html = '<div class="card" style="margin-bottom:14px"><div style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap">' +
+          '<div><div style="font-weight:800;font-size:14px">' + (nextL ? 'Pick up where you left off' : 'Every lab solved 🎉') + '</div>' +
+          '<div style="color:var(--muted);font-size:12px;margin-top:3px">' + doneCount() + ' of ' + LABS.length + ' solved · ' +
+          totalPoints() + ' / ' + totalPts + ' points · ' + ACADEMY_TOTAL + ' real labs in the Academy library</div></div>' +
+          (nextL
+            ? '<button class="btn" id="dash-continue" type="button" style="padding:9px 14px;font-size:12px">▶ Continue: ' + esc(nextL.title) + '</button>'
+            : '<span class="pts-badge">100%</span>') +
+          '</div></div>' +
           '<div class="tutcard"><h3>🧰 Burp Suite track</h3>' +
           '<div class="lead">Four labs that follow the real Burp workflow — intercept, Repeater, Intruder, Decoder. The payload lists and request templates below are the exact ones our <b>burp_toolkit.py</b> emits for the Burp agent.</div>' +
           '<div class="tutsteps">' +
@@ -1082,6 +1266,8 @@ const haksterBuildId = typeof __HAKSTER_BUILD_ID__ !== 'undefined' ? __HAKSTER_B
         });
         var da = main.querySelector('#dash-academy');
         if (da) da.addEventListener('click', renderAcademy);
+        var dc = main.querySelector('#dash-continue');
+        if (dc) dc.addEventListener('click', function () { openLab(nextId); });
       }
 
       /* ───────────────────────── lab view ───────────────────────── */
@@ -1093,6 +1279,33 @@ const haksterBuildId = typeof __HAKSTER_BUILD_ID__ !== 'undefined' ? __HAKSTER_B
         var main = document.getElementById('main');
         var hints = '';
         for (var i = 0; i < L.hints.length; i++) hints += '<li>' + L.hints[i] + '</li>';
+
+        var T = TEACH[id] || null;
+        var EX = EXAMPLES[id] || [];
+        var teachHtml = '';
+        if (T) {
+          teachHtml = '<div class="teach">' +
+            '<h4>📚 How this bug works</h4>' +
+            '<div class="tgrid">' +
+              '<div class="tcell"><div class="lbl">' + esc(T.cwe) + '</div><p>' + esc(T.concept) + '</p></div>' +
+              '<div class="tcell"><div class="lbl">Real-world impact</div><p>' + esc(T.impact) + '</p></div>' +
+            '</div>' +
+            '<details class="spoiler"><summary>🛡 How to fix it — the secure pattern</summary>' +
+            '<div class="fixpre">' + esc(T.fix) + '</div></details>' +
+            '<div class="note">Self-contained simulation — nothing leaves your browser. The Academy library below links to the matching real PortSwigger lab.</div>' +
+            '</div>';
+        }
+        var exHtml = '';
+        if (EX.length) {
+          var exBtns = '';
+          for (var xi = 0; xi < EX.length; xi++) {
+            exBtns += '<button class="pay" type="button" data-ex="' + xi + '" title="Load this into the lab input">' +
+              esc(EX[xi].l || EX[xi].v) + '</button>';
+          }
+          exHtml = '<div class="paystrip"><div class="ph">⚡ Real payloads</div>' + exBtns +
+            '<span class="note">Clicking fills the lab’s own field — you still press the lab’s button. Seeing the input change is the lesson.</span></div>';
+        }
+
         main.innerHTML =
           '<div class="card">' +
           '<div class="backbar"><button id="lab-back" type="button">← All labs</button>' +
@@ -1104,9 +1317,14 @@ const haksterBuildId = typeof __HAKSTER_BUILD_ID__ !== 'undefined' ? __HAKSTER_B
           '<div class="scenario">🧪 ' + L.scenario + '</div>' +
           (L.tut ? '<div class="tutbox"><h4>Burp workflow</h4><ol><li>' + L.tut.join('</li><li>') + '</li></ol></div>' : '') +
           '<div id="lab-body"></div>' +
+          exHtml +
+          teachHtml +
           '<div class="hints"><button id="hint-toggle" type="button">💡 Show hints</button><ol id="hint-list">' + hints + '</ol></div>' +
           '<div class="flagwin" id="lab-flag"><div class="t">🚩 Flag captured</div><div class="f" id="lab-flag-txt"></div>' +
-          '<div class="d">That is the objective of this lab. Next target is waiting in the list.</div></div>' +
+          '<div class="d">That is the objective of this lab. Read the debrief, then take the next target.</div>' +
+          '<div class="fixmini" id="lab-debrief"></div>' +
+          '<div class="nextrow"><button class="btn" id="lab-next" type="button">Next lab →</button>' +
+          '<button class="btn ghost" id="lab-all" type="button">All labs</button></div></div>' +
           '</div>';
 
         main.querySelector('#lab-back').addEventListener('click', renderDashboard);
@@ -1116,10 +1334,36 @@ const haksterBuildId = typeof __HAKSTER_BUILD_ID__ !== 'undefined' ? __HAKSTER_B
           ht.textContent = on ? '💡 Hide hints' : '💡 Show hints';
         });
 
+        var body = main.querySelector('#lab-body');
+
+        /* Payload chips fill the lab field only — the learner still fires it. */
+        main.querySelectorAll('.pay').forEach(function (b) {
+          b.addEventListener('click', function () {
+            var ex = EX[Number(b.getAttribute('data-ex'))] || null;
+            if (!ex) return;
+            var t = null;
+            if (ex.s) { try { t = body.querySelector(ex.s); } catch (err) { t = null; } }
+            if (!t) t = body.querySelector('input, textarea');
+            if (!t) return;
+            t.value = ex.v;
+            try { t.dispatchEvent(new Event('input', { bubbles: true })); } catch (err) {}
+            try { t.focus(); t.setSelectionRange(t.value.length, t.value.length); } catch (err) {}
+          });
+        });
+
         var flagWin = main.querySelector('#lab-flag');
         var flagTxt = main.querySelector('#lab-flag-txt');
+        var debrief = main.querySelector('#lab-debrief');
+        function paintDebrief() {
+          if (!T || !debrief) return;
+          debrief.innerHTML = '<b>What you just did:</b> ' + esc(T.concept) +
+            '<br><b>Impact:</b> ' + esc(T.impact) +
+            '<br><b>Prevent it:</b> ' + esc(T.fixShort) +
+            '<br><span style="color:#4f7a63">Full secure-code pattern is under “How to fix it” above — and the Academy library has the matching real PortSwigger lab.</span>';
+        }
         function win() {
           flagTxt.textContent = L.flag;
+          paintDebrief();
           flagWin.classList.add('show');
           if (!done[L.id]) {
             done[L.id] = { at: Date.now() };
@@ -1127,9 +1371,27 @@ const haksterBuildId = typeof __HAKSTER_BUILD_ID__ !== 'undefined' ? __HAKSTER_B
             paintScore();
           }
         }
-        if (done[L.id]) { flagTxt.textContent = L.flag; flagWin.classList.add('show'); }
+        if (done[L.id]) { flagTxt.textContent = L.flag; paintDebrief(); flagWin.classList.add('show'); }
 
-        var body = main.querySelector('#lab-body');
+        function nextLabId() {
+          var i0 = 0;
+          for (var a = 0; a < LABS.length; a++) if (LABS[a].id === id) { i0 = a; break; }
+          for (var k = 1; k <= LABS.length; k++) {
+            var cand = LABS[(i0 + k) % LABS.length];
+            if (!done[cand.id]) return cand.id;
+          }
+          return null;
+        }
+        var nid = nextLabId();
+        var nextBtn = main.querySelector('#lab-next');
+        if (nid) {
+          nextBtn.textContent = 'Next lab →';
+          nextBtn.addEventListener('click', function () { openLab(nid); });
+        } else {
+          nextBtn.textContent = 'All done ↺';
+          nextBtn.addEventListener('click', renderDashboard);
+        }
+        main.querySelector('#lab-all').addEventListener('click', renderDashboard);
         try { L.mount(body, win); } catch (e) {
           body.innerHTML = '<div class="out"><span class="r">Lab failed to load: ' + esc(e.message) + '</span></div>';
         }
