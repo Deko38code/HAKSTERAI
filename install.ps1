@@ -55,6 +55,61 @@
     throw $msg
   }
 
+  # ── downloads ─────────────────────────────────────────────────────────────
+  # Owner, 2026-12-13: "need to see why the windows install cli is hanging on
+  # checksum". Windows PowerShell 5.1's Invoke-WebRequest waits forever unless it
+  # is given a timeout, runs the ~36 MB Node zip slowly, and prints nothing at
+  # all once $ProgressPreference is silenced - so a stalled transfer looked
+  # exactly like the installer frozen on the step before it reached "OK checksum
+  # verified". Every download now goes through one bounded helper: curl.exe when
+  # the machine has it (Windows 10 1803+ ships it - the same floor tar.exe
+  # already needs), Invoke-WebRequest otherwise, always with a hard deadline and
+  # one retry, and the size and elapsed time are said out loud so a slow link is
+  # a reading instead of a guess.
+  $CurlExe = ''
+  $curlCmd = Get-Command curl.exe -ErrorAction SilentlyContinue
+  if ($curlCmd -and $curlCmd.Source) { $CurlExe = [string]$curlCmd.Source }
+
+  function Get-RemoteFile([string]$Url, [string]$Dest, [int]$TimeoutSec) {
+    $started = Get-Date
+    $attempt = 0
+    while ($attempt -lt 2) {
+      $attempt++
+      if (Test-Path $Dest) { Remove-Item -Path $Dest -Force -ErrorAction SilentlyContinue }
+      $ok = $false
+      if ($CurlExe) {
+        $prevEap = $ErrorActionPreference
+        $ErrorActionPreference = 'Continue'
+        try {
+          $global:LASTEXITCODE = $null
+          # --max-time is the hard ceiling; --speed-limit aborts a transfer that
+          # has truly stalled (under 2 KB/s for 60 s) so a dead socket fails
+          # fast while a slow-but-moving link is left alone. One retry is the
+          # outer loop's job, because --retry would multiply the ceiling.
+          & $CurlExe --fail --location --silent --show-error --connect-timeout 25 --max-time $TimeoutSec --speed-limit 2048 --speed-time 60 -o $Dest $Url
+          if ($LASTEXITCODE -eq 0 -and (Test-Path $Dest)) { $ok = $true }
+        } catch { } finally { $ErrorActionPreference = $prevEap }
+      } else {
+        try {
+          Invoke-WebRequest -Uri $Url -OutFile $Dest -UseBasicParsing -TimeoutSec $TimeoutSec
+          if (Test-Path $Dest) { $ok = $true }
+        } catch { }
+      }
+      if ($ok) {
+        $len = 0
+        try { $len = (Get-Item -Path $Dest).Length } catch { $len = 0 }
+        if ($len -gt 0) {
+          $secs = [int]((Get-Date) - $started).TotalSeconds
+          Say ("   got " + [math]::Round($len / 1MB, 1) + " MB in " + $secs + " s")
+          return $true
+        }
+      }
+      if (Test-Path $Dest) { Remove-Item -Path $Dest -Force -ErrorAction SilentlyContinue }
+      if ($attempt -lt 2) { Say '.. the download did not complete - trying once more' }
+    }
+    return $false
+  }
+
   # ── where our files go ─────────────────────────────────────────────────────
   # Owner, 2026-11-26: "need to make sure file on windows go to c drive". Every
   # file this install writes lives under ONE folder on the system drive. $HOME is
@@ -352,10 +407,14 @@
     $zip = Join-Path $Tmp "$name.zip"
     Say ".. installing Node $NodeVersion into $Runtime (one time, about 32 MB)"
     New-Item -ItemType Directory -Path $Runtime -Force | Out-Null
-    try {
-      Invoke-WebRequest -Uri "https://nodejs.org/dist/$NodeVersion/$name.zip" -OutFile $zip -UseBasicParsing
-      Invoke-WebRequest -Uri "https://nodejs.org/dist/$NodeVersion/SHASUMS256.txt" -OutFile (Join-Path $Tmp 'SHASUMS256.txt') -UseBasicParsing
-    } catch { Fail "could not download Node from nodejs.org: $($_.Exception.Message)" }
+    Say ".. downloading $name.zip from nodejs.org (about 36 MB - a slow link takes a minute)"
+    if (-not (Get-RemoteFile "https://nodejs.org/dist/$NodeVersion/$name.zip" $zip 600)) {
+      Fail 'could not download Node from nodejs.org (the transfer did not finish or the network refused it) - check the connection or proxy and run this again'
+    }
+    if (-not (Get-RemoteFile "https://nodejs.org/dist/$NodeVersion/SHASUMS256.txt" (Join-Path $Tmp 'SHASUMS256.txt') 60)) {
+      Fail 'Node downloaded but nodejs.org did not hand over its published checksum list - run this again'
+    }
+    Say '.. verifying the download against nodejs.org''s published SHA-256'
 
     $want = $null
     foreach ($line in Get-Content (Join-Path $Tmp 'SHASUMS256.txt')) {
@@ -413,8 +472,9 @@
 
   Say ".. downloading the CLI from $Origin"
   $cliTgz = Join-Path $Tmp 'cli.tar.gz'
-  try { Invoke-WebRequest -Uri "$Origin/cli/pkg.tar.gz" -OutFile $cliTgz -UseBasicParsing }
-  catch { Fail "could not download the CLI package: $($_.Exception.Message)" }
+  if (-not (Get-RemoteFile "$Origin/cli/pkg.tar.gz" $cliTgz 300)) {
+    Fail "could not download the CLI package from $Origin (the transfer did not finish or the door did not answer)"
+  }
   & $tarExe.Source -xzf $cliTgz -C $Tmp
   $cliDir = Join-Path $Tmp 'cli'
   if (-not (Test-Path (Join-Path $cliDir 'package.json'))) { Fail 'could not unpack the CLI package' }
@@ -426,12 +486,13 @@
       $retry = Join-Path $Tmp 'cli-fresh.tar.gz'
       $freshDir = Join-Path $Tmp 'cli-fresh'
       try {
-        Invoke-WebRequest -Uri "$Origin/cli/pkg.tar.gz?t=$([DateTimeOffset]::UtcNow.ToUnixTimeSeconds())" -OutFile $retry -UseBasicParsing
-        New-Item -ItemType Directory -Path $freshDir -Force | Out-Null
-        & $tarExe.Source -xzf $retry -C $freshDir
-        if (Test-Path (Join-Path $freshDir 'cli\ui-fb.mjs')) {
-          $gotFresh = (Get-FileHash -Algorithm SHA256 -Path (Join-Path $freshDir 'cli\ui-fb.mjs')).Hash.ToLower()
-          if ($gotFresh -eq $latestBundle.ToLower()) { $cliDir = Join-Path $freshDir 'cli' }
+        if (Get-RemoteFile "$Origin/cli/pkg.tar.gz?t=$([DateTimeOffset]::UtcNow.ToUnixTimeSeconds())" $retry 300) {
+          New-Item -ItemType Directory -Path $freshDir -Force | Out-Null
+          & $tarExe.Source -xzf $retry -C $freshDir
+          if (Test-Path (Join-Path $freshDir 'cli\ui-fb.mjs')) {
+            $gotFresh = (Get-FileHash -Algorithm SHA256 -Path (Join-Path $freshDir 'cli\ui-fb.mjs')).Hash.ToLower()
+            if ($gotFresh -eq $latestBundle.ToLower()) { $cliDir = Join-Path $freshDir 'cli' }
+          }
         }
       } catch { }
       if ((Get-FileHash -Algorithm SHA256 -Path (Join-Path $cliDir 'ui-fb.mjs')).Hash.ToLower() -eq $latestBundle.ToLower()) {
