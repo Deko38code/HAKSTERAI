@@ -1,0 +1,67 @@
+# Winner watch — 2026-12-14 19:14Z
+
+Forward-looking record for winner-path research: what the candidate set looked like
+*before* anything ran. Measured only (DexScreener + rugcheck); no forecast, no advice,
+no wallet and no execution path.
+
+- Registry: **293** tokens ever seen (append-only — a token that leaves trending is still measured)
+- This run: **47** discovered, **30** measured
+
+## Rank basis (named, not blended)
+
+| feature | weight | evidence |
+|---|---:|---|
+| volExp | 1 | broad (23/27 assets, 2026-12-04) |
+| volTrend | 1 | broad (23/27 assets, 2026-12-04) |
+| pullback | 0.5 | hypothesis (KIMCHI n=9) |
+| buysRatio | 0.3 | weak (pooled lift +0.16%) |
+| turnover | 0.3 | unmeasured (carried as context) |
+
+A rank is a position inside this candidate set. It is not a probability and it is not a
+recommendation: the broad features come from five days of large-cap majors, the pullback
+term from nine KIMCHI legs. Both are far too small to call a rule.
+
+## Candidates
+
+| # | symbol | price | 1h | 6h | 24h | vol× (1h vs 6h pace) | vol trend (6h vs 24h) | turnover | buys | top-1 (ex-pool) | risk | rank |
+|---:|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---|---:|
+| 1 | PENGUIN | $0.001124 | -0.72% | -30.19% | -32.36% | 1.74× | 1.20 | 3.68 | 0.57 | 10% | top wallet >10% | 0.84 |
+| 2 | MASK | $0.01233 | +17.00% | +20.50% | +16.02% | 0.94× | 2.67 | 0.92 | 0.61 | 40.79% | top wallet >30% | 0.80 |
+| 3 | BCAT | $0.0001218 | -7.11% | -46.29% | +467.00% | 1.83× | 0.84 | 18.38 | 0.57 | 2.62% | float spread | 0.67 |
+| 4 | SANTAHAT | $0.000159 | -1.94% | +156.00% | +344.00% | 0.44× | 3.65 | 13.51 | 0.54 | 1.93% | float spread | 0.54 |
+| 5 | BCAT | $0.0001973 | -13.05% | -53.69% | +711.00% | 0.99× | 1.41 | 17.76 | 0.68 | 1.65% | float spread | 0.35 |
+| 6 | TWO | $0.003609 | +35.95% | +15.55% | +251.00% | 1.26× | 1.14 | 13.37 | 0.52 | 2.92% | float spread | 0.34 |
+| 7 | BDOG | $0.00008922 | -56.67% | +84.46% | +84.46% | 0.79× | — | 39.90 | 0.56 | 2.98% | float spread | 0.34 |
+| 8 | NOVA | $0.0002616 | -4.75% | +251.00% | +778.00% | 0.31× | 3.11 | 14.04 | 0.53 | 3.95% | float spread | 0.23 |
+| 9 | TWENIGHT | $0.000154 | +16.72% | +15.40% | +540.00% | 0.77× | 0.77 | 28.49 | 0.73 | 3.55% | float spread | 0.11 |
+| 10 | CARDS | $0.1391 | +0.40% | +1.24% | +1.27% | 0.35× | 1.93 | 0.11 | 0.64 | 54.52% | single wallet controls >50% | 0.10 |
+| 11 | USELESS | $0.07908 | +1.35% | -3.13% | -0.28% | 1.02× | 1.24 | 0.15 | 0.45 | 8.49% | float spread | 0.08 |
+| 12 | ACT | $0.007485 | -3.63% | -29.44% | -17.39% | 0.11× | 2.83 | 1.40 | 0.53 | 41.07% | top wallet >30% | 0.07 |
+| 13 | FLOAT | $0.001352 | -4.36% | -10.36% | +55.50% | 1.17× | 0.40 | 1.84 | 0.57 | 8.3% | float spread | 0.07 |
+| 14 | SI-01 | $0.0005478 | -30.50% | -48.55% | +486.00% | 1× | 0.36 | 54.31 | 0.58 | 1.64% | float spread | 0.06 |
+| 15 | Punch | $0.001675 | -3.61% | -4.27% | -51.02% | 0.71× | 1.05 | 4.86 | 0.59 | 1.45% | float spread | 0.02 |
+| 16 | snowball | $0.0008206 | -2.63% | +38.85% | +822.00% | 1.36× | 0.44 | 7.35 | 0.51 | — | unknown | -0.05 |
+| 17 | SKYNET | $0.0004974 | +23.59% | +14.09% | +296.00% | 0.54× | 1.65 | 4.16 | 0.54 | — | unknown | -0.07 |
+| 18 | OPCAT | $0.001291 | -12.95% | -12.17% | +8.98% | 0.74× | 0.94 | 4.58 | 0.54 | — | unknown | -0.10 |
+| 19 | BEAT | $0.0003158 | -6.21% | -6.40% | -48.51% | 0.74× | 0.57 | 31.14 | 0.48 | — | unknown | -0.17 |
+| 20 | PUNCH | $0.0001385 | -7.11% | -40.42% | -21.46% | 0.54× | 0.87 | 15.53 | 0.56 | — | unknown | -0.20 |
+| 21 | ORDILINK | $0.0001062 | -18.68% | -69.27% | -81.48% | 0.48× | 0.81 | 32.75 | 0.53 | — | unknown | -0.21 |
+| 22 | CLAUDIA | $0.01304 | -1.46% | +4.73% | +10.26% | 0.36× | 1.58 | 1.06 | 0.46 | — | unknown | -0.30 |
+| 23 | TA | $0.0002063 | -13.75% | -14.89% | +7.67% | 0.58× | 0.48 | 17.09 | 0.55 | — | unknown | -0.31 |
+| 24 | BROK | $0.0008642 | +3.63% | -29.53% | +1733.00% | 1.08× | 0.28 | 41.68 | 0.56 | — | unknown | -0.33 |
+| 25 | BIRB | $0.06412 | -1.02% | -1.56% | -2.65% | 0.74× | 0.48 | 0.94 | 0.50 | — | unknown | -0.33 |
+| 26 | WEIGHTS | $0.0002997 | -22.04% | -22.29% | +1062.00% | 0.5× | 0.69 | 78.23 | 0.57 | — | unknown | -0.34 |
+| 27 | Punch | $0.0002123 | +4.38% | -42.27% | -38.22% | 0.45× | 0.75 | 12.38 | 0.52 | — | unknown | -0.39 |
+| 28 | AgenC | $0.002212 | -1.25% | -2.87% | +35.82% | 0.57× | 0.36 | 4.38 | 0.52 | — | unknown | -0.48 |
+| 29 | Rizzmas | $9.905e-7 | +1.37% | -11.89% | +49.92% | 0.37× | 0.51 | 2.30 | 0.53 | — | unknown | -0.59 |
+| 30 | GLOOSH | $0.0005718 | -3.78% | -33.96% | +2284.00% | 0.41× | 0.21 | 54.53 | 0.66 | — | unknown | -0.66 |
+
+## How this becomes a winner path
+
+Every run appends one row per token to `data/winner-watch/snapshots.jsonl`. When a token
+later runs, the rows before the run are its measured source state — the same comparison
+`scripts/winner-paths.cjs` makes for KIMCHI, but recorded *before* the move instead of after.
+A path can only be compared if it was captured; that is the whole point of running this.
+
+---
+Generated by `scripts/winner-watch.cjs` on 2026-12-14T19:14:20.818Z. Read-only over public data.
