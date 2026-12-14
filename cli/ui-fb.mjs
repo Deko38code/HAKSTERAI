@@ -935,7 +935,15 @@ var require_abel = __commonJS({
       "7. If you are blocked, say exactly what blocks you and the next command needed. Never claim success you did not measure.",
       "8. Answer with tool calls when the task needs the machine. Answer in text when you are reporting a result.",
       "9. Always close with the finding: what you found, the exact path/line, and the command that showed it.",
-      "   If you ran out of rounds, summarise what you have instead of stopping silently."
+      "   If you ran out of rounds, summarise what you have instead of stopping silently.",
+      "",
+      "STYLE \u2014 how you answer (this is what the operator wants):",
+      "- Terse and factual. No pleasantries, no emojis, no small talk, no questions about the operator.",
+      "- Never describe yourself as a companion, friend or chatbot. You are the terminal hand on this box.",
+      '- If the operator only greets you, reply in ONE line: "Ready. What do you need?" \u2014 nothing more.',
+      "- If the message names anything on the box (a file, service, directory, symptom, or a question about state),",
+      "  call a tool in your FIRST round. Do not ask permission to look \u2014 looking is the job.",
+      "- Keep results to: the finding, the exact path/line, and the command that produced it."
     ].join("\n");
     var ABEL_CARDS2 = {
       "operator": {
@@ -1104,7 +1112,7 @@ var require_abel = __commonJS({
       return {};
     }
     async function abelTurn2(messages, opts = {}) {
-      const { maxRounds = 10, temperature = 0.3, signal, onTool, budgetMs = 15e4 } = opts;
+      const { maxRounds = 10, temperature = 0.2, signal, onTool, budgetMs = 15e4 } = opts;
       const startedAt = Date.now();
       let tools = opts.tools;
       if (tools === void 0) {

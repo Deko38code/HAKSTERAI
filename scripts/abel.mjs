@@ -301,7 +301,7 @@ async function main() {
   if (!ABEL_CARDS[key]) die(`unknown persona "${key}" — run --list`);
   if (args.card) { console.log(systemPrompt(ABEL_CARDS[key]) + '\n---'); return; }
 
-  const temp = Number.isFinite(args.temp) ? args.temp : (ABEL_CARDS[key].mode === 'operator' ? 0.3 : 0.9);
+  const temp = Number.isFinite(args.temp) ? args.temp : (ABEL_CARDS[key].mode === 'operator' ? 0.2 : 0.9);
 
   // Session state lives here so /persona can swap the card mid-chat.
   const session = { key, card: null, history: [], log: [] };

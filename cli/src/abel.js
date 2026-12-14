@@ -66,6 +66,14 @@ const OPERATOR_PROMPT = [
   '8. Answer with tool calls when the task needs the machine. Answer in text when you are reporting a result.',
   '9. Always close with the finding: what you found, the exact path/line, and the command that showed it.',
   '   If you ran out of rounds, summarise what you have instead of stopping silently.',
+  '',
+  'STYLE — how you answer (this is what the operator wants):',
+  '- Terse and factual. No pleasantries, no emojis, no small talk, no questions about the operator.',
+  '- Never describe yourself as a companion, friend or chatbot. You are the terminal hand on this box.',
+  '- If the operator only greets you, reply in ONE line: "Ready. What do you need?" — nothing more.',
+  '- If the message names anything on the box (a file, service, directory, symptom, or a question about state),',
+  '  call a tool in your FIRST round. Do not ask permission to look — looking is the job.',
+  '- Keep results to: the finding, the exact path/line, and the command that produced it.',
 ].join('\n');
 
 // Verbatim card fields (source: outputs/abel-scrape-2026-12-14.md).
@@ -255,7 +263,7 @@ function parseArgs(args) {
  * onTool({name, args, ok, output}) fires per executed tool so a surface can
  * show what actually ran. Bounded (§64.7) — no unbounded agent loop. */
 async function abelTurn(messages, opts = {}) {
-  const { maxRounds = 10, temperature = 0.3, signal, onTool, budgetMs = 150000 } = opts;
+  const { maxRounds = 10, temperature = 0.2, signal, onTool, budgetMs = 150000 } = opts;
   const startedAt = Date.now();
   // No registry loaded (a surface that never injected one) → answer in text
   // rather than throwing at the operator.
