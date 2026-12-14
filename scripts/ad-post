@@ -1,0 +1,207 @@
+#!/usr/bin/env node
+'use strict';
+/* ════════════════════════════════════════════════════════════════════════
+ * ad-post — owner/Muse CLI for REAL ad posting through haksterAi's adBots.
+ *
+ * This tool never simulates. Every `post` performs the real platform API
+ * call (Telegram sendMessage / Facebook Page feed / Instagram media+publish)
+ * and prints the platform's own post id. A platform with no credential
+ * REFUSES and names the exact env var it needs (§10, §13).
+ *
+ *   ad-post                       status (default)
+ *   ad-post status
+ *   ad-post products
+ *   ad-post verify [platform]     real API read (getMe / page / ig user)
+ *   ad-post post --platform telegram|meta-page|instagram \
+ *                (--product haksterai|phantomide|rmt|flixchill | \
+ *                 --text "..." --url https://... [--composed]) \
+ *                [--image https://...] [--force] --yes
+ *   ad-post log [N]               ledger tail (real, append-only)
+ *   ad-post setup                 what each platform still needs
+ *
+ * `--yes` is required to post: posting is an explicit owner act, and the
+ * module enforces approved:true. Never prints a token.
+ * ════════════════════════════════════════════════════════════════════════ */
+
+const fs = require('fs');
+const path = require('path');
+
+const HAKSTER_HOME = process.env.HAKSTER_HOME || '/home/ghost/haksterAi';
+const ENV_FILE = process.env.HAKSTER_ENV_FILE || path.join(HAKSTER_HOME, 'server', '.env');
+const MODULE = path.join(HAKSTER_HOME, 'server', 'src', 'adBots.js');
+const LEDGER = path.join(HAKSTER_HOME, 'server', 'data', 'ad-bots-log.jsonl');
+
+function die(msg, code) { process.stderr.write('ad-post: ' + msg + '\n'); process.exit(code || 2); }
+
+/* Load the app's own env file into this process. Values are never printed. */
+function loadEnv(file) {
+  let txt;
+  try { txt = fs.readFileSync(file, 'utf8'); } catch (_) { return false; }
+  for (const raw of txt.split('\n')) {
+    let line = raw.trim();
+    if (!line || line[0] === '#') continue;
+    line = line.replace(/^export\s+/, '');
+    const eq = line.indexOf('=');
+    if (eq < 1) continue;
+    const name = line.slice(0, eq).trim();
+    if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(name)) continue;
+    if (Object.prototype.hasOwnProperty.call(process.env, name)) continue;
+    let val = line.slice(eq + 1).trim();
+    if (val.length >= 2 && ((val[0] === '"' && val.endsWith('"')) || (val[0] === "'" && val.endsWith("'")))) val = val.slice(1, -1);
+    process.env[name] = val;
+  }
+  return true;
+}
+
+const loaded = loadEnv(ENV_FILE);
+
+/* Fleet path: the module, the state and the credentials live on the Dell. A
+ * box that does not carry them (the Lenovo, where Muse runs) relays the exact
+ * command over ssh instead of pretending it posted locally. */
+if (!fs.existsSync(MODULE)) {
+  if (process.env.AD_POST_NO_RELAY === '1') die('adBots module not found at ' + MODULE, 2);
+  const host = process.env.AD_POST_HOST || 'ghost@10.0.0.131';
+  const q = (a) => "'" + String(a).replace(/'/g, "'\\''") + "'";
+  const remote = ['/home/ghost/bin/ad-post'].concat(process.argv.slice(2)).map(q).join(' ');
+  const r = require('child_process').spawnSync('ssh', ['-o', 'BatchMode=yes', '-o', 'ConnectTimeout=8', host, remote], { stdio: 'inherit' });
+  if (r.error) die('cannot reach ' + host + ': ' + r.error.message, 1);
+  process.exit(r.status === null ? 1 : r.status);
+}
+
+const adBots = require(MODULE);
+
+/* ── args ─────────────────────────────────────────────────────────────── */
+const argv = process.argv.slice(2);
+const cmd = argv[0] && argv[0][0] !== '-' ? argv[0] : 'status';
+const flags = {};
+const positional = [];
+for (let i = (argv[0] && argv[0][0] !== '-') ? 1 : 0; i < argv.length; i++) {
+  const a = argv[i];
+  if (a.startsWith('--')) {
+    const k = a.slice(2);
+    const next = argv[i + 1];
+    if (!next || next.startsWith('--')) flags[k] = true;
+    else { flags[k] = next; i++; }
+  } else positional.push(a);
+}
+const out = (o) => process.stdout.write(JSON.stringify(o, null, 2) + '\n');
+
+function platformCheck(p) {
+  const s = adBots.status();
+  return s.platforms[p] || null;
+}
+
+/* ── commands ─────────────────────────────────────────────────────────── */
+async function main() {
+  if (cmd === 'help' || cmd === '-h' || flags.help) {
+    process.stdout.write(fs.readFileSync(__filename, 'utf8').split('* ═')[0].replace(/^#!.*\n/, ''));
+    return 0;
+  }
+
+  if (cmd === 'status') {
+    const h = adBots.health();
+    const s = adBots.status();
+    out({
+      envLoaded: loaded,
+      envFile: ENV_FILE,
+      health: h,
+      schedulerEnabled: s.enabled,
+      platforms: s.platforms,
+      counts: s.counts,
+      queued: s.queued,
+      lastRunAt: s.lastRunAt,
+      lastError: s.lastError,
+      products: s.products,
+      recent: (s.recent || []).slice(0, 5).map((r) => ({ at: r.at, platform: r.platform, id: r.id, product: r.product })),
+    });
+    return 0;
+  }
+
+  if (cmd === 'products') {
+    out({ products: Object.keys(adBots.PRODUCTS), platforms: adBots.PLATFORMS });
+    return 0;
+  }
+
+  if (cmd === 'verify') {
+    const which = positional[0] ? [positional[0]] : adBots.PLATFORMS.slice();
+    const results = [];
+    for (const p of which) {
+      if (!adBots.PLATFORMS.includes(p)) die('unknown platform ' + p);
+      try { results.push(await adBots.verify(p, null)); }
+      catch (e) { results.push({ platform: p, ok: false, error: e.message }); }
+    }
+    out({ verify: results });
+    return results.every((r) => r.ok) ? 0 : 1;
+  }
+
+  if (cmd === 'log') {
+    const n = Math.max(1, Math.min(Number(positional[0] || flags.limit) || 10, 100));
+    let rows = [];
+    try {
+      rows = fs.readFileSync(LEDGER, 'utf8').trim().split('\n').filter(Boolean).slice(-n)
+        .map((l) => { try { return JSON.parse(l); } catch (_) { return null; } }).filter(Boolean).reverse();
+    } catch (_) {}
+    out({ count: rows.length, rows });
+    return 0;
+  }
+
+  if (cmd === 'setup') {
+    const s = adBots.status();
+    out({
+      how: 'add the key with: /home/ghost/bin/secret-add NAME --file /home/ghost/haksterAi/server/.env',
+      note: 'then restart the haksterAi service when nothing is streaming (§37/§45) — this CLI reads the file directly and needs no restart',
+      platforms: s.platforms,
+      facebook_token_steps: [
+        'developers.facebook.com → your app → Tools → Graph API Explorer',
+        'select your Page, request scopes: pages_show_list, pages_read_engagement, pages_manage_posts',
+        'Generate Access Token, then exchange it for a long-lived PAGE token (Page settings → API, or /me/accounts with the page token field)',
+        'secret-add META_PAGE_ID  --file <env>   (the Page numeric id)',
+        'secret-add META_PAGE_TOKEN --file <env> (the PAGE access token, not the user token)',
+      ],
+      instagram_extra: ['IG_USER_ID (IG Business account id)', 'IG_ACCESS_TOKEN (or reuse META_PAGE_TOKEN)', 'posting requires a public imageUrl'],
+    });
+    return 0;
+  }
+
+  if (cmd === 'post') {
+    const platform = String(flags.platform || 'telegram');
+    if (!adBots.PLATFORMS.includes(platform)) die('unknown platform ' + platform);
+    if (flags.yes !== true && process.env.AD_POST_APPROVED !== '1') {
+      die('refusing to post without --yes (posting is an explicit owner act)', 2);
+    }
+    const opts = { platform, approved: true };
+    if (flags.product) opts.product = String(flags.product);
+    if (flags.text) opts.text = String(flags.text);
+    if (flags.url) opts.url = String(flags.url);
+    if (flags.image) opts.imageUrl = String(flags.image);
+    if (flags.nametag) opts.productName = String(flags.nametag);
+    if (flags.force === true) opts.force = true;
+    if (flags.composed === true) opts.composed = true;
+    if (!opts.product && !opts.text) die('need --product <key> or --text "..."', 2);
+
+    /* CLI-side duplicate guard: the module's own dedupe list is only filled by
+     * the admin route, and an agent loop must not re-post the same creative. */
+    if (flags.force !== true) {
+      const key = (opts.product || opts.text || '').trim().toLowerCase();
+      let recent = [];
+      try {
+        recent = fs.readFileSync(LEDGER, 'utf8').trim().split('\n').filter(Boolean).slice(-500)
+          .map((l) => { try { return JSON.parse(l); } catch (_) { return null; } }).filter((r) => r && r.ok);
+      } catch (_) {}
+      const cutoff = Date.now() - 12 * 3600 * 1000;
+      const dup = recent.reverse().find((r) =>
+        r.platform === platform && Date.parse(r.at) > cutoff &&
+        ((opts.product && String(r.product || '').toLowerCase() === String(opts.product).toLowerCase()) ||
+         (opts.text && String(r.text || '').indexOf(opts.text) !== -1)));
+      if (dup) die(`already posted to ${platform} at ${dup.at} (id ${dup.id}); pass --force to re-post`, 1);
+    }
+
+    const r = await adBots.post(opts);
+    out(r);
+    return r.ok ? 0 : 1;
+  }
+
+  die('unknown command ' + cmd + ' (status|products|verify|post|log|setup)');
+}
+
+main().then((c) => process.exit(c)).catch((e) => { process.stderr.write('ad-post: ' + e.message + '\n'); process.exit(1); });

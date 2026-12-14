@@ -1,0 +1,64 @@
+#!/usr/bin/env bash
+# meta-ads-check — read-only: what each box's ad agent has, and what is missing.
+#
+# Muse's meta-ads MCP calls the server on the box where Muse runs (the Lenovo),
+# so a key that only exists on the Dell does not make Muse able to post. This
+# prints every box side by side: platform, configured or not, and the exact env
+# var names still missing. It never posts, never restarts and never prints a
+# secret value (§9, §23, §10).
+#
+#   meta-ads-check              local box + mint (ssh)
+#   meta-ads-check --json
+#   META_ADS_HOSTS="mint" meta-ads-check
+set -uo pipefail
+
+HOSTS="${META_ADS_HOSTS:-mint}"
+JSON=0
+[ "${1:-}" = "--json" ] && JSON=1
+
+probe() { # probe <label> <command-prefix...>
+  local label="$1"; shift
+  "$@" 2>/dev/null | python3 -c '
+import json,sys
+label=sys.argv[1]
+raw=sys.stdin.read().strip()
+try: d=json.loads(raw)
+except Exception:
+    print(f"{label}: unreachable"); raise SystemExit
+plats=d.get("platforms") or []
+if not isinstance(plats,list):
+    plats=[dict(key=k,**(v if isinstance(v,dict) else {})) for k,v in plats.items()]
+missing=[]
+for p in plats:
+    k=p.get("key") or p.get("platform")
+    ok=p.get("configured")
+    needs=[n for n in (p.get("needs") or []) if n]
+    if ok: print(f"{label}: {k}: configured")
+    elif needs:
+        want = ", ".join(needs)
+        print(f"{label}: {k}: MISSING {want}")
+        missing.append((k, needs))
+    else: print(f"{label}: {k}: not configured")
+if not plats: print(f"{label}: no platform list")
+' "$label"
+}
+
+REMOTE_CMD='k=$(python3 -c "import json;print((json.load(open(\"/home/ghost/.hakster/config.json\")).get(\"apiKey\") or \"\"))" 2>/dev/null); curl -s --max-time 6 -H "x-api-key: $k" http://127.0.0.1:3579/api/meta-agent/status'
+
+echo "== ad platforms per box (read-only) =="
+probe "$(hostname)" bash -c 'k=$(python3 -c "import json;print((json.load(open(\"/home/ghost/.hakster/config.json\")).get(\"apiKey\") or \"\"))" 2>/dev/null); curl -s --max-time 6 -H "x-api-key: $k" http://127.0.0.1:3579/api/meta-agent/status'
+for h in $HOSTS; do
+  probe "$h" ssh -o BatchMode=yes -o ConnectTimeout=6 "$h" "$REMOTE_CMD"
+done
+
+cat <<'EOF'
+
+To make Facebook live, add on the box Muse runs from (the Lenovo), and on the Dell for parity:
+  /home/ghost/bin/secret-add META_PAGE_ID    --file /home/ghost/haksterAi/server/.env
+  /home/ghost/bin/secret-add META_PAGE_TOKEN --file /home/ghost/haksterAi/server/.env
+Paid campaigns additionally need META_AD_ACCOUNT_ID + META_MARKETING_TOKEN (ads_management).
+The running server reads env at boot: it picks the keys up on its next restart (§37/§45 —
+never while a CLI is attached or a client is active).
+Then: curl -H "x-api-key: <owner key>" http://127.0.0.1:3579/api/meta-agent/verify
+      meta-page must answer ok:true and the Page name before any post.
+EOF
