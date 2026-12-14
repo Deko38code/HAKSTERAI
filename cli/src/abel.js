@@ -168,6 +168,36 @@ function systemPrompt(card) {
   return lines.join('\n');
 }
 
+// ── Bare-greeting short-circuit (operator mode only) ──────────────────────
+/* The operator card asks for one line on a greeting. The prompt alone is not a
+ * guarantee: a surface still holding an older bundle, a drifted temperature or
+ * a relay that decides to perform could turn "Yo" into a scene — which is
+ * exactly the reply the owner got on 2026-12-14. So a bare greeting is answered
+ * HERE, without a model call, and no prompt, cache or sampling setting can
+ * change it. Roleplay cards are untouched: a scene is what they are for. */
+const GREETING_WORDS = new Set([
+  'yo', 'hi', 'hey', 'hello', 'helo', 'sup', 'wassup', 'howdy',
+  'gm', 'good', 'morning', 'afternoon', 'evening', 'night',
+  'abel', 'there', 'again', 'ok', 'okay', 'k',
+]);
+const GREETING_NAMES = new Set(['abel', 'there', 'again']);
+
+function bareGreetingReply(text, mode) {
+  if (mode !== 'operator') return null;
+  const clean = String(text == null ? '' : text)
+    .toLowerCase()
+    .replace(/[^a-z\s]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+  if (!clean) return null;
+  const words = clean.split(' ');
+  if (words.length > 4) return null; // longer than a greeting is a task
+  if (!words.every((w) => GREETING_WORDS.has(w))) return null;
+  // Needs a real greeting word — "abel" alone is a name, not a hello.
+  if (!words.some((w) => !GREETING_NAMES.has(w))) return null;
+  return 'Ready. What do you need?';
+}
+
 // A fresh conversation for a card: its system prompt, then its greeting as the
 // character's own first line (when the card has one).
 function startSession(key) {
@@ -320,6 +350,8 @@ module.exports = {
   ABEL_DEFAULT,
   ABEL_CARDS,
   OPERATOR_PROMPT,
+  GREETING_WORDS,
+  bareGreetingReply,
   systemPrompt,
   startSession,
   abelReply,

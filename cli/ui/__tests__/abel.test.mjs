@@ -22,6 +22,7 @@ import {
   ABEL_DEFAULT,
   ABEL_CARDS,
   OPERATOR_PROMPT,
+  bareGreetingReply,
   systemPrompt,
   startSession,
   setTools,
@@ -46,6 +47,21 @@ test('the default card is the operator — tools, not roleplay', () => {
   assert.ok(ABEL_CARDS[ABEL_DEFAULT], 'default card present');
   assert.equal(ABEL_CARDS[ABEL_DEFAULT].mode, 'operator');
   assert.equal(ABEL_CARDS[ABEL_DEFAULT].greeting, null, 'no opening scene in operator mode');
+});
+
+test('operator mode answers a bare greeting locally — the model never speaks', () => {
+  // Owner (2026-12-14): "Yo" drew a roleplay scene. The greeting is answered by
+  // the code now, not by the prompt, so no bundle, prompt or sampling drift can
+  // perform it again.
+  for (const line of ['Yo', 'yo', 'hi', 'Hey Abel', 'good morning, abel', 'ok']) {
+    assert.equal(bareGreetingReply(line, 'operator'), 'Ready. What do you need?', `${line} → one line`);
+  }
+  // Anything carrying a task, a path or a question is NOT a greeting.
+  for (const line of ['yo check nginx', 'hello, show me disk usage', 'hey what is my ip', 'abel', '']) {
+    assert.equal(bareGreetingReply(line, 'operator'), null, `${JSON.stringify(line)} goes to the model`);
+  }
+  // A roleplay card keeps its scene.
+  assert.equal(bareGreetingReply('Yo', 'roleplay'), null);
 });
 
 test('the operator prompt is operational, never a roleplay character', () => {

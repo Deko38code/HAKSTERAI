@@ -1041,6 +1041,39 @@ var require_abel = __commonJS({
       lines.push("- You also have real terminal tools. If the player asks you to do something on the machine, use the tool instead of narrating it.");
       return lines.join("\n");
     }
+    var GREETING_WORDS = /* @__PURE__ */ new Set([
+      "yo",
+      "hi",
+      "hey",
+      "hello",
+      "helo",
+      "sup",
+      "wassup",
+      "howdy",
+      "gm",
+      "good",
+      "morning",
+      "afternoon",
+      "evening",
+      "night",
+      "abel",
+      "there",
+      "again",
+      "ok",
+      "okay",
+      "k"
+    ]);
+    var GREETING_NAMES = /* @__PURE__ */ new Set(["abel", "there", "again"]);
+    function bareGreetingReply2(text, mode) {
+      if (mode !== "operator") return null;
+      const clean = String(text == null ? "" : text).toLowerCase().replace(/[^a-z\s]/g, " ").replace(/\s+/g, " ").trim();
+      if (!clean) return null;
+      const words = clean.split(" ");
+      if (words.length > 4) return null;
+      if (!words.every((w) => GREETING_WORDS.has(w))) return null;
+      if (!words.some((w) => !GREETING_NAMES.has(w))) return null;
+      return "Ready. What do you need?";
+    }
     function startSession2(key) {
       const cardKey = ABEL_CARDS2[key] ? key : ABEL_DEFAULT2;
       const card = ABEL_CARDS2[cardKey];
@@ -1172,6 +1205,8 @@ var require_abel = __commonJS({
       ABEL_DEFAULT: ABEL_DEFAULT2,
       ABEL_CARDS: ABEL_CARDS2,
       OPERATOR_PROMPT,
+      GREETING_WORDS,
+      bareGreetingReply: bareGreetingReply2,
       systemPrompt,
       startSession: startSession2,
       abelReply: abelReply2,
@@ -9924,6 +9959,14 @@ ${String(s.card.greeting || "").trim()}`, "notice");
         }
         if (abelBusyRef.current) {
           showNotice("\u25B8 abel \u2014 still answering the last line; give it a moment");
+          return;
+        }
+        const greeting = (0, import_abel.bareGreetingReply)(raw2, sess.mode);
+        if (greeting) {
+          sess.messages.push({ role: "user", content: raw2 });
+          sess.messages.push({ role: "assistant", content: greeting });
+          agent.note(`you \u27E9 ${raw2}`, "notice");
+          agent.note(`${sess.card.name} \u27E9 ${greeting}`, "notice");
           return;
         }
         sess.messages.push({ role: "user", content: raw2 });

@@ -20,7 +20,7 @@ import UsageView from './components/UsageView.jsx';
 import { useServerUsage } from './hooks/useServerUsage.js';
 import { findImageSource } from '../../src/live-image.js';
 import { createRequire } from 'node:module';
-import { ABEL_CARDS, ABEL_DEFAULT, WIRE_MODEL as ABEL_MODEL, startSession, abelReply, abelTurn, setTools as abelSetTools } from '../../src/abel.js';
+import { ABEL_CARDS, ABEL_DEFAULT, WIRE_MODEL as ABEL_MODEL, bareGreetingReply, startSession, abelReply, abelTurn, setTools as abelSetTools } from '../../src/abel.js';
 import MonitorFeed from './components/MonitorFeed.jsx';
 import DecodeSplash from './components/DecodeSplash.jsx';
 import { MENU_ITEMS } from './components/MenuPalette.jsx';
@@ -1008,6 +1008,16 @@ export default function App({ version = '0.1.0' }) {
         // Anything else is spoken to Abel. The operator card answers with real
         // tool calls (read/edit/run/grep/…), so this runs the full tool loop and
         // reports each tool it actually executed (§50.1 — show what ran).
+        // A bare greeting in operator mode is answered locally, with no model
+        // call — a stale bundle or a drifted sample cannot perform a scene here.
+        const greeting = bareGreetingReply(raw, sess.mode);
+        if (greeting) {
+          sess.messages.push({ role: 'user', content: raw });
+          sess.messages.push({ role: 'assistant', content: greeting });
+          agent.note(`you ⟩ ${raw}`, 'notice');
+          agent.note(`${sess.card.name} ⟩ ${greeting}`, 'notice');
+          return;
+        }
         sess.messages.push({ role: 'user', content: raw });
         abelBusyRef.current = true;
         agent.note(`you ⟩ ${raw}`, 'notice');

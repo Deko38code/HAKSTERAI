@@ -39,6 +39,7 @@ const {
   WIRE_MODEL,
   ABEL_DEFAULT,
   ABEL_CARDS,
+  bareGreetingReply,
   systemPrompt,
   startSession,
   abelReply,
@@ -154,6 +155,16 @@ function parseToolArgs(a) {
  * Returns the final assistant text so the transcript can be saved. */
 async function runTurn(session, text, temp, log) {
   session.history.push({ role: 'user', content: text });
+  // Operator mode answers a bare greeting locally — no model call, so no
+  // prompt, bundle or sampling drift can turn "Yo" into a scene. Roleplay
+  // cards fall through to the model as before.
+  const greeting = bareGreetingReply(text, session.card.mode);
+  if (greeting) {
+    process.stdout.write(BOLD(`${session.card.name}>`) + ' ' + greeting + '\n');
+    session.history.push({ role: 'assistant', content: greeting });
+    if (log) log.push({ role: 'assistant', text: greeting });
+    return greeting;
+  }
   let printedHeader = false;
   let finalText = '';
   const startedAt = Date.now();
