@@ -1,28 +1,28 @@
 #!/usr/bin/env node
 'use strict';
 /* ════════════════════════════════════════════════════════════════════════
- * abel.mjs — run the scraped "Abel" character cards on OUR model.
+ * abel.mjs — Abel in the terminal, with the CLI's real tools.
  *
- * Owner (2026-12-14): "wire our deepseek to abel".
+ * Owner (2026-12-14): "wire our deepseek to abel" → "i want him in terminal"
+ * → "he not starting when i type abel" → "fix him to use all tools not talk
+ * seductive".
  *
- * The card came from the read-only scrape in
- * outputs/abel-scrape-2026-12-14.md; this script turns a card into a
- * system prompt and streams the reply from the box's own relay.
+ * Everything shared lives in cli/src/abel.js — the cards, the system prompts
+ * (an `operator` prompt by default, no roleplay), the tool schemas and the
+ * tool executor — so the terminal command and the TUI's /abel can never drift
+ * apart (§50.2). This file is the terminal surface: it streams from the box's
+ * own relay, runs whatever tools the model calls, and prints what ran.
  *
  * The model is the locked one (CLAUDE.md §22, §35): wire model
  * deepseek-v4.1-flash:cloud on the loopback relay 127.0.0.1:11434, keyless.
- * The values are literals here for the same reason they are literals in
- * cli/src/models/ladder.js — no env change can move them, and a request
- * naming any other model is refused rather than silently swapped (§22.3).
+ * Values are literals in the shared module; a request naming any other model
+ * is refused rather than silently swapped (§22.3).
  *
- * Nothing here writes to another project and nothing changes a route,
- * provider order, rate, plan or allowance. It is a local client.
- *
- *   node scripts/abel.mjs --list
- *   node scripts/abel.mjs                       # interactive, default card
- *   node scripts/abel.mjs --persona telegai     # another card
- *   node scripts/abel.mjs --once "Open the door."
- *   node scripts/abel.mjs --save                 # keep the transcript
+ *   abel                                  # interactive, operator (all tools)
+ *   abel --persona yollo-rpg              # a scraped roleplay card instead
+ *   abel --once "list the files in /home/ghost/haksterAi"
+ *   abel --list                           # every card
+ *   abel --save                           # keep the transcript
  * ════════════════════════════════════════════════════════════════════════ */
 
 import fs from 'node:fs';
@@ -31,22 +31,40 @@ import path from 'node:path';
 import readline from 'node:readline';
 import { fileURLToPath } from 'node:url';
 
-const __dirname = path.dirname(fileURLToPath(import.meta.url));
+import abelModule from '../cli/src/abel.js';
+import toolsModule from '../cli/tools.js';
 
-const RELAY = 'http://127.0.0.1:11434';
-const WIRE_MODEL = 'deepseek-v4.1-flash:cloud'; // locked (§22, §35)
-const CARD_PATH = path.join(__dirname, '..', 'personas', 'abel.json');
+const {
+  RELAY,
+  WIRE_MODEL,
+  ABEL_DEFAULT,
+  ABEL_CARDS,
+  systemPrompt,
+  startSession,
+  abelReply,
+  setTools,
+  toolSchemas,
+  executeTool,
+} = abelModule;
+
+// The CLI's real tool registry, loaded natively so its guards keep their own
+// __dirname (§38.1, §55.2). Abel cannot run a tool it was not given.
+setTools(toolsModule);
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const SAVE_DIR = path.join(__dirname, '..', 'outputs', 'abel-sessions');
 const HISTORY_FILE = path.join(os.homedir(), '.hakster', 'abel-history');
+const MAX_ROUNDS = 10; // bounded (§64.7)
 const TTY = process.stdout.isTTY;
 const G = (s) => (TTY ? `\x1b[38;5;118m${s}\x1b[0m` : s); // green
 const DIM = (s) => (TTY ? `\x1b[2m${s}\x1b[0m` : s);
 const BOLD = (s) => (TTY ? `\x1b[1m${s}\x1b[0m` : s);
+const CYAN = (s) => (TTY ? `\x1b[36m${s}\x1b[0m` : s);
 
 function die(msg) { console.error(`abel: ${msg}`); process.exit(1); }
 
 function parseArgs(argv) {
-  const out = { once: null, persona: null, save: false, temp: 0.9, list: false, card: false, rest: [] };
+  const out = { once: null, persona: null, save: false, temp: null, list: false, card: false, rest: [] };
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
     if (a === '--list') out.list = true;
@@ -64,6 +82,7 @@ function parseArgs(argv) {
     } else if (a === '--help' || a === '-h') {
       console.log('usage: abel [PERSONA|FIRST-LINE] [--persona KEY] [--list] [--once TEXT] [--save] [--temp N]');
       console.log(`model: ${WIRE_MODEL} @ ${RELAY} (locked, keyless loopback)`);
+      console.log('default: operator — all tools, no roleplay. roleplay cards: see --list');
       process.exit(0);
     } else if (!a.startsWith('-')) {
       out.rest.push(a);
@@ -72,45 +91,24 @@ function parseArgs(argv) {
   return out;
 }
 
-function loadCards() {
-  const raw = fs.readFileSync(CARD_PATH, 'utf8');
-  const json = JSON.parse(raw);
-  return json;
-}
-
-function systemPrompt(card) {
-  const lines = [];
-  lines.push(`You are ${card.name}, a roleplay character. Stay in character at all times.`);
-  if (card.tagline) lines.push(`Tagline: ${card.tagline}`);
-  if (card.description) lines.push(`Character: ${card.description}`);
-  if (card.tags && card.tags.length) lines.push(`Tags: ${card.tags.join(', ')}`);
-  lines.push('');
-  lines.push('Rules of play:');
-  lines.push('- Write only as ' + card.name + '. Describe actions and scenery in *asterisks*, dialogue in quotes.');
-  lines.push('- Speak in the character\'s voice: confident, sharp, true to the tags above. Never break character, never mention being an AI or a model.');
-  lines.push('- The player is "you". Leave room for the player to act; keep replies to a few paragraphs.');
-  lines.push('- Never write the player\'s actions, thoughts or dialogue for them.');
-  return lines.join('\n');
-}
-
-async function chat(messages, temp) {
-  const body = {
-    model: WIRE_MODEL,
-    messages,
-    temperature: temp,
-    stream: true,
-  };
-  const res = await fetch(`${RELAY}/v1/chat/completions`, {
+/* One streamed model round against /api/chat (the endpoint that reports tool
+ * calls as message.tool_calls). Text deltas print as they arrive; tool calls
+ * are collected and returned for the caller to execute. */
+async function chatStream(messages, temp, tools) {
+  const body = { model: WIRE_MODEL, messages, temperature: temp, stream: true };
+  if (tools && tools.length) body.tools = tools;
+  const res = await fetch(`${RELAY}/api/chat`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(body),
   });
   if (!res.ok) {
     const text = await res.text().catch(() => '');
-    die(`relay answered ${res.status}: ${text.slice(0, 300)}`);
+    throw new Error(`relay answered ${res.status}: ${text.slice(0, 300)}`);
   }
-  // SSE stream: accumulate deltas, print as they arrive.
-  let full = '';
+  let content = '';
+  let reasoning = '';
+  const toolCalls = [];
   const reader = res.body.getReader();
   const dec = new TextDecoder();
   let buf = '';
@@ -122,18 +120,80 @@ async function chat(messages, temp) {
     while ((idx = buf.indexOf('\n')) >= 0) {
       const line = buf.slice(0, idx).trim();
       buf = buf.slice(idx + 1);
-      if (!line.startsWith('data:')) continue;
-      const payload = line.slice(5).trim();
-      if (payload === '[DONE]') continue;
-      try {
-        const j = JSON.parse(payload);
-        const d = j.choices && j.choices[0] && j.choices[0].delta && j.choices[0].delta.content;
-        if (d) { full += d; process.stdout.write(d); }
-      } catch { /* partial or keep-alive line */ }
+      if (!line) continue;
+      let j;
+      try { j = JSON.parse(line); } catch { continue; } // partial or keep-alive
+      const m = (j && j.message) || {};
+      if (m.content) { content += m.content; process.stdout.write(m.content); }
+      if (m.thinking) reasoning += m.thinking;
+      if (Array.isArray(m.tool_calls) && m.tool_calls.length) toolCalls.push(...m.tool_calls);
+      if (j.done) { buf = ''; }
     }
   }
-  process.stdout.write('\n');
-  return full;
+  return { content, reasoning, toolCalls };
+}
+
+function summariseArgs(args) {
+  if (!args || typeof args !== 'object') return '';
+  try {
+    const s = JSON.stringify(args);
+    return s.length > 120 ? s.slice(0, 117) + '…' : s;
+  } catch { return ''; }
+}
+
+function parseToolArgs(a) {
+  if (a && typeof a === 'object') return a;
+  if (typeof a === 'string') { try { return JSON.parse(a); } catch { return {}; } }
+  return {};
+}
+
+/* One user turn with tool use: stream, run whatever the model called, feed the
+ * results back, repeat until it answers in text or the round cap is reached.
+ * Returns the final assistant text so the transcript can be saved. */
+async function runTurn(session, text, temp, log) {
+  session.history.push({ role: 'user', content: text });
+  let printedHeader = false;
+  let finalText = '';
+  for (let round = 0; round < MAX_ROUNDS; round++) {
+    if (!printedHeader) { process.stdout.write(BOLD(`${session.card.name}>`) + ' '); printedHeader = true; }
+    else process.stdout.write('\n');
+    let r;
+    try {
+      r = await chatStream(session.history, temp, toolSchemas());
+    } catch (e) {
+      // A stream that produced nothing at all falls back to the blocking call,
+      // so a relay that will not stream still answers instead of dying.
+      r = await abelReply(session.history, { temperature: temp, tools: toolSchemas() });
+      if (r.content) process.stdout.write(r.content);
+    }
+    if (!r.toolCalls.length) {
+      finalText = r.content;
+      process.stdout.write('\n');
+      session.history.push({ role: 'assistant', content: r.content });
+      if (log) log.push({ role: 'assistant', text: r.content });
+      return finalText;
+    }
+    session.history.push({ role: 'assistant', content: r.content || '', tool_calls: r.toolCalls });
+    for (const call of r.toolCalls) {
+      const fn = (call && call.function) || {};
+      const name = fn.name || '';
+      const args = parseToolArgs(fn.arguments);
+      process.stdout.write('\n' + CYAN(`  ⚙ ${name}(${summariseArgs(args)})`) + ' ');
+      const res = await executeTool(name, args);
+      const ok = !!(res && res.ok);
+      const output = ok ? String(res.output || '') : `ERROR: ${(res && res.error) || 'tool failed'}`;
+      process.stdout.write((ok ? G('ok') : DIM('failed')) + '\n');
+      session.history.push({
+        role: 'tool',
+        tool_call_id: call.id || `call_${round}_${name}`,
+        name,
+        content: output.slice(0, 8000),
+      });
+    }
+    printedHeader = false; // next round prints a fresh header after the tools
+  }
+  process.stdout.write(DIM(`[stopped after ${MAX_ROUNDS} tool rounds]`) + '\n');
+  return finalText;
 }
 
 function transcriptPath(key) {
@@ -141,11 +201,11 @@ function transcriptPath(key) {
   return path.join(SAVE_DIR, `abel-${key}-${stamp}.md`);
 }
 
-function listCards(personas, current) {
-  console.log(DIM('Abel cards (source: outputs/abel-scrape-2026-12-14.md)') + '\n');
-  for (const [key, c] of Object.entries(personas)) {
+function listCards(current) {
+  console.log(DIM('Abel cards — operator (tools) + the scraped roleplay set') + '\n');
+  for (const [key, c] of Object.entries(ABEL_CARDS)) {
     const mark = key === current ? G('●') : ' ';
-    console.log(`  ${mark} ${BOLD(key)}`);
+    console.log(`  ${mark} ${BOLD(key)}${c.mode === 'operator' ? G('  [tools]') : ''}`);
     console.log(`    ${c.tagline || c.description || c.name}`);
     console.log(DIM(`    ${c.source}`));
   }
@@ -153,27 +213,26 @@ function listCards(personas, current) {
 }
 
 function printBanner(card, key) {
-  const W = 52;
+  const W = 60;
   const bar = (ch) => G(ch + '─'.repeat(W - 2) + ch);
   const row = (t, paint) => G('│') + ' ' + paint(String(t).slice(0, W - 4).padEnd(W - 4)) + ' ' + G('│');
   console.log('');
   console.log('  ' + bar('╭'));
-  console.log('  ' + row(`ABEL  ·  ${card.name}`, BOLD));
-  console.log('  ' + row(`${WIRE_MODEL}  ·  your relay`, DIM));
+  console.log('  ' + row(`ABEL  ·  ${card.name}  ·  ${key}`, BOLD));
+  console.log('  ' + row(`${WIRE_MODEL}  ·  your relay  ·  ${card.mode === 'operator' ? 'all tools' : 'roleplay'}`, DIM));
   console.log('  ' + bar('╰'));
   console.log('  ' + DIM('/help  /list  /persona KEY  /reset  /save  /quit') + '\n');
 }
 
-function printHelp(personas) {
-  const keys = Object.keys(personas).join(', ');
-  console.log(DIM('commands:') );
+function printHelp() {
+  console.log(DIM('commands:'));
   console.log('  /help            this list');
-  console.log('  /list            show all character cards');
-  console.log('  /persona KEY     switch character mid-chat (also /as KEY)');
+  console.log('  /list            show all cards');
+  console.log('  /persona KEY     switch card mid-chat (also /as KEY)');
   console.log('  /reset           clear the conversation, keep the card');
   console.log('  /save            write this transcript to outputs/abel-sessions/');
   console.log('  /quit            exit (Ctrl-C also exits)');
-  console.log(DIM(`  cards: ${keys}`) + '\n');
+  console.log(DIM(`  cards: ${Object.keys(ABEL_CARDS).join(', ')}`) + '\n');
 }
 
 function loadHistory(rl) {
@@ -191,48 +250,57 @@ function saveHistory(rl) {
   } catch { /* history is a convenience, never fatal */ }
 }
 
+function saveTranscript(key, card, log) {
+  try {
+    fs.mkdirSync(SAVE_DIR, { recursive: true });
+    const p = transcriptPath(key);
+    const head = `# ${card.name} — ${key}\n\nsource: ${card.source}\nmodel: ${WIRE_MODEL} @ ${RELAY}\nwhen: ${new Date().toISOString()}\n\n---\n\n`;
+    const body = log.map((m) => `**${m.role}:** ${m.text}`).join('\n\n');
+    fs.writeFileSync(p, head + body + '\n', { mode: 0o600 });
+    console.log(DIM(`[saved ${path.relative(process.cwd(), p)}]`));
+  } catch (e) {
+    console.error(`abel: could not save transcript: ${e.message}`);
+  }
+}
+
 async function main() {
   const args = parseArgs(process.argv.slice(2));
-  const { default: defKey, personas } = loadCards();
 
-  if (args.list) { listCards(personas, args.persona || defKey); return; }
+  if (args.list) { listCards(args.persona || ABEL_DEFAULT); return; }
 
   // Resolve the starting card: --persona, then a positional naming a card,
-  // otherwise the default. A positional that is not a card name is spoken as
-  // the first line of the session.
+  // otherwise the default (operator). A positional that is not a card name is
+  // spoken as the first line of the session.
   let startKey = args.persona || null;
   let firstLine = null;
   if (args.rest.length) {
-    if (!startKey && personas[args.rest[0]]) startKey = args.rest[0];
+    if (!startKey && ABEL_CARDS[args.rest[0]]) startKey = args.rest[0];
     else firstLine = args.rest.join(' ');
   }
-  let key = startKey || defKey;
-  if (!personas[key]) die(`unknown persona "${key}" — run --list`);
-  if (args.card) { console.log(systemPrompt(personas[key]) + '\n---'); return; }
+  const key = startKey || ABEL_DEFAULT;
+  if (!ABEL_CARDS[key]) die(`unknown persona "${key}" — run --list`);
+  if (args.card) { console.log(systemPrompt(ABEL_CARDS[key]) + '\n---'); return; }
+
+  const temp = Number.isFinite(args.temp) ? args.temp : (ABEL_CARDS[key].mode === 'operator' ? 0.3 : 0.9);
 
   // Session state lives here so /persona can swap the card mid-chat.
   const session = { key, card: null, history: [], log: [] };
   const start = (k) => {
-    const c = personas[k];
-    session.key = k; session.card = c;
-    session.history = [{ role: 'system', content: systemPrompt(c) }];
+    const s = startSession(k);
+    session.key = s.key; session.card = s.card;
+    session.history = s.messages;
     session.log = [];
-    console.log(DIM(`[${c.name} · ${k} · ${WIRE_MODEL}]`) + '\n');
-    if (c.greeting) {
-      console.log(c.greeting + '\n');
-      session.history.push({ role: 'assistant', content: c.greeting });
-      session.log.push({ role: 'assistant', text: c.greeting });
+    console.log(DIM(`[${s.card.name} · ${s.key} · ${WIRE_MODEL} · ${s.mode}]`) + '\n');
+    if (s.card.greeting) {
+      console.log(s.card.greeting + '\n');
+      session.log.push({ role: 'assistant', text: s.card.greeting });
     }
   };
 
   const oneTurn = async (text) => {
     console.log(BOLD('you>') + ' ' + text + '\n');
-    session.history.push({ role: 'user', content: text });
     session.log.push({ role: 'user', text });
-    process.stdout.write(BOLD(`${session.card.name}>`) + ' ');
-    const reply = await chat(session.history, args.temp);
-    session.history.push({ role: 'assistant', content: reply });
-    session.log.push({ role: 'assistant', text: reply });
+    await runTurn(session, text, temp, session.log);
     console.log('');
   };
 
@@ -244,8 +312,7 @@ async function main() {
     return;
   }
 
-  // Interactive terminal session.
-  if (TTY) printBanner(personas[key], key);
+  if (TTY) printBanner(ABEL_CARDS[key], key);
   start(key);
   if (firstLine) await oneTurn(firstLine);
 
@@ -257,8 +324,6 @@ async function main() {
   });
   loadHistory(rl);
 
-  // Line queue: works with a real TTY (history + arrows) and with piped stdin
-  // (tests, scripts), so the interactive loop never hangs on EOF.
   const queue = [];
   const waiters = [];
   let closed = false;
@@ -281,8 +346,8 @@ async function main() {
     if (!line) continue;
 
     if (line === '/quit' || line === '/exit') break;
-    if (line === '/help' || line === '/?') { printHelp(personas); continue; }
-    if (line === '/list') { listCards(personas, session.key); continue; }
+    if (line === '/help' || line === '/?') { printHelp(); continue; }
+    if (line === '/list') { listCards(session.key); continue; }
     if (line === '/reset') {
       session.history = [session.history[0]];
       console.log(DIM('[history cleared]') + '\n');
@@ -292,7 +357,7 @@ async function main() {
 
     const swap = line.match(/^\/(?:persona|as)\s+(\S+)$/);
     if (swap) {
-      if (!personas[swap[1]]) { console.log(DIM(`[no card "${swap[1]}" — /list]`) + '\n'); continue; }
+      if (!ABEL_CARDS[swap[1]]) { console.log(DIM(`[no card "${swap[1]}" — /list]`) + '\n'); continue; }
       start(swap[1]);
       continue;
     }
@@ -305,19 +370,6 @@ async function main() {
   saveHistory(rl);
   rl.close();
   if (args.save) saveTranscript(session.key, session.card, session.log);
-}
-
-function saveTranscript(key, card, log) {
-  try {
-    fs.mkdirSync(SAVE_DIR, { recursive: true });
-    const p = transcriptPath(key);
-    const head = `# ${card.name} — ${key}\n\nsource: ${card.source}\nmodel: ${WIRE_MODEL} @ ${RELAY}\nwhen: ${new Date().toISOString()}\n\n---\n\n`;
-    const body = log.map((m) => `**${m.role}:** ${m.text}`).join('\n\n');
-    fs.writeFileSync(p, head + body + '\n', { mode: 0o600 });
-    console.log(DIM(`[saved ${path.relative(process.cwd(), p)}]`));
-  } catch (e) {
-    console.error(`abel: could not save transcript: ${e.message}`);
-  }
 }
 
 main().catch((e) => die(e.message));

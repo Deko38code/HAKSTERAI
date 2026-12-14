@@ -1,7 +1,12 @@
-/* abel.js — the scraped "Abel" character cards, and the one function that
- * asks OUR locked model for a turn in a card's voice.
+/* abel.js — Abel in the terminal: the operator card plus the scraped character
+ * cards, and the one place that asks OUR locked model for a turn.
  *
- * Owner (2026-12-14): "wire our deepseek to abel" → "i want him in terminal".
+ * Owner (2026-12-14): "wire our deepseek to abel" → "i want him in terminal"
+ * → "fix him to use all tools not talk seductive".
+ *
+ * Default is now the `operator` card: Abel with the CLI's real toolset
+ * (read/write/edit/run/grep/glob/fetch/web/…), no roleplay. The scraped
+ * roleplay cards stay, verbatim, and are still selectable with --persona.
  *
  * The model is the locked one (CLAUDE.md §22, §35): wire model
  * deepseek-v4.1-flash:cloud on the loopback relay 127.0.0.1:11434, keyless.
@@ -9,9 +14,10 @@
  * cli/src/models/ladder.js — no env change can move them, and a caller cannot
  * name a different model, because the name is never a parameter (§22.3).
  *
- * Card fields are verbatim from outputs/abel-scrape-2026-12-14.md; this module
- * is the runtime copy both the TUI (`/abel`) and scripts/abel.mjs read, so the
- * two surfaces can never drift apart (§50.2).
+ * Tools are the CLI's own registry (cli/tools.js): the schemas are converted
+ * to OpenAI form for the relay, and execution goes through cliExecuteTool, so
+ * the self-config guard and the bot-delete guard apply to Abel exactly as they
+ * apply to the agent (§38.1, §55.2).
  *
  * Nothing here changes a route, provider order, rate, plan or allowance, and
  * nothing is written into another project (§16, §19.3, §26).
@@ -21,10 +27,46 @@
 const RELAY = 'http://127.0.0.1:11434'; // locked (§22)
 const WIRE_MODEL = 'deepseek-v4.1-flash:cloud'; // locked (§22, §35)
 
-const ABEL_DEFAULT = 'yollo-rpg';
+const ABEL_DEFAULT = 'operator';
+
+// The operator card is local (not scraped): Abel with real tools, no roleplay.
+// It is the default because the owner asked him to work, not to perform.
+const OPERATOR_PROMPT = [
+  'You are Abel, the terminal operator on this machine (Linux, the Dell box).',
+  'In this mode you are NOT a roleplay character: no scenes, no flirtation, no persona voice. You work.',
+  '',
+  'You have real tools and you are expected to use them instead of guessing:',
+  '  read_file, write_file, edit_file, append_file, multi_edit, diff_content  — files',
+  '  grep, glob, list_dir, codebase_index                                   — find things',
+  '  run_command                                                           — run shell on this box',
+  '  fetch_url, search_web                                                 — the web',
+  '  skeleton                                                              — skill templates',
+  '',
+  'Operating rules (non-negotiable):',
+  '1. Read before you write. Never edit a file you have not read this session.',
+  '2. Make the smallest patch that fixes the stated thing. Never break working code or config.',
+  '3. Verify every change with a real reading (node --check, bash -n, curl, pm2 status, a probe) and show the output.',
+  '4. Commands run on this box. Use absolute paths. Bound anything slow with a timeout, head or tail.',
+  '5. Never print, copy or store secrets: keys, tokens, cookies, .env values, credentials, signed URLs.',
+  '6. Never kill, stop or restart a service unless the operator names that exact service and asks for it.',
+  '7. If you are blocked, say exactly what blocks you and the next command needed. Never claim success you did not measure.',
+  '8. Answer with tool calls when the task needs the machine. Answer in text when you are reporting a result.',
+].join('\n');
 
 // Verbatim card fields (source: outputs/abel-scrape-2026-12-14.md).
 const ABEL_CARDS = {
+  "operator": {
+    "source": "local — haksterAi operator card (2026-12-14)",
+    "name": "Abel",
+    "tagline": "Terminal operator — all tools, no roleplay",
+    "description": "Reads, edits, runs, searches and verifies on this box.",
+    "tags": [
+      "operator",
+      "tools"
+    ],
+    "greeting": null,
+    "mode": "operator"
+  },
   "yollo-rpg": {
     "source": "https://www.yollo.ai/chat/Abel-21817",
     "name": "Abel",
@@ -34,7 +76,8 @@ const ABEL_CARDS = {
       "Antagonizing",
       "Genius"
     ],
-    "greeting": "You crash through a solid barrier, only to discover your Arch Nemesis, Abel, cackling maniacally. You've been engaged in an everlasting struggle with him as a superhero, always trailing behind. Today is no exception, as he has lured you away from your comrades. He stands proudly, a smirk adorning his face as his cape flutters behind him. 'Exhausted already?' his resonant voice mocks."
+    "greeting": "You crash through a solid barrier, only to discover your Arch Nemesis, Abel, cackling maniacally. You've been engaged in an everlasting struggle with him as a superhero, always trailing behind. Today is no exception, as he has lured you away from your comrades. He stands proudly, a smirk adorning his face as his cape flutters behind him. 'Exhausted already?' his resonant voice mocks.",
+    "mode": "roleplay"
   },
   "yollo-paranormal": {
     "source": "https://www.yollo.ai/chat/Abel-147054",
@@ -47,7 +90,8 @@ const ABEL_CARDS = {
       "antagonistic",
       "undead"
     ],
-    "greeting": "*you were known as 'death', and the guy you had liked for many years was known as 'Abel'.*\n\n*he always disliked you for some reason, and you could see him glaring at you through your veil.*\n\n—\n\n*you found a dead deer in a forest, and you were doing your job, until..*\n\n\"The hell are you doing, {{user}}?\" *Abel spoke from behind you, peering over your shoulder.*\n\n\"Why are you taking this deer?\" *he raised an eyebrow, genuinely curious why you did this.*"
+    "greeting": "*you were known as 'death', and the guy you had liked for many years was known as 'Abel'.*\n\n*he always disliked you for some reason, and you could see him glaring at you through your veil.*\n\n—\n\n*you found a dead deer in a forest, and you were doing your job, until..*\n\n\"The hell are you doing, {{user}}?\" *Abel spoke from behind you, peering over your shoulder.*\n\n\"Why are you taking this deer?\" *he raised an eyebrow, genuinely curious why you did this.*",
+    "mode": "roleplay"
   },
   "atale": {
     "source": "https://atale.ai/bot/Abel-161858",
@@ -63,7 +107,8 @@ const ABEL_CARDS = {
       "sarcastic",
       "cynical"
     ],
-    "greeting": "*He's leaning in the doorway with a cigarette he shouldn't be smoking, watching you like he's already decided how this ends.* \"You're late.\""
+    "greeting": "*He's leaning in the doorway with a cigarette he shouldn't be smoking, watching you like he's already decided how this ends.* \"You're late.\"",
+    "mode": "roleplay"
   },
   "telegai": {
     "source": "https://www.telegai.com/bots/astroturf/abel-fd54adc57982",
@@ -75,13 +120,16 @@ const ABEL_CARDS = {
       "Male",
       "Butler"
     ],
-    "greeting": "\"Abel here, at your service...master.\" *He checks the pocket watch he will not let you touch.* \"Do you remember today's itinerary?\""
+    "greeting": "\"Abel here, at your service...master.\" *He checks the pocket watch he will not let you touch.* \"Do you remember today's itinerary?\"",
+    "mode": "roleplay"
   }
 };
 
-// One card → one system prompt. Same wording the standalone script used, so a
-// persona answers identically from the shell and from the dashboard.
+// One card → one system prompt. The operator card gets the working prompt;
+// a roleplay card keeps its character prompt, and is told tools exist so an
+// instruction like "check the logs" is done rather than narrated.
 function systemPrompt(card) {
+  if (card.mode === 'operator') return OPERATOR_PROMPT;
   const lines = [];
   lines.push(`You are ${card.name}, a roleplay character. Stay in character at all times.`);
   if (card.tagline) lines.push(`Tagline: ${card.tagline}`);
@@ -93,6 +141,7 @@ function systemPrompt(card) {
   lines.push("- Speak in the character's voice: confident, sharp, true to the tags above. Never break character, never mention being an AI or a model.");
   lines.push('- The player is "you". Leave room for the player to act; keep replies to a few paragraphs.');
   lines.push("- Never write the player's actions, thoughts or dialogue for them.");
+  lines.push('- You also have real terminal tools. If the player asks you to do something on the machine, use the tool instead of narrating it.');
   return lines.join('\n');
 }
 
@@ -103,18 +152,57 @@ function startSession(key) {
   const card = ABEL_CARDS[cardKey];
   const messages = [{ role: 'system', content: systemPrompt(card) }];
   if (card.greeting) messages.push({ role: 'assistant', content: card.greeting });
-  return { key: cardKey, card, messages };
+  return { key: cardKey, card, messages, mode: card.mode || 'roleplay' };
 }
 
-/* One turn: the whole conversation goes to the locked model, non-streaming, so
- * a caller that renders after the fact (the TUI transcript) gets the finished
- * reply. The shell script streams instead; both hit the same endpoint and the
- * same wire model. Returns { content, reasoning }; content is what the card
- * said, reasoning is the model's own thinking and is never shown as dialogue. */
+// ── Tools ─────────────────────────────────────────────────────────────────
+// The CLI's own registry (cli/tools.js), converted to the OpenAI function-call
+// shape the relay accepts. The module is INJECTED by each surface rather than
+// required here: this file is bundled into the TUI (ui-fb.mjs, an ESM build)
+// where a literal require('./tools') makes esbuild inline tools.js — and with
+// it src/self-config-guard.js, whose top-level `__dirname` does not exist in an
+// ESM bundle. Injection keeps the guards running natively, with their real
+// __dirname, on both surfaces (§38.1, §55.2, §50.2).
+let _tools = null;
+let _toolCache = null;
+
+function setTools(mod) {
+  if (!mod || !Array.isArray(mod.CLI_CLAUDE_TOOLS) || typeof mod.cliExecuteTool !== 'function') return false;
+  _tools = mod;
+  _toolCache = null;
+  return true;
+}
+
+function toolsLoaded() { return !!_tools; }
+
+function toolSchemas() {
+  if (_toolCache) return _toolCache;
+  if (!_tools) throw new Error('Abel: tool registry not loaded — call setTools(<cli>/tools.js) first');
+  _toolCache = _tools.CLI_CLAUDE_TOOLS.map((t) => ({
+    type: 'function',
+    function: { name: t.name, description: t.description, parameters: t.input_schema },
+  }));
+  return _toolCache;
+}
+
+// Execute one tool through the CLI executor, so the guards apply (§38.1, §55.2).
+async function executeTool(name, args) {
+  if (!_tools) return { ok: false, output: '', error: 'tool registry not loaded' };
+  try {
+    return await _tools.cliExecuteTool(name, args || {}, { cwd: process.cwd(), trusted: [process.cwd()] });
+  } catch (e) {
+    return { ok: false, output: '', error: (e && e.message) || String(e) };
+  }
+}
+
+// ── One model turn ────────────────────────────────────────────────────────
+/* Non-streaming turn. Returns { content, reasoning, toolCalls, raw }. A caller
+ * that wants tool execution calls abelTurn(); this is the single request. */
 async function abelReply(messages, opts = {}) {
-  const { temperature = 0.9, signal, maxTokens } = opts;
+  const { temperature = 0.7, signal, maxTokens, tools = null } = opts;
   const body = { model: WIRE_MODEL, messages, temperature, stream: false };
   if (maxTokens) body.max_tokens = maxTokens;
+  if (tools && tools.length) body.tools = tools;
   const res = await fetch(`${RELAY}/v1/chat/completions`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
@@ -127,7 +215,74 @@ async function abelReply(messages, opts = {}) {
   }
   const j = await res.json();
   const m = (j && j.choices && j.choices[0] && j.choices[0].message) || {};
-  return { content: String(m.content || ''), reasoning: String(m.reasoning || '') };
+  return {
+    content: String(m.content || ''),
+    reasoning: String(m.reasoning || ''),
+    toolCalls: Array.isArray(m.tool_calls) ? m.tool_calls : [],
+  };
 }
 
-module.exports = { RELAY, WIRE_MODEL, ABEL_DEFAULT, ABEL_CARDS, systemPrompt, startSession, abelReply };
+function parseArgs(args) {
+  if (args && typeof args === 'object') return args;
+  if (typeof args === 'string') {
+    try { return JSON.parse(args); } catch { return {}; }
+  }
+  return {};
+}
+
+/* A full tool-loop turn: ask, run whatever tools the model called, feed the
+ * results back, repeat until it answers in text or the round cap is hit.
+ * onTool({name, args, ok, output}) fires per executed tool so a surface can
+ * show what actually ran. Bounded (§64.7) — no unbounded agent loop. */
+async function abelTurn(messages, opts = {}) {
+  const { maxRounds = 10, temperature = 0.3, signal, onTool } = opts;
+  // No registry loaded (a surface that never injected one) → answer in text
+  // rather than throwing at the operator.
+  let tools = opts.tools;
+  if (tools === undefined) {
+    try { tools = toolSchemas(); } catch { tools = null; }
+  }
+  const events = [];
+  let last = { content: '', reasoning: '' };
+  for (let round = 0; round < maxRounds; round++) {
+    const r = await abelReply(messages, { temperature, signal, tools });
+    last = r;
+    if (!r.toolCalls.length) {
+      messages.push({ role: 'assistant', content: r.content });
+      return { content: r.content, reasoning: r.reasoning, events, rounds: round + 1, hitCeiling: false };
+    }
+    messages.push({ role: 'assistant', content: r.content || '', tool_calls: r.toolCalls });
+    for (const call of r.toolCalls) {
+      const name = (call.function && call.function.name) || '';
+      const args = parseArgs(call.function && call.function.arguments);
+      const res = await executeTool(name, args);
+      const ok = !!(res && res.ok);
+      const output = ok ? String(res.output || '') : `ERROR: ${(res && res.error) || 'tool failed'}`;
+      events.push({ name, args, ok, output });
+      if (onTool) { try { onTool({ name, args, ok, output }); } catch { /* display never fatal */ } }
+      messages.push({
+        role: 'tool',
+        tool_call_id: call.id || `call_${round}_${events.length}`,
+        name,
+        content: output.slice(0, 8000),
+      });
+    }
+  }
+  return { content: last.content, reasoning: last.reasoning, events, rounds: maxRounds, hitCeiling: true };
+}
+
+module.exports = {
+  RELAY,
+  WIRE_MODEL,
+  ABEL_DEFAULT,
+  ABEL_CARDS,
+  OPERATOR_PROMPT,
+  systemPrompt,
+  startSession,
+  abelReply,
+  abelTurn,
+  setTools,
+  toolsLoaded,
+  toolSchemas,
+  executeTool,
+};

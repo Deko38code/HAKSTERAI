@@ -19,7 +19,8 @@ import LiveOutputPanel from './components/LiveOutputPanel.jsx';
 import UsageView from './components/UsageView.jsx';
 import { useServerUsage } from './hooks/useServerUsage.js';
 import { findImageSource } from '../../src/live-image.js';
-import { ABEL_CARDS, ABEL_DEFAULT, WIRE_MODEL as ABEL_MODEL, startSession, abelReply } from '../../src/abel.js';
+import { createRequire } from 'node:module';
+import { ABEL_CARDS, ABEL_DEFAULT, WIRE_MODEL as ABEL_MODEL, startSession, abelReply, abelTurn, setTools as abelSetTools } from '../../src/abel.js';
 import MonitorFeed from './components/MonitorFeed.jsx';
 import DecodeSplash from './components/DecodeSplash.jsx';
 import { MENU_ITEMS } from './components/MenuPalette.jsx';
@@ -64,6 +65,24 @@ import { isSupported as kittyGraphicsSupported } from '../../src/kitty-graphics.
 import ads from '../../src/ads/ad-client.js';
 
 const API = process.env.HAKSTER_API_URL || 'http://localhost:3579';
+
+/* Abel's tools are the CLI's own registry, loaded at RUNTIME rather than
+ * imported: tools.js pulls src/self-config-guard.js, which resolves its repo
+ * root from `__dirname` — undefined inside this ESM bundle. A runtime require
+ * from the bundle's own location keeps the guards executing natively with
+ * their real __dirname, so /abel gets every tool and the guards still apply
+ * (§38.1, §55.2, §50.2). If the registry cannot be found, Abel still answers
+ * in text; he just cannot act. */
+let abelToolsReady = false;
+try {
+  const req = createRequire(import.meta.url);
+  for (const rel of ['./tools.js', '../tools.js']) {
+    try {
+      if (abelSetTools(req(rel))) { abelToolsReady = true; break; }
+    } catch { /* try the next location */ }
+  }
+} catch { /* no runtime require on this lane — text-only Abel */ }
+
 const MCP_OUTPUT_LINES = 6;
 // How long a finished sub-agent's output stays in the MCP Output box before the
 // box clears itself (owner, 2026-11-24: "clear after sub agents output stops then
@@ -958,6 +977,9 @@ export default function App({ version = '0.1.0' }) {
             String(sess.card.greeting || '').trim(),
             '',
             `cards: ${keys}`,
+            sess.mode === 'operator'
+              ? 'operator mode: real tools (read/edit/run/grep/glob/fetch/web) — ask him to do the thing'
+              : 'roleplay card: in character, and real tools when you ask for machine work',
             '/abel <line> talks · /abel persona KEY switches · /abel reset clears',
           ].filter(Boolean).join('\n'), 'notice');
           return;
@@ -983,18 +1005,28 @@ export default function App({ version = '0.1.0' }) {
           return;
         }
 
-        // Anything else is spoken to the card, in character.
+        // Anything else is spoken to Abel. The operator card answers with real
+        // tool calls (read/edit/run/grep/…), so this runs the full tool loop and
+        // reports each tool it actually executed (§50.1 — show what ran).
         sess.messages.push({ role: 'user', content: raw });
         abelBusyRef.current = true;
         agent.note(`you ⟩ ${raw}`, 'notice');
-        showNotice(`▸ abel · ${sess.key} — thinking on ${ABEL_MODEL}…`);
+        showNotice(`▸ abel · ${sess.key} — working on ${ABEL_MODEL}…`);
         (async () => {
           try {
-            const { content } = await abelReply(sess.messages);
+            const onTool = ({ name, ok, output }) => {
+              if (!ok) { agent.note(`  ⚙ ${name} — failed`, 'notice'); return; }
+              const first = String(output || '').split('\n')[0].slice(0, 120);
+              agent.note(`  ⚙ ${name}${first ? ` → ${first}` : ''}`, 'notice');
+            };
+            const { content, events } = await abelTurn(sess.messages, {
+              temperature: sess.mode === 'operator' ? 0.3 : 0.9,
+              onTool,
+            });
             const reply = String(content || '').trim();
-            if (!reply) { showNotice('▸ abel — the relay answered with no content'); return; }
-            sess.messages.push({ role: 'assistant', content: reply });
-            agent.note(`${sess.card.name} ⟩ ${reply}`, 'notice');
+            const ran = events && events.length ? ` (${events.length} tool${events.length === 1 ? '' : 's'})` : '';
+            if (!reply) { showNotice(`▸ abel — no answer${ran ? ` after ${events.length} tool calls` : ''}`); return; }
+            agent.note(`${sess.card.name}${ran} ⟩ ${reply}`, 'notice');
           } catch (e) {
             showNotice(`▸ abel — ${(e && e.message) || 'relay failed'}`);
           } finally {

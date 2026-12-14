@@ -900,8 +900,41 @@ var require_abel = __commonJS({
     "use strict";
     var RELAY = "http://127.0.0.1:11434";
     var WIRE_MODEL = "deepseek-v4.1-flash:cloud";
-    var ABEL_DEFAULT2 = "yollo-rpg";
+    var ABEL_DEFAULT2 = "operator";
+    var OPERATOR_PROMPT = [
+      "You are Abel, the terminal operator on this machine (Linux, the Dell box).",
+      "In this mode you are NOT a roleplay character: no scenes, no flirtation, no persona voice. You work.",
+      "",
+      "You have real tools and you are expected to use them instead of guessing:",
+      "  read_file, write_file, edit_file, append_file, multi_edit, diff_content  \u2014 files",
+      "  grep, glob, list_dir, codebase_index                                   \u2014 find things",
+      "  run_command                                                           \u2014 run shell on this box",
+      "  fetch_url, search_web                                                 \u2014 the web",
+      "  skeleton                                                              \u2014 skill templates",
+      "",
+      "Operating rules (non-negotiable):",
+      "1. Read before you write. Never edit a file you have not read this session.",
+      "2. Make the smallest patch that fixes the stated thing. Never break working code or config.",
+      "3. Verify every change with a real reading (node --check, bash -n, curl, pm2 status, a probe) and show the output.",
+      "4. Commands run on this box. Use absolute paths. Bound anything slow with a timeout, head or tail.",
+      "5. Never print, copy or store secrets: keys, tokens, cookies, .env values, credentials, signed URLs.",
+      "6. Never kill, stop or restart a service unless the operator names that exact service and asks for it.",
+      "7. If you are blocked, say exactly what blocks you and the next command needed. Never claim success you did not measure.",
+      "8. Answer with tool calls when the task needs the machine. Answer in text when you are reporting a result."
+    ].join("\n");
     var ABEL_CARDS2 = {
+      "operator": {
+        "source": "local \u2014 haksterAi operator card (2026-12-14)",
+        "name": "Abel",
+        "tagline": "Terminal operator \u2014 all tools, no roleplay",
+        "description": "Reads, edits, runs, searches and verifies on this box.",
+        "tags": [
+          "operator",
+          "tools"
+        ],
+        "greeting": null,
+        "mode": "operator"
+      },
       "yollo-rpg": {
         "source": "https://www.yollo.ai/chat/Abel-21817",
         "name": "Abel",
@@ -911,7 +944,8 @@ var require_abel = __commonJS({
           "Antagonizing",
           "Genius"
         ],
-        "greeting": "You crash through a solid barrier, only to discover your Arch Nemesis, Abel, cackling maniacally. You've been engaged in an everlasting struggle with him as a superhero, always trailing behind. Today is no exception, as he has lured you away from your comrades. He stands proudly, a smirk adorning his face as his cape flutters behind him. 'Exhausted already?' his resonant voice mocks."
+        "greeting": "You crash through a solid barrier, only to discover your Arch Nemesis, Abel, cackling maniacally. You've been engaged in an everlasting struggle with him as a superhero, always trailing behind. Today is no exception, as he has lured you away from your comrades. He stands proudly, a smirk adorning his face as his cape flutters behind him. 'Exhausted already?' his resonant voice mocks.",
+        "mode": "roleplay"
       },
       "yollo-paranormal": {
         "source": "https://www.yollo.ai/chat/Abel-147054",
@@ -934,7 +968,8 @@ var require_abel = __commonJS({
 
 "The hell are you doing, {{user}}?" *Abel spoke from behind you, peering over your shoulder.*
 
-"Why are you taking this deer?" *he raised an eyebrow, genuinely curious why you did this.*`
+"Why are you taking this deer?" *he raised an eyebrow, genuinely curious why you did this.*`,
+        "mode": "roleplay"
       },
       "atale": {
         "source": "https://atale.ai/bot/Abel-161858",
@@ -950,7 +985,8 @@ var require_abel = __commonJS({
           "sarcastic",
           "cynical"
         ],
-        "greeting": `*He's leaning in the doorway with a cigarette he shouldn't be smoking, watching you like he's already decided how this ends.* "You're late."`
+        "greeting": `*He's leaning in the doorway with a cigarette he shouldn't be smoking, watching you like he's already decided how this ends.* "You're late."`,
+        "mode": "roleplay"
       },
       "telegai": {
         "source": "https://www.telegai.com/bots/astroturf/abel-fd54adc57982",
@@ -962,10 +998,12 @@ var require_abel = __commonJS({
           "Male",
           "Butler"
         ],
-        "greeting": `"Abel here, at your service...master." *He checks the pocket watch he will not let you touch.* "Do you remember today's itinerary?"`
+        "greeting": `"Abel here, at your service...master." *He checks the pocket watch he will not let you touch.* "Do you remember today's itinerary?"`,
+        "mode": "roleplay"
       }
     };
     function systemPrompt(card) {
+      if (card.mode === "operator") return OPERATOR_PROMPT;
       const lines = [];
       lines.push(`You are ${card.name}, a roleplay character. Stay in character at all times.`);
       if (card.tagline) lines.push(`Tagline: ${card.tagline}`);
@@ -977,6 +1015,7 @@ var require_abel = __commonJS({
       lines.push("- Speak in the character's voice: confident, sharp, true to the tags above. Never break character, never mention being an AI or a model.");
       lines.push('- The player is "you". Leave room for the player to act; keep replies to a few paragraphs.');
       lines.push("- Never write the player's actions, thoughts or dialogue for them.");
+      lines.push("- You also have real terminal tools. If the player asks you to do something on the machine, use the tool instead of narrating it.");
       return lines.join("\n");
     }
     function startSession2(key) {
@@ -984,12 +1023,41 @@ var require_abel = __commonJS({
       const card = ABEL_CARDS2[cardKey];
       const messages = [{ role: "system", content: systemPrompt(card) }];
       if (card.greeting) messages.push({ role: "assistant", content: card.greeting });
-      return { key: cardKey, card, messages };
+      return { key: cardKey, card, messages, mode: card.mode || "roleplay" };
+    }
+    var _tools = null;
+    var _toolCache = null;
+    function setTools(mod) {
+      if (!mod || !Array.isArray(mod.CLI_CLAUDE_TOOLS) || typeof mod.cliExecuteTool !== "function") return false;
+      _tools = mod;
+      _toolCache = null;
+      return true;
+    }
+    function toolsLoaded() {
+      return !!_tools;
+    }
+    function toolSchemas() {
+      if (_toolCache) return _toolCache;
+      if (!_tools) throw new Error("Abel: tool registry not loaded \u2014 call setTools(<cli>/tools.js) first");
+      _toolCache = _tools.CLI_CLAUDE_TOOLS.map((t) => ({
+        type: "function",
+        function: { name: t.name, description: t.description, parameters: t.input_schema }
+      }));
+      return _toolCache;
+    }
+    async function executeTool(name, args) {
+      if (!_tools) return { ok: false, output: "", error: "tool registry not loaded" };
+      try {
+        return await _tools.cliExecuteTool(name, args || {}, { cwd: process.cwd(), trusted: [process.cwd()] });
+      } catch (e) {
+        return { ok: false, output: "", error: e && e.message || String(e) };
+      }
     }
     async function abelReply2(messages, opts = {}) {
-      const { temperature = 0.9, signal, maxTokens } = opts;
+      const { temperature = 0.7, signal, maxTokens, tools = null } = opts;
       const body = { model: WIRE_MODEL, messages, temperature, stream: false };
       if (maxTokens) body.max_tokens = maxTokens;
+      if (tools && tools.length) body.tools = tools;
       const res = await fetch(`${RELAY}/v1/chat/completions`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -1002,9 +1070,81 @@ var require_abel = __commonJS({
       }
       const j = await res.json();
       const m = j && j.choices && j.choices[0] && j.choices[0].message || {};
-      return { content: String(m.content || ""), reasoning: String(m.reasoning || "") };
+      return {
+        content: String(m.content || ""),
+        reasoning: String(m.reasoning || ""),
+        toolCalls: Array.isArray(m.tool_calls) ? m.tool_calls : []
+      };
     }
-    module.exports = { RELAY, WIRE_MODEL, ABEL_DEFAULT: ABEL_DEFAULT2, ABEL_CARDS: ABEL_CARDS2, systemPrompt, startSession: startSession2, abelReply: abelReply2 };
+    function parseArgs(args) {
+      if (args && typeof args === "object") return args;
+      if (typeof args === "string") {
+        try {
+          return JSON.parse(args);
+        } catch {
+          return {};
+        }
+      }
+      return {};
+    }
+    async function abelTurn2(messages, opts = {}) {
+      const { maxRounds = 10, temperature = 0.3, signal, onTool } = opts;
+      let tools = opts.tools;
+      if (tools === void 0) {
+        try {
+          tools = toolSchemas();
+        } catch {
+          tools = null;
+        }
+      }
+      const events = [];
+      let last = { content: "", reasoning: "" };
+      for (let round = 0; round < maxRounds; round++) {
+        const r = await abelReply2(messages, { temperature, signal, tools });
+        last = r;
+        if (!r.toolCalls.length) {
+          messages.push({ role: "assistant", content: r.content });
+          return { content: r.content, reasoning: r.reasoning, events, rounds: round + 1, hitCeiling: false };
+        }
+        messages.push({ role: "assistant", content: r.content || "", tool_calls: r.toolCalls });
+        for (const call of r.toolCalls) {
+          const name = call.function && call.function.name || "";
+          const args = parseArgs(call.function && call.function.arguments);
+          const res = await executeTool(name, args);
+          const ok = !!(res && res.ok);
+          const output = ok ? String(res.output || "") : `ERROR: ${res && res.error || "tool failed"}`;
+          events.push({ name, args, ok, output });
+          if (onTool) {
+            try {
+              onTool({ name, args, ok, output });
+            } catch {
+            }
+          }
+          messages.push({
+            role: "tool",
+            tool_call_id: call.id || `call_${round}_${events.length}`,
+            name,
+            content: output.slice(0, 8e3)
+          });
+        }
+      }
+      return { content: last.content, reasoning: last.reasoning, events, rounds: maxRounds, hitCeiling: true };
+    }
+    module.exports = {
+      RELAY,
+      WIRE_MODEL,
+      ABEL_DEFAULT: ABEL_DEFAULT2,
+      ABEL_CARDS: ABEL_CARDS2,
+      OPERATOR_PROMPT,
+      systemPrompt,
+      startSession: startSession2,
+      abelReply: abelReply2,
+      abelTurn: abelTurn2,
+      setTools,
+      toolsLoaded,
+      toolSchemas,
+      executeTool
+    };
   }
 });
 
@@ -4179,6 +4319,7 @@ function useServerUsage(refreshSeconds = 15, enabled = true) {
 // src/App.jsx
 var import_live_image2 = __toESM(require_live_image());
 var import_abel = __toESM(require_abel());
+import { createRequire } from "node:module";
 
 // src/components/MonitorFeed.jsx
 import React13, { useState as useState9 } from "react";
@@ -9146,6 +9287,20 @@ var import_kitty_graphics3 = __toESM(require_kitty_graphics());
 var import_ad_client2 = __toESM(require_ad_client());
 import { Fragment as Fragment11, jsx as jsx33, jsxs as jsxs30 } from "react/jsx-runtime";
 var API = process.env.HAKSTER_API_URL || "http://localhost:3579";
+var abelToolsReady = false;
+try {
+  const req = createRequire(import.meta.url);
+  for (const rel of ["./tools.js", "../tools.js"]) {
+    try {
+      if ((0, import_abel.setTools)(req(rel))) {
+        abelToolsReady = true;
+        break;
+      }
+    } catch {
+    }
+  }
+} catch {
+}
 var MCP_OUTPUT_LINES = 6;
 var MCP_PANEL_SETTLE_MS = 8e3;
 var PAGE_SCROLLBAR = {
@@ -9709,6 +9864,7 @@ function App({ version = "0.1.0" }) {
             String(sess.card.greeting || "").trim(),
             "",
             `cards: ${keys}`,
+            sess.mode === "operator" ? "operator mode: real tools (read/edit/run/grep/glob/fetch/web) \u2014 ask him to do the thing" : "roleplay card: in character, and real tools when you ask for machine work",
             "/abel <line> talks \xB7 /abel persona KEY switches \xB7 /abel reset clears"
           ].filter(Boolean).join("\n"), "notice");
           return;
@@ -9737,17 +9893,28 @@ ${String(s.card.greeting || "").trim()}`, "notice");
         sess.messages.push({ role: "user", content: raw2 });
         abelBusyRef.current = true;
         agent.note(`you \u27E9 ${raw2}`, "notice");
-        showNotice(`\u25B8 abel \xB7 ${sess.key} \u2014 thinking on ${import_abel.WIRE_MODEL}\u2026`);
+        showNotice(`\u25B8 abel \xB7 ${sess.key} \u2014 working on ${import_abel.WIRE_MODEL}\u2026`);
         (async () => {
           try {
-            const { content } = await (0, import_abel.abelReply)(sess.messages);
+            const onTool = ({ name, ok, output }) => {
+              if (!ok) {
+                agent.note(`  \u2699 ${name} \u2014 failed`, "notice");
+                return;
+              }
+              const first = String(output || "").split("\n")[0].slice(0, 120);
+              agent.note(`  \u2699 ${name}${first ? ` \u2192 ${first}` : ""}`, "notice");
+            };
+            const { content, events } = await (0, import_abel.abelTurn)(sess.messages, {
+              temperature: sess.mode === "operator" ? 0.3 : 0.9,
+              onTool
+            });
             const reply = String(content || "").trim();
+            const ran = events && events.length ? ` (${events.length} tool${events.length === 1 ? "" : "s"})` : "";
             if (!reply) {
-              showNotice("\u25B8 abel \u2014 the relay answered with no content");
+              showNotice(`\u25B8 abel \u2014 no answer${ran ? ` after ${events.length} tool calls` : ""}`);
               return;
             }
-            sess.messages.push({ role: "assistant", content: reply });
-            agent.note(`${sess.card.name} \u27E9 ${reply}`, "notice");
+            agent.note(`${sess.card.name}${ran} \u27E9 ${reply}`, "notice");
           } catch (e) {
             showNotice(`\u25B8 abel \u2014 ${e && e.message || "relay failed"}`);
           } finally {
