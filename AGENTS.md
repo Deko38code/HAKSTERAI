@@ -1830,3 +1830,134 @@ Verified at adoption, 2026-12-11T12:35Z: `scripts/iptv-config-lock.sh` **14/14 O
 `c3c4ac99da38e3ec1dc3d2140a970c4e7f5c4e52ade5983e41e4ab317b88c98e`; Lenovo `:8081` `200`; public door
 `200`); a negative run with a deliberately wrong locked `STALKERHEK_BASE` reported exactly one `✗` and
 exited 1. Nothing was started, stopped or restarted to produce these readings.
+
+---
+
+## 69. The IPTV Channels Are Locked As They Are — The Movie Servers Are Not In The Lock (2026-12-14)
+
+_Appended 2026-12-14 at the owner's direction ("so my iptv config add rule to lock it the way it is not
+movie servers iptv channels"). Nothing above this line was rewritten, reordered or removed — an appended
+entry, exactly as §35–§68 were. It does not replace §68: §68 locks the **path** live TV travels over, this
+section fixes the **boundary** of that lock so nobody widens it onto the movie sources and nobody narrows it
+to excuse a channel change. Backups taken and hash-verified identical before the append:
+`CLAUDE.md.bak-20261214T005547Z` (197,644 B, sha256 `3dc90e9f00f5…`),
+`AGENTS.md.bak-20261214T005547Z` (138,102 B, sha256 `da8f42742471…`),
+`haksterAi/AGENTS.md.bak-20261214T005547Z` (138,419 B, sha256 `a163fda0fa81…`)._
+
+`/home/ghost/CLAUDE.md` is now **§1–§69**. §69 is **"The IPTV Channels Are Locked As They Are — The Movie
+Servers Are Not In The Lock"**. It is §68 with the line drawn in the right place: the channels are frozen
+because they work; the movie side stays open because it is a moving target by nature.
+
+1. **What is locked is the channel path, exactly as it runs today.** The live-TV surface — the provider
+   portal behind `stalkerhek`, the playlist it serves, the channel list and its cache, the live-TV routes,
+   the env keys that wire them together, and which box is the origin — is locked at the state measured
+   2026-12-14. Not a sketch of how it should work: the actual working values.
+
+2. **The locked readings.** `stalkerhek.yml` sha256 `ad12a93c8ce9…` and the `stalkerhek` binary
+   `e23960853548…` unchanged; `STALKERHEK_BASE=http://10.0.0.131:9999`; the six required env key **names**
+   (`CV_BASE_URL`, `CV_OWNER_EMAILS`, `CV_OWNER_PIN`, `CV_OWNER_SECRET`, `CV_USERS_ROOT`, `STALKERHEK_BASE`)
+   all present; playlist `/iptv` answering `200` with **10,252 channels**; the 20 live-TV routes (anything
+   matching `app.(get|post)('/api/(stalker|live|epg…`) present; `server.js` byte-identical on both boxes;
+   `flixchill.link` → Lenovo `10.0.0.210:8081` → Dell `10.0.0.131:9999` → portal → `200` on the public door.
+   Values are reported by hash and by key name only — never a portal URL body, MAC or credential (§9, §23).
+
+3. **The channel cache must never be empty.** `data/stalker-channels-cache.json` (2.5 MB, 2026-12-13) is part
+   of the lock: an empty result is never cached and never served, so a portal blip cannot persist a blank
+   channel list into the working state (§68.1; the 2026-12-14 `41f844f` fix is what makes this true). A zero
+   channel count is a fault to report, never a new baseline to lock.
+
+4. **The movie servers are explicitly OUT of the lock.** The source ladder in `js/api.js` (VidNest, MoanaTV,
+   VidSrc 2/Su/IO/PM/fyi, and any source added later), the `/api/stream` embed providers, movie resolvers,
+   metadata and cover-bank behaviour are **not** locked by §68 or by this section. They may be added to,
+   fixed, reordered or removed as ordinary work, on the owner's direction, exactly as before — the lock
+   never blocks a movie change and a movie change never requires the lock to move (§68.3, §49.1).
+
+5. **The boundary is enforced by route prefix and by file, not by intent.** Channel work lives under
+   `/api/stalker*`, `/api/stalkerhek-*`, `/api/live`, `/api/epg*`, `data/stalker-channels-cache.json`,
+   `stalkerhek.yml` and the `CV_*` / `STALKERHEK_BASE` keys. A movie route is never registered under that
+   prefix, and a channel route is never moved out of it to dodge the lock. A change that needs to cross the
+   line is the owner's separate decision, named, with a new date and new hashes (§68.3).
+
+6. **One direction of drift is forbidden, the other is fine.** Movie work touching the channel path (a new
+   `require`, a shared helper edited mid-movie-fix, a route rename that shifts a channel endpoint) is drift
+   and must be caught before it lands. Channel work touching the movie path is equally drift. Both are read
+   with the same checker, not by eye (§13, §50.1, §66.4).
+
+7. **Verification is the same checker, and it is read-only.** `bash scripts/iptv-config-lock.sh` must report
+   **14/14 OK** (measured 2026-12-14T00:55:36Z, exit 0), and a channel-scope reading confirms the playlist
+   count and a non-empty cache. The checker never starts, stops, restarts, edits or prints a secret. §68.4
+   stands: `server.js` parity across boxes is the rule, its hash is not itself locked — legitimate code
+   moves it, so parity is what is asserted.
+
+8. **Restarts still obey §57; nothing here authorises a bounce.** The idle guard (`RESTART_IDLE_MS` 30 s,
+   armed then fired) is unchanged and `scripts/idle-restart-probe.mjs` remains its proof.
+
+9. **Nothing else moves.** No model, route, provider order, rate, plan or allowance changes (§19.3, §22.4,
+   §26); nothing is written into Junkalot, PhantomIDE or another project (§16). This section fixes one
+   project's lock boundary and does nothing else.
+
+Verified at adoption, 2026-12-14T00:55:36Z: `scripts/iptv-config-lock.sh` **14/14 OK**, exit 0 — stalkerhek
+online on `:9999`, `stalkerhek.yml` `ad12a93c8ce9…` and binary `e23960853548…` unchanged, playlist `200` /
+**10,252** channels, Lenovo project dir + process + `:8081` `200`, `STALKERHEK_BASE` and all six
+live-TV env keys present, Lenovo→Dell `:9999` `200`, `server.js` identical on both boxes
+(`837fc1b5f330…`), 20 live-TV routes, `flixchill.link` `200`; channel cache present at 2,541,281 B; movie
+sources confirmed to live in `js/api.js` (VidNest, MoanaTV, VidSrc family) and the `/api/stream` path, none
+of them referenced by the lock's route pattern or its file list. Nothing was started, stopped or restarted
+to produce these readings, and no secret or URL body was printed.
+---
+
+## 70. A Commit And Its Push Are One Operation — Safely, Or Not At All (2026-12-14)
+
+_Appended 2026-12-14 at the owner's direction ("add rule to push and commit always at same time safely").
+Nothing above this line was rewritten, reordered or removed — an appended entry, exactly as §35–§69 were.
+Backups taken and hash-verified identical before the append: `CLAUDE.md.bak-20261214T022450Z` (203,524 B, sha256
+`968fb7159dec…`), `AGENTS.md.bak-20261214T022450Z` (143,982 B, sha256 `31c68ee41d63…`),
+`haksterAi/AGENTS.md.bak-20261214T022450Z` (144,299 B, sha256 `bf8162381040…`)._
+
+`/home/ghost/CLAUDE.md` is now **§1–§70**. §70 is **"A Commit And Its Push Are One Operation — Safely, Or
+Not At All"**. §47 says commit what is safe; this section says the push rides with it, and that "safely" is a
+set of refusals, not a promise.
+
+**Why: a commit nothing can see is half a delivery.** On 2026-12-14 the flixchill PWA set was committed
+(`cfd5be8`) and left **1 ahead of `origin/main`** — correct work, invisible to GitHub and to every other box,
+waiting on a second instruction nobody gave. The repo's hooks scanned secrets on the way in and on the way
+out, but **nothing pushed**: the commit path could strand work indefinitely and the session could still read
+as finished.
+
+1. **Push in the same operation as the commit.** A session that commits also pushes. A commit left local is
+   reported as a half-done delivery, never as shipped (§10, §13, §50.1, §50.6).
+2. **One implementation, and it refuses rather than repairs.** `~/bin/git-commit-push`:
+   `git-commit-push -m "msg" <file...>` commits those files and pushes; `--push-only` publishes commits
+   already made; `--no-push` exists but must be justified in the report. It has **no `-A`/`--all` path** —
+   files are named, so unrelated dirt cannot ride along (§47.4, §49.4).
+3. **Safety is three independent gates.** Named-path staging; `~/bin/secret-scan.sh --staged` before the
+   commit (§48), then the repo's `pre-push` hook re-scans the pushed range (§48.1); plain
+   `git push origin <branch>` only — **never** `--force`, `--force-with-lease`, `--no-verify`, a new remote,
+   or a new upstream (§49.2).
+4. **Three outcomes, each stated as itself.** *Verified*: commit made, push accepted, and
+   `HEAD == origin/<branch>` printed as the reading. *Local-only*: no upstream, or the push was rejected —
+   the commit is kept and the reason plus the exact next step are printed. *Nothing done*: nothing staged,
+   the scanner found material, or a usage refusal. "Pushed" is never claimed without the HEAD/origin reading
+   (§13, §50.1).
+5. **Divergence is never force-fixed.** A rejected push (remote ahead) leaves the commit local and safe;
+   reconcile on the owner's word (`git fetch` → inspect → integrate), then `--push-only`. A force is a §49.2
+   destructive operation the owner must name exactly.
+6. **No upstream is never auto-created.** Pushing to a guessed remote publishes to the wrong place. The home
+   repo `/home/ghost` (`Deko38code/ghost-machine`) is **public and carries no upstream by design** — its
+   commits stay local, and §67 still governs what may enter it at all.
+7. **A file already carrying another session's uncommitted change is committed under its own message
+   first**, then yours on top — never one commit that quietly carries both (§47.4).
+8. **A push is not a deploy and not a standby sync.** It never restarts a service or hands off a build
+   (§47.6); carrying code to the second box remains the §41 sync's job, and "pushed" is never reported as
+   "both boxes".
+9. **Every repo, per project** (§16): a push is scoped to the repo the work belongs to; nothing is pushed
+   from, or into, another project's remote.
+10. **Nothing here moves the setup.** No model, route, provider order, rate, plan or allowance changes
+    (§19.3, §22.4, §26).
+
+Verified at adoption, 2026-12-14: `bash -n` clean on the helper; exercised on a throwaway repo with a bare
+remote — a named-file commit pushed and read back `HEAD == origin/main`; a `ghp_…` fixture was refused
+(`1 hard`, nothing committed, path unstaged); a real divergence (remote ahead) was **rejected and not
+forced**, the commit kept local, remote untouched; a branch with no upstream reported local-only (exit 3) and
+created no upstream; `--push-only` published after reconciliation and verified level. Applied the same day to
+the `cine-vault` commit that prompted the rule, and to the §69 mirror below.
