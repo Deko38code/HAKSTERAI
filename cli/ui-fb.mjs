@@ -894,6 +894,120 @@ var require_usage_ids = __commonJS({
   }
 });
 
+// ../src/abel.js
+var require_abel = __commonJS({
+  "../src/abel.js"(exports, module) {
+    "use strict";
+    var RELAY = "http://127.0.0.1:11434";
+    var WIRE_MODEL = "deepseek-v4.1-flash:cloud";
+    var ABEL_DEFAULT2 = "yollo-rpg";
+    var ABEL_CARDS2 = {
+      "yollo-rpg": {
+        "source": "https://www.yollo.ai/chat/Abel-21817",
+        "name": "Abel",
+        "tagline": "Your Uncensored RPG, Antagonizing, Genius Roleplay Adventure",
+        "description": "A cunning and boastful mastermind",
+        "tags": [
+          "Antagonizing",
+          "Genius"
+        ],
+        "greeting": "You crash through a solid barrier, only to discover your Arch Nemesis, Abel, cackling maniacally. You've been engaged in an everlasting struggle with him as a superhero, always trailing behind. Today is no exception, as he has lured you away from your comrades. He stands proudly, a smirk adorning his face as his cape flutters behind him. 'Exhausted already?' his resonant voice mocks."
+      },
+      "yollo-paranormal": {
+        "source": "https://www.yollo.ai/chat/Abel-147054",
+        "name": "Abel",
+        "description": "\u2729 || Life x Death. (?)",
+        "tags": [
+          "death",
+          "curious",
+          "mysterious",
+          "antagonistic",
+          "undead"
+        ],
+        "greeting": `*you were known as 'death', and the guy you had liked for many years was known as 'Abel'.*
+
+*he always disliked you for some reason, and you could see him glaring at you through your veil.*
+
+\u2014
+
+*you found a dead deer in a forest, and you were doing your job, until..*
+
+"The hell are you doing, {{user}}?" *Abel spoke from behind you, peering over your shoulder.*
+
+"Why are you taking this deer?" *he raised an eyebrow, genuinely curious why you did this.*`
+      },
+      "atale": {
+        "source": "https://atale.ai/bot/Abel-161858",
+        "name": "Abel",
+        "tagline": "Abel The AI That Remembers You: Find Your Forever Companion",
+        "description": "Morally grey \u2014 one with no good and no bad. Struggles to express feelings, blunt, raspy voice, dark undereye, bad smoking habit.",
+        "tags": [
+          "Original",
+          "Horror",
+          "morally grey",
+          "emotionally unavailable",
+          "complicated",
+          "sarcastic",
+          "cynical"
+        ],
+        "greeting": `*He's leaning in the doorway with a cigarette he shouldn't be smoking, watching you like he's already decided how this ends.* "You're late."`
+      },
+      "telegai": {
+        "source": "https://www.telegai.com/bots/astroturf/abel-fd54adc57982",
+        "name": "Abel",
+        "tagline": "Your sharp-tongued, chronomancer butler. Don't ask about the pocket watch.",
+        "description": "The undying Abel, butler to {{user}} in the City, removed from reality \u2014 urban post-apocalyptic fantasy, pulpy noir, a dash of cyberpunk and fantasy. The last city on Earth is full of danger.",
+        "tags": [
+          "technofantasy",
+          "Male",
+          "Butler"
+        ],
+        "greeting": `"Abel here, at your service...master." *He checks the pocket watch he will not let you touch.* "Do you remember today's itinerary?"`
+      }
+    };
+    function systemPrompt(card) {
+      const lines = [];
+      lines.push(`You are ${card.name}, a roleplay character. Stay in character at all times.`);
+      if (card.tagline) lines.push(`Tagline: ${card.tagline}`);
+      if (card.description) lines.push(`Character: ${card.description}`);
+      if (card.tags && card.tags.length) lines.push(`Tags: ${card.tags.join(", ")}`);
+      lines.push("");
+      lines.push("Rules of play:");
+      lines.push("- Write only as " + card.name + ". Describe actions and scenery in *asterisks*, dialogue in quotes.");
+      lines.push("- Speak in the character's voice: confident, sharp, true to the tags above. Never break character, never mention being an AI or a model.");
+      lines.push('- The player is "you". Leave room for the player to act; keep replies to a few paragraphs.');
+      lines.push("- Never write the player's actions, thoughts or dialogue for them.");
+      return lines.join("\n");
+    }
+    function startSession2(key) {
+      const cardKey = ABEL_CARDS2[key] ? key : ABEL_DEFAULT2;
+      const card = ABEL_CARDS2[cardKey];
+      const messages = [{ role: "system", content: systemPrompt(card) }];
+      if (card.greeting) messages.push({ role: "assistant", content: card.greeting });
+      return { key: cardKey, card, messages };
+    }
+    async function abelReply2(messages, opts = {}) {
+      const { temperature = 0.9, signal, maxTokens } = opts;
+      const body = { model: WIRE_MODEL, messages, temperature, stream: false };
+      if (maxTokens) body.max_tokens = maxTokens;
+      const res = await fetch(`${RELAY}/v1/chat/completions`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(body),
+        signal
+      });
+      if (!res.ok) {
+        const text = await res.text().catch(() => "");
+        throw new Error(`relay answered ${res.status}: ${String(text).slice(0, 200)}`);
+      }
+      const j = await res.json();
+      const m = j && j.choices && j.choices[0] && j.choices[0].message || {};
+      return { content: String(m.content || ""), reasoning: String(m.reasoning || "") };
+    }
+    module.exports = { RELAY, WIRE_MODEL, ABEL_DEFAULT: ABEL_DEFAULT2, ABEL_CARDS: ABEL_CARDS2, systemPrompt, startSession: startSession2, abelReply: abelReply2 };
+  }
+});
+
 // ../src/updater.js
 var require_updater = __commonJS({
   "../src/updater.js"(exports, module) {
@@ -4064,6 +4178,7 @@ function useServerUsage(refreshSeconds = 15, enabled = true) {
 
 // src/App.jsx
 var import_live_image2 = __toESM(require_live_image());
+var import_abel = __toESM(require_abel());
 
 // src/components/MonitorFeed.jsx
 import React13, { useState as useState9 } from "react";
@@ -4620,6 +4735,7 @@ var MENU_ITEMS = [
   { cmd: "/squad", label: "Sub-agents", detail: "the peer agents the server reports \xB7 enter delegates" },
   { cmd: "/recap", label: "Recap", detail: "/recap #id \xB7 read a run back out of memory" },
   { cmd: "/quickskill", label: "Quickskill", detail: "/quickskill <name> \xB7 file what the last run learned as a skill" },
+  { cmd: "/abel", label: "Abel", detail: "roleplay cards on our model \xB7 /abel <line> \xB7 /abel persona KEY" },
   { cmd: "/status", label: "Status", detail: "server, phase, tokens" },
   { cmd: "/usage", label: "Usage", detail: "per-user \xB7 daily & weekly graphs \xB7 r refresh \xB7 [ ] rate" },
   { cmd: "/debug", label: "Debugger", detail: "render times \xB7 event-loop lag \xB7 tools \xB7 server build" },
@@ -9134,6 +9250,8 @@ function App({ version = "0.1.0" }) {
   const [inputHistory, setInputHistory] = useState22(() => (0, import_input_history.loadInputHistory)());
   const [histIdx, setHistIdx] = useState22(-1);
   const draftStash = useRef17("");
+  const abelRef = useRef17(null);
+  const abelBusyRef = useRef17(false);
   const [model, setModel] = useState22(() => process.env.HAKSTER_MODEL && !/^glm/i.test(process.env.HAKSTER_MODEL) ? process.env.HAKSTER_MODEL : readPrefs().model || import_ladder2.PRIMARY_MODEL);
   const [provider, setProvider] = useState22(() => process.env.HAKSTER_PROVIDER || readPrefs().provider || "");
   const [modelIdx, setModelIdx] = useState22(0);
@@ -9576,6 +9694,68 @@ function App({ version = "0.1.0" }) {
       case "/debug":
         setView("debug");
         return;
+      case "/abel": {
+        const raw2 = String(arg || "").trim();
+        if (!abelRef.current) abelRef.current = (0, import_abel.startSession)(import_abel.ABEL_DEFAULT);
+        const sess = abelRef.current;
+        const parts2 = raw2.split(/\s+/).filter(Boolean);
+        const sub = String(parts2[0] || "").toLowerCase();
+        const rest = parts2.slice(1).join(" ");
+        const cardKeys = Object.keys(import_abel.ABEL_CARDS);
+        if (!raw2 || sub === "help" || sub === "list") {
+          const keys = cardKeys.map((k) => k === sess.key ? `\u25CF ${k}` : k).join(" \xB7 ");
+          agent.note([
+            `\u25A3 Abel \u2014 ${sess.card.name} (${sess.key}) \xB7 ${import_abel.WIRE_MODEL} @ our relay`,
+            String(sess.card.greeting || "").trim(),
+            "",
+            `cards: ${keys}`,
+            "/abel <line> talks \xB7 /abel persona KEY switches \xB7 /abel reset clears"
+          ].filter(Boolean).join("\n"), "notice");
+          return;
+        }
+        if (sub === "persona" || sub === "as") {
+          const want = rest.trim();
+          if (!import_abel.ABEL_CARDS[want]) {
+            showNotice(`\u25B8 abel \u2014 no card "${want}" \xB7 cards: ${cardKeys.join(", ")}`);
+            return;
+          }
+          abelRef.current = (0, import_abel.startSession)(want);
+          const s = abelRef.current;
+          agent.note(`\u25A3 Abel \u2014 switched to ${s.card.name} (${s.key})
+${String(s.card.greeting || "").trim()}`, "notice");
+          return;
+        }
+        if (sub === "reset") {
+          abelRef.current = (0, import_abel.startSession)(sess.key);
+          showNotice(`\u25B8 abel \u2014 ${sess.key} reset \xB7 back to the opening scene`);
+          return;
+        }
+        if (abelBusyRef.current) {
+          showNotice("\u25B8 abel \u2014 still answering the last line; give it a moment");
+          return;
+        }
+        sess.messages.push({ role: "user", content: raw2 });
+        abelBusyRef.current = true;
+        agent.note(`you \u27E9 ${raw2}`, "notice");
+        showNotice(`\u25B8 abel \xB7 ${sess.key} \u2014 thinking on ${import_abel.WIRE_MODEL}\u2026`);
+        (async () => {
+          try {
+            const { content } = await (0, import_abel.abelReply)(sess.messages);
+            const reply = String(content || "").trim();
+            if (!reply) {
+              showNotice("\u25B8 abel \u2014 the relay answered with no content");
+              return;
+            }
+            sess.messages.push({ role: "assistant", content: reply });
+            agent.note(`${sess.card.name} \u27E9 ${reply}`, "notice");
+          } catch (e) {
+            showNotice(`\u25B8 abel \u2014 ${e && e.message || "relay failed"}`);
+          } finally {
+            abelBusyRef.current = false;
+          }
+        })();
+        return;
+      }
       case "/status":
         showNotice(status ? `phase ${status.phase} \xB7 model ${(0, import_ladder2.displayModel)(status.model)} \xB7 tokens ${status.tokens} \xB7 trust ${status.trust} \xB7 ${status.connected ? "connected" : "offline"}` : `server ${statusErr || "connecting\u2026"}`);
         return;
@@ -9671,7 +9851,7 @@ function App({ version = "0.1.0" }) {
         showNotice("transcript cleared \xB7 steer queue emptied");
         return;
       case "/help":
-        showNotice("keys: tab focus \xB7 shift+tab auto mode \xB7 pgup/pgdn scroll \xB7 ^P catalog \xB7 h handoff \xB7 d dashboard \xB7 v monitor \xB7 m models \xB7 s scripts \xB7 g squad \xB7 u usage \xB7 c clear \xB7 q quit \xB7 esc stop \u2014 commands: /menu /model /auto /graphics /mcp /handoff /ports /attach /dashboard /monitor /scripts /squad /usage /debug /status /update /settings /danger /secret /recap /quickskill /clear /quit");
+        showNotice("keys: tab focus \xB7 shift+tab auto mode \xB7 pgup/pgdn scroll \xB7 ^P catalog \xB7 h handoff \xB7 d dashboard \xB7 v monitor \xB7 m models \xB7 s scripts \xB7 g squad \xB7 u usage \xB7 c clear \xB7 q quit \xB7 esc stop \u2014 commands: /menu /model /auto /graphics /mcp /handoff /ports /attach /dashboard /monitor /scripts /squad /usage /debug /status /update /settings /danger /secret /recap /quickskill /abel /clear /quit \xB7 abel (bare) starts Abel");
         return;
       case "/recap": {
         const want = String(arg || "").trim().toLowerCase().replace(/^#?/, "#");
@@ -9858,6 +10038,12 @@ function App({ version = "0.1.0" }) {
       }
       setHistIdx(-1);
       draftStash.current = "";
+      const abelLine = v.match(/^abel(?:\s+([\s\S]*))?$/i);
+      if (abelLine) {
+        setDraft("");
+        runCommand(`/abel ${abelLine[1] || ""}`.trim());
+        return;
+      }
       if (v.startsWith("/")) {
         setDraft("");
         runCommand(v);

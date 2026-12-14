@@ -19,6 +19,7 @@ import LiveOutputPanel from './components/LiveOutputPanel.jsx';
 import UsageView from './components/UsageView.jsx';
 import { useServerUsage } from './hooks/useServerUsage.js';
 import { findImageSource } from '../../src/live-image.js';
+import { ABEL_CARDS, ABEL_DEFAULT, WIRE_MODEL as ABEL_MODEL, startSession, abelReply } from '../../src/abel.js';
 import MonitorFeed from './components/MonitorFeed.jsx';
 import DecodeSplash from './components/DecodeSplash.jsx';
 import { MENU_ITEMS } from './components/MenuPalette.jsx';
@@ -247,6 +248,11 @@ export default function App({ version = '0.1.0' }) {
   const [inputHistory, setInputHistory] = useState(() => loadInputHistory());
   const [histIdx, setHistIdx] = useState(-1);
   const draftStash = useRef('');
+  // Abel's own conversation, kept here so `/abel` can be called turn after turn
+  // and `/abel persona KEY` / `/abel reset` can swap or clear it. Local only:
+  // nothing about it is sent to the server or another project (§16).
+  const abelRef = useRef(null);
+  const abelBusyRef = useRef(false);
   // Start on the owner's cheap DeepSeek config; a GLM env tag is the old
   // default and falls through (§22 — the pinned HAKSTERAI-FLASH config;
   // the wire model and relay are unchanged, only the display name moved).
@@ -932,6 +938,71 @@ export default function App({ version = '0.1.0' }) {
       case '/debug':
         setView('debug');
         return;
+      case '/abel': {
+        // Abel — the scraped roleplay cards, answered by OUR locked model from
+        // this box (§22: deepseek-v4.1-flash:cloud @ 127.0.0.1:11434, keyless).
+        // The TUI is a local client, so this needs no server route and no
+        // restart. Owner (2026-12-14): "i want him in terminal".
+        const raw = String(arg || '').trim();
+        if (!abelRef.current) abelRef.current = startSession(ABEL_DEFAULT);
+        const sess = abelRef.current;
+        const parts = raw.split(/\s+/).filter(Boolean);
+        const sub = String(parts[0] || '').toLowerCase();
+        const rest = parts.slice(1).join(' ');
+        const cardKeys = Object.keys(ABEL_CARDS);
+
+        if (!raw || sub === 'help' || sub === 'list') {
+          const keys = cardKeys.map((k) => (k === sess.key ? `● ${k}` : k)).join(' · ');
+          agent.note([
+            `▣ Abel — ${sess.card.name} (${sess.key}) · ${ABEL_MODEL} @ our relay`,
+            String(sess.card.greeting || '').trim(),
+            '',
+            `cards: ${keys}`,
+            '/abel <line> talks · /abel persona KEY switches · /abel reset clears',
+          ].filter(Boolean).join('\n'), 'notice');
+          return;
+        }
+        if (sub === 'persona' || sub === 'as') {
+          const want = rest.trim();
+          if (!ABEL_CARDS[want]) {
+            showNotice(`▸ abel — no card "${want}" · cards: ${cardKeys.join(', ')}`);
+            return;
+          }
+          abelRef.current = startSession(want);
+          const s = abelRef.current;
+          agent.note(`▣ Abel — switched to ${s.card.name} (${s.key})\n${String(s.card.greeting || '').trim()}`, 'notice');
+          return;
+        }
+        if (sub === 'reset') {
+          abelRef.current = startSession(sess.key);
+          showNotice(`▸ abel — ${sess.key} reset · back to the opening scene`);
+          return;
+        }
+        if (abelBusyRef.current) {
+          showNotice('▸ abel — still answering the last line; give it a moment');
+          return;
+        }
+
+        // Anything else is spoken to the card, in character.
+        sess.messages.push({ role: 'user', content: raw });
+        abelBusyRef.current = true;
+        agent.note(`you ⟩ ${raw}`, 'notice');
+        showNotice(`▸ abel · ${sess.key} — thinking on ${ABEL_MODEL}…`);
+        (async () => {
+          try {
+            const { content } = await abelReply(sess.messages);
+            const reply = String(content || '').trim();
+            if (!reply) { showNotice('▸ abel — the relay answered with no content'); return; }
+            sess.messages.push({ role: 'assistant', content: reply });
+            agent.note(`${sess.card.name} ⟩ ${reply}`, 'notice');
+          } catch (e) {
+            showNotice(`▸ abel — ${(e && e.message) || 'relay failed'}`);
+          } finally {
+            abelBusyRef.current = false;
+          }
+        })();
+        return;
+      }
       case '/status':
         showNotice(status
           ? `phase ${status.phase} · model ${displayModel(status.model)} · tokens ${status.tokens} · trust ${status.trust} · ${status.connected ? 'connected' : 'offline'}`
@@ -1063,7 +1134,7 @@ export default function App({ version = '0.1.0' }) {
         showNotice('transcript cleared · steer queue emptied');
         return;
       case '/help':
-        showNotice('keys: tab focus · shift+tab auto mode · pgup/pgdn scroll · ^P catalog · h handoff · d dashboard · v monitor · m models · s scripts · g squad · u usage · c clear · q quit · esc stop — commands: /menu /model /auto /graphics /mcp /handoff /ports /attach /dashboard /monitor /scripts /squad /usage /debug /status /update /settings /danger /secret /recap /quickskill /clear /quit');
+        showNotice('keys: tab focus · shift+tab auto mode · pgup/pgdn scroll · ^P catalog · h handoff · d dashboard · v monitor · m models · s scripts · g squad · u usage · c clear · q quit · esc stop — commands: /menu /model /auto /graphics /mcp /handoff /ports /attach /dashboard /monitor /scripts /squad /usage /debug /status /update /settings /danger /secret /recap /quickskill /abel /clear /quit · abel (bare) starts Abel');
         return;
       case '/recap': {
         // The idle recap row carries an id (`#a3f9k2`) because every run's
@@ -1275,6 +1346,15 @@ export default function App({ version = '0.1.0' }) {
       }
       setHistIdx(-1);
       draftStash.current = '';
+      // Typing `abel` here starts him, instead of sending the word to the agent
+      // as a chat message (owner, 2026-12-14: "he not starting when i type
+      // abel"). `/abel …` works too, and so does `abel <line>`.
+      const abelLine = v.match(/^abel(?:\s+([\s\S]*))?$/i);
+      if (abelLine) {
+        setDraft('');
+        runCommand(`/abel ${abelLine[1] || ''}`.trim());
+        return;
+      }
       // Commands run even while a turn is streaming — /quit and /clear must
       // always be reachable.
       if (v.startsWith('/')) {

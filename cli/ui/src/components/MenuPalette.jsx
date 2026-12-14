@@ -23,6 +23,7 @@ export const MENU_ITEMS = [
   { cmd: '/squad', label: 'Sub-agents', detail: 'the peer agents the server reports · enter delegates' },
   { cmd: '/recap', label: 'Recap', detail: '/recap #id · read a run back out of memory' },
   { cmd: '/quickskill', label: 'Quickskill', detail: '/quickskill <name> · file what the last run learned as a skill' },
+  { cmd: '/abel', label: 'Abel', detail: 'roleplay cards on our model · /abel <line> · /abel persona KEY' },
   { cmd: '/status', label: 'Status', detail: 'server, phase, tokens' },
   { cmd: '/usage', label: 'Usage', detail: 'per-user · daily & weekly graphs · r refresh · [ ] rate' },
   { cmd: '/debug', label: 'Debugger', detail: 'render times · event-loop lag · tools · server build' },
