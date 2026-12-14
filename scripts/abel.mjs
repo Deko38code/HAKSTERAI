@@ -54,7 +54,9 @@ setTools(toolsModule);
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const SAVE_DIR = path.join(__dirname, '..', 'outputs', 'abel-sessions');
 const HISTORY_FILE = path.join(os.homedir(), '.hakster', 'abel-history');
-const MAX_ROUNDS = 10; // bounded (§64.7)
+process.env.HAKSTER_NONINTERACTIVE = '1'; // a tool must never hang on a prompt without a TTY
+const MAX_ROUNDS = 20; // bounded (§64.7); the turn budget is the real guard
+const TURN_BUDGET_MS = 150000; // whole-turn deadline (§64.7) — a slow turn reports instead of hanging
 const TTY = process.stdout.isTTY;
 const G = (s) => (TTY ? `\x1b[38;5;118m${s}\x1b[0m` : s); // green
 const DIM = (s) => (TTY ? `\x1b[2m${s}\x1b[0m` : s);
@@ -154,7 +156,12 @@ async function runTurn(session, text, temp, log) {
   session.history.push({ role: 'user', content: text });
   let printedHeader = false;
   let finalText = '';
+  const startedAt = Date.now();
   for (let round = 0; round < MAX_ROUNDS; round++) {
+    if (Date.now() - startedAt > TURN_BUDGET_MS) {
+      process.stdout.write(DIM(`\n[turn budget ${Math.round(TURN_BUDGET_MS/1000)}s reached — stopping. Narrow the task or ask for a specific path/dir.]`) + '\n');
+      return finalText;
+    }
     if (!printedHeader) { process.stdout.write(BOLD(`${session.card.name}>`) + ' '); printedHeader = true; }
     else process.stdout.write('\n');
     let r;
@@ -179,10 +186,12 @@ async function runTurn(session, text, temp, log) {
       const name = fn.name || '';
       const args = parseToolArgs(fn.arguments);
       process.stdout.write('\n' + CYAN(`  ⚙ ${name}(${summariseArgs(args)})`) + ' ');
+      const t0 = Date.now();
       const res = await executeTool(name, args);
+      const took = Date.now() - t0;
       const ok = !!(res && res.ok);
       const output = ok ? String(res.output || '') : `ERROR: ${(res && res.error) || 'tool failed'}`;
-      process.stdout.write((ok ? G('ok') : DIM('failed')) + '\n');
+      process.stdout.write((ok ? G('ok') : DIM('failed')) + (took > 5000 ? DIM(` ${(took/1000).toFixed(1)}s`) : '') + '\n');
       session.history.push({
         role: 'tool',
         tool_call_id: call.id || `call_${round}_${name}`,
@@ -192,7 +201,18 @@ async function runTurn(session, text, temp, log) {
     }
     printedHeader = false; // next round prints a fresh header after the tools
   }
-  process.stdout.write(DIM(`[stopped after ${MAX_ROUNDS} tool rounds]`) + '\n');
+  // Rounds ran out with no closing answer: ask once with tools off so the
+  // operator still gets the finding instead of silence (§10, §50.1).
+  process.stdout.write(DIM(`[round cap ${MAX_ROUNDS} reached — summarising]`) + '\n');
+  try {
+    const r = await chatStream(session.history, temp, null);
+    if (r.content) {
+      process.stdout.write('\n' + r.content + '\n');
+      session.history.push({ role: 'assistant', content: r.content });
+      if (log) log.push({ role: 'assistant', text: r.content });
+      return r.content;
+    }
+  } catch { /* fall through */ }
   return finalText;
 }
 

@@ -222,6 +222,12 @@ function isTrusted(filePath, cfg) {
 
 // ── Ask user yes/no ────────────────────────────────────────────────────────
 function askYN(question) {
+  // No TTY (a `--once` run, a piped caller, a server-side tool round) must never
+  // hang on a prompt: decline with a clear reading instead (§64.7).
+  if (process.env.HAKSTER_NONINTERACTIVE === '1' || !process.stdin.isTTY) {
+    warn(`${question} → declined (non-interactive run; pass a trusted path or run interactively).`);
+    return Promise.resolve(false);
+  }
   return new Promise(resolve => {
     const r = readline.createInterface({ input: process.stdin, output: process.stdout });
     r.question(C.yellow + question + ' [y/N] ' + C.reset, ans => {
@@ -638,6 +644,13 @@ const CLI_CLAUDE_TOOLS = [
     input_schema:{ type:'object', properties:{ pattern:{type:'string'}, dir:{type:'string',description:'Directory to search'}, ext:{type:'string',description:'File extension filter e.g. js'} }, required:['pattern'] } },
   { name:'glob', description:'Find files by name pattern.',
     input_schema:{ type:'object', properties:{ pattern:{type:'string',description:'e.g. *.js'}, dir:{type:'string'} }, required:['pattern'] } },
+  { name:'locate', description:'Find things fast and safely: search file NAMES or file CONTENTS under a directory, skipping node_modules/.git/dist/build/cache. Bounded (25 s, 200 hits). Use this first when asked to find a file, a string, a config or where something lives.',
+    input_schema:{ type:'object', properties:{
+      query:{type:'string',description:'What to find: a filename glob (e.g. stalkerhek) or text to search for'},
+      dir:{type:'string',description:'Directory to search (default: home)'},
+      mode:{type:'string',description:'name | content | both (default: both)'},
+      ext:{type:'string',description:'Optional extension filter, e.g. js'},
+      max:{type:'number',description:'Max hits, default 60'} }, required:['query'] } },
   { name:'run_command', description:'Run a shell command. Returns stdout+stderr. timeout is in seconds (default 60, max 600).',
     input_schema:{ type:'object', properties:{ command:{type:'string'}, cwd:{type:'string'}, timeout:{type:'number',description:'Seconds (default 60, max 600)'} }, required:['command'] } },
   { name:'list_dir', description:'List files in a directory.',
@@ -720,6 +733,37 @@ async function cliExecuteTool(name, args, trustCfg) {
         const maxR = args.maxResults || 500;
         const r = await runCmd(`find ${dir} -name ${pat} -maxdepth 10 2>/dev/null | head -${maxR}`, null, 60000);
         return { ok: true, output: r.stdout || 'No files found', error: null };
+      }
+
+      case 'locate': {
+        const q = String(args.query || args.pattern || '').trim();
+        if (!q) return { ok: false, output: '', error: 'Missing query' };
+        const dir = args.dir || args.path || HOME;
+        const mode = String(args.mode || 'both').toLowerCase();
+        const ext = args.ext ? `--include=${JSON.stringify('*.' + String(args.ext).replace(/^\*?\.?/, ''))}` : '';
+        const max = Math.max(1, Math.min(Number(args.max) || 60, 200));
+        // Bounded and excluded: the same dirs the agent skips (see the project's
+        // shell guidance). A runaway scan is capped at 25 s by `timeout`, and
+        // the process group is killed with -k 3 so nothing is left churning.
+        const excl = ['node_modules','.git','dist','dist-next','build','.next','coverage','.cache','.npm','.local/share','.venv','venv','__pycache__']
+          .map(d => `--exclude-dir=${JSON.stringify(d)}`).join(' ');
+        const target = JSON.stringify(dir);
+        const out = [];
+        if (mode === 'name' || mode === 'both') {
+          const pat = JSON.stringify('*' + q.replace(/^\*/, '') + '*');
+          const prunes = ['node_modules','.git','dist','dist-next','build','.next','coverage','.cache','.npm','.venv','venv','__pycache__']
+            .map(d => `-path ${JSON.stringify('*/' + d)} -prune -o`).join(' ');
+          const r = await runCmd(`timeout -k 3 15 find ${target} -maxdepth 8 ${prunes} -iname ${pat} -print 2>/dev/null | head -${max}`, null, 20000);
+          const lines = (r.stdout || '').split('\n').filter(Boolean);
+          if (lines.length) out.push('[names]\n' + lines.join('\n'));
+        }
+        if (mode === 'content' || mode === 'both') {
+          const r = await runCmd(`timeout -k 3 25 grep -r -n -I ${ext} ${excl} -E ${JSON.stringify(q)} ${target} 2>/dev/null | head -${max}`, null, 30000);
+          const body = (r.stdout || '').trim();
+          if (body) out.push('[contents]\n' + body);
+        }
+        if (!out.length) return { ok: true, output: `No matches for ${JSON.stringify(q)} under ${dir} (bounded search, excluded node_modules/.git/dist/build).`, error: null };
+        return { ok: true, output: out.join('\n\n').slice(0, 12000), error: null };
       }
 
       case 'run_command':

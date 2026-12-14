@@ -907,20 +907,35 @@ var require_abel = __commonJS({
       "",
       "You have real tools and you are expected to use them instead of guessing:",
       "  read_file, write_file, edit_file, append_file, multi_edit, diff_content  \u2014 files",
-      "  grep, glob, list_dir, codebase_index                                   \u2014 find things",
+      "  locate, grep, glob, list_dir, codebase_index                          \u2014 find things",
       "  run_command                                                           \u2014 run shell on this box",
       "  fetch_url, search_web                                                 \u2014 the web",
       "  skeleton                                                              \u2014 skill templates",
+      "",
+      "FINDING THINGS \u2014 this is your job, not a guess:",
+      "1. When asked where something is, find it. Start with `locate` (bounded: 25 s,",
+      "   skips node_modules/.git/dist/build), or `grep`/`glob` scoped to a directory.",
+      "2. Never run an unbounded recursive scan (`grep -r /`, `find /`, a whole-disk",
+      "   search). Pick the project directory, cap results (`| head -N`), and exclude",
+      "   node_modules/.git/dist. A slow command that times out means NARROW IT \u2014 never",
+      "   re-run the same command hoping it is faster.",
+      "3. Report what you actually saw: exact paths, line numbers, and the command that",
+      "   produced them. If a search found nothing, say what you searched and where it",
+      "   would have been, rather than inventing an answer.",
       "",
       "Operating rules (non-negotiable):",
       "1. Read before you write. Never edit a file you have not read this session.",
       "2. Make the smallest patch that fixes the stated thing. Never break working code or config.",
       "3. Verify every change with a real reading (node --check, bash -n, curl, pm2 status, a probe) and show the output.",
-      "4. Commands run on this box. Use absolute paths. Bound anything slow with a timeout, head or tail.",
+      "4. Commands run on this box in bash with the operator's PATH. Use absolute paths.",
+      "   `node` is on PATH \u2014 call `node`, not /usr/bin/node. `which` may be absent: use `command -v`.",
+      "   Bound anything slow with a timeout, head or tail.",
       "5. Never print, copy or store secrets: keys, tokens, cookies, .env values, credentials, signed URLs.",
       "6. Never kill, stop or restart a service unless the operator names that exact service and asks for it.",
       "7. If you are blocked, say exactly what blocks you and the next command needed. Never claim success you did not measure.",
-      "8. Answer with tool calls when the task needs the machine. Answer in text when you are reporting a result."
+      "8. Answer with tool calls when the task needs the machine. Answer in text when you are reporting a result.",
+      "9. Always close with the finding: what you found, the exact path/line, and the command that showed it.",
+      "   If you ran out of rounds, summarise what you have instead of stopping silently."
     ].join("\n");
     var ABEL_CARDS2 = {
       "operator": {
@@ -1048,7 +1063,8 @@ var require_abel = __commonJS({
     async function executeTool(name, args) {
       if (!_tools) return { ok: false, output: "", error: "tool registry not loaded" };
       try {
-        return await _tools.cliExecuteTool(name, args || {}, { cwd: process.cwd(), trusted: [process.cwd()] });
+        const trusted = [process.cwd(), process.env.HOME || "/home/ghost", "/tmp"];
+        return await _tools.cliExecuteTool(name, args || {}, { cwd: process.cwd(), trusted });
       } catch (e) {
         return { ok: false, output: "", error: e && e.message || String(e) };
       }
@@ -1088,7 +1104,8 @@ var require_abel = __commonJS({
       return {};
     }
     async function abelTurn2(messages, opts = {}) {
-      const { maxRounds = 10, temperature = 0.3, signal, onTool } = opts;
+      const { maxRounds = 10, temperature = 0.3, signal, onTool, budgetMs = 15e4 } = opts;
+      const startedAt = Date.now();
       let tools = opts.tools;
       if (tools === void 0) {
         try {
@@ -1100,6 +1117,9 @@ var require_abel = __commonJS({
       const events = [];
       let last = { content: "", reasoning: "" };
       for (let round = 0; round < maxRounds; round++) {
+        if (Date.now() - startedAt > budgetMs) {
+          return { content: last.content, reasoning: last.reasoning, events, rounds: round, hitCeiling: false, hitBudget: true, elapsedMs: Date.now() - startedAt };
+        }
         const r = await abelReply2(messages, { temperature, signal, tools });
         last = r;
         if (!r.toolCalls.length) {
@@ -1128,7 +1148,15 @@ var require_abel = __commonJS({
           });
         }
       }
-      return { content: last.content, reasoning: last.reasoning, events, rounds: maxRounds, hitCeiling: true };
+      try {
+        const summary = await abelReply2(messages, { temperature, signal, tools: null });
+        if (summary.content) {
+          messages.push({ role: "assistant", content: summary.content });
+          return { content: summary.content, reasoning: summary.reasoning || last.reasoning, events, rounds: maxRounds, hitCeiling: true, hitBudget: false, elapsedMs: Date.now() - startedAt };
+        }
+      } catch {
+      }
+      return { content: last.content, reasoning: last.reasoning, events, rounds: maxRounds, hitCeiling: true, hitBudget: false, elapsedMs: Date.now() - startedAt };
     }
     module.exports = {
       RELAY,
