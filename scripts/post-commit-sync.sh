@@ -90,8 +90,17 @@ push_origin() {
            timeout 180 git push --porcelain origin "HEAD:refs/heads/$BRANCH" 2>&1); then
     say "push: published $BEHIND commit(s) — origin/$BRANCH is now $(git rev-parse --short "$SHA" 2>/dev/null || git rev-parse --short HEAD)"
   else
-    say "push: FAILED — nothing forced, origin untouched; the owner decides (§28.3, §49.2)"
-    printf '%s\n' "$out" | tail -8 | sed 's/^/       /' >> "$LOG"
+    # A losing race is not a failed publish. Another process — the owner's own git-commit-push, or a
+    # second hook — may have pushed the same commit microseconds earlier; GitHub rejects the loser with
+    # "cannot lock ref ... is at X but expected Y". Measure the destination instead of guessing (§10,
+    # §13, §70.4): only a HEAD the remote does not carry is a real failure.
+    git fetch -q origin "$BRANCH" 2>/dev/null || true
+    if git merge-base --is-ancestor HEAD "origin/$BRANCH" 2>/dev/null; then
+      say "push: already published by another process — origin/$BRANCH carries $(git rev-parse --short HEAD) (a race, not a failure)"
+    else
+      say "push: FAILED — nothing forced, origin untouched; the owner decides (§28.3, §49.2)"
+      printf '%s\n' "$out" | tail -8 | sed 's/^/       /' >> "$LOG"
+    fi
   fi
 }
 push_origin
