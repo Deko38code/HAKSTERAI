@@ -11,6 +11,8 @@
 #   failover-slot.sh port-up <port>          200 | down
 #   failover-slot.sh install <dir> <sha256>  verify hakster.db.new, keep .prev, swap in
 #   failover-slot.sh start <dir> <port>      boot the slot; refuses if the port is taken
+#                                           or if that slot is already booting
+#   failover-slot.sh abort <dir> [port]      stop a boot that never answered (ours only)
 #   failover-slot.sh stop <port>             stop whatever listens on that port
 #   failover-slot.sh switch <port>           point the router at this slot (loopback only)
 #
@@ -27,6 +29,23 @@ say() { printf '%s %s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$*"; }
 
 pid_on_port() {
   ss -ltnp 2>/dev/null | grep ":$1 " | sed -n 's/.*pid=\([0-9]*\).*/\1/p' | head -n 1
+}
+
+# Any live process already running out of a slot's server directory — including one
+# that has booted but has not yet bound its port. `pid_on_port` is blind for the first
+# minute of a boot, which is exactly when a second `start` used to slip in: on
+# 2026-12-15 slot B ended up with two node writers because the 40 s wait expired while
+# the first was still loading, and the retry found the port free. Read-only.
+slot_procs() {
+  for p in /proc/[0-9]*; do
+    pid=${p#/proc/}
+    [ "$pid" = "$$" ] && continue
+    c=$(readlink "$p/cwd" 2>/dev/null) || continue
+    [ "$c" = "$1/server" ] || continue
+    st=$(awk '{print $3}' "$p/stat" 2>/dev/null) || continue
+    case "$st" in Z|X) continue ;; esac
+    printf '%s ' "$pid"
+  done
 }
 
 case "${1:-}" in
@@ -124,6 +143,11 @@ c.close()
       say "start: port $port already in use - not starting a second writer"
       exit 1
     fi
+    booting=$(slot_procs "$dir")
+    if [ -n "$booting" ]; then
+      say "start: this slot is already booting (pid $booting) - not starting a second writer"
+      exit 1
+    fi
     [ -d "$dir/server" ] || { say "start: no $dir/server"; exit 1; }
     # Cluster config is box-local and never synced (failover-sync.sh copies
     # cli/server/dist/scripts/public/installers only) - seed a fresh slot so the
@@ -140,7 +164,49 @@ c.close()
     fi
     cd "$dir/server" || exit 1
     setsid env PORT="$port" node src/index.js </dev/null >> "$dir/failover.log" 2>&1 &
+    # Record what we launched so a boot that never answers can be stopped by `abort`
+    # instead of being left behind holding the slot's database open (§64.3).
+    printf '%s\n' "$!" > "$dir/failover.pid" 2>/dev/null || true
     say "start: slot $dir booting on $port"
+    ;;
+
+  abort)
+    # Stop a slot that this helper started and that never answered. Only the pid
+    # recorded by `start` is touched, only while it still runs out of that slot, and
+    # never while it holds the port — then it is a real slot, not a failed boot.
+    # Leaving it behind is what made the next install refuse the database and the next
+    # start add a second writer (2026-12-15); §64.3, a launch of ours that never served
+    # is ours to stop, and every pid/duration is reported.
+    dir="$2"; port="$3"
+    [ -f "$dir/failover.pid" ] || { say "abort: nothing recorded for $dir"; exit 0; }
+    pid=$(cat "$dir/failover.pid" 2>/dev/null || true)
+    if [ -z "$pid" ]; then
+      rm -f "$dir/failover.pid"
+      say "abort: empty record - nothing to stop"
+      exit 0
+    fi
+    c=$(readlink "/proc/$pid/cwd" 2>/dev/null || true)
+    if [ "$c" != "$dir/server" ]; then
+      rm -f "$dir/failover.pid"
+      say "abort: pid $pid no longer runs out of $dir - leaving it alone"
+      exit 0
+    fi
+    if [ -n "$port" ] && [ "$(pid_on_port "$port")" = "$pid" ]; then
+      rm -f "$dir/failover.pid"
+      say "abort: pid $pid holds $port - it is a real slot, leaving it running"
+      exit 0
+    fi
+    kill "$pid" 2>/dev/null || true
+    n=0
+    while [ "$n" -lt 40 ] && kill -0 "$pid" 2>/dev/null; do
+      sleep 0.25; n=$((n + 1))
+    done
+    if kill -0 "$pid" 2>/dev/null; then
+      say "abort: pid $pid still alive after 10 s - reported, not forced (§0)"
+      exit 1
+    fi
+    rm -f "$dir/failover.pid"
+    say "abort: stopped the failed boot (pid $pid)"
     ;;
 
   stop)
@@ -159,6 +225,10 @@ c.close()
       say "stop: pid $pid still holding $port after 10 s"
       exit 1
     fi
+    for f in "$HOME"/haksterAi-standby-*/failover.pid; do
+      [ -f "$f" ] || continue
+      [ "$(cat "$f" 2>/dev/null)" = "$pid" ] && rm -f "$f"
+    done
     say "stop: $port released"
     ;;
 
@@ -175,7 +245,7 @@ c.close()
     ;;
 
   *)
-    echo "usage: $0 active|port-up <port>|install <dir> <sha256>|start <dir> <port>|stop <port>|switch <port>" >&2
+    echo "usage: $0 active|port-up <port>|install <dir> <sha256>|start <dir> <port>|abort <dir> [port]|stop <port>|switch <port>" >&2
     exit 2
     ;;
 esac

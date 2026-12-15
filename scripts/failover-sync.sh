@@ -49,10 +49,26 @@ SLOT_A_PORT="${SLOT_A_PORT:-3591}"
 SLOT_B_DIR="${SLOT_B_DIR:-haksterAi-standby-b}"
 SLOT_B_PORT="${SLOT_B_PORT:-3592}"
 ROUTER_STATUS="${ROUTER_STATUS:-http://127.0.0.1:3579/router/status}"
-STATE_FILE="${STATE_FILE:-/tmp/hakster-failover-sync.state}"
+# The baselines live on disk in the repo, NOT in /tmp. /tmp is tmpfs and is wiped
+# by every reboot, while the router's `failovers` counter is process-lifetime and
+# starts again from zero — so a reboot left the gate comparing a live counter
+# against a baseline that no longer existed, and every run after it held forever
+# with "decide which copy wins" (measured 2026-12-15: held for 10 h after the
+# 2026-12-14 reboot, over a standby holding nothing the Dell did not).
+# The lock stays in /tmp: a reboot should drop a lock, never a baseline.
+STATE_FILE="${STATE_FILE:-$REPO_DIR/logs/failover-sync.state}"
 # The standby's own databases, as they stood at the last sync: the evidence a
 # failover is judged on (size + mtime, both slots, WAL included).
-DBFP_FILE="${DBFP_FILE:-/tmp/hakster-failover-sync.dbfp}"
+DBFP_FILE="${DBFP_FILE:-$REPO_DIR/logs/failover-sync.dbfp}"
+# Carry a live /tmp baseline into the durable path once, so upgrading mid-hold
+# keeps the evidence it already had. A durable file that is still missing is
+# still a hold — this migrates a baseline, it never invents one (§41.5).
+if [ ! -f "$STATE_FILE" ] && [ -f /tmp/hakster-failover-sync.state ]; then
+  cp -p /tmp/hakster-failover-sync.state "$STATE_FILE" 2>/dev/null || true
+fi
+if [ ! -f "$DBFP_FILE" ] && [ -f /tmp/hakster-failover-sync.dbfp ]; then
+  cp -p /tmp/hakster-failover-sync.dbfp "$DBFP_FILE" 2>/dev/null || true
+fi
 ENV_FILES="${ENV_FILES:-server/.env .env}"
 LOCAL_DB="${LOCAL_DB:-/home/ghost/haksterAi/data/hakster.db}"
 BANK_DIR_SRC="${BANK_DIR_SRC:-/home/ghost/.hakster/memories/banks}"
@@ -500,20 +516,31 @@ fi
 
 # ── 6. boot the idle slot and wait until it really answers ─────────────────
 if [ "$(curl -s -m 3 -o /dev/null -w '%{http_code}' "http://$STANDBY_HOST:$TARGET_PORT/api/version" 2>/dev/null || true)" != "200" ]; then
+  # A refused start is not fatal by itself: it may mean the slot is already booting
+  # from an earlier attempt, which the wait below handles. What matters is whether the
+  # slot answers.
   ssh -n -o BatchMode=yes "$STANDBY_SSH" \
     "sh ~/hakster-standby-ctl.sh start ~/$TARGET_DIR $TARGET_PORT" | sed 's/^/  /' \
-    || { say "failed: slot would not start"; exit 1; }
+    || say "warning: start did not launch a new process - waiting for the slot to answer anyway"
 fi
 
+# 90 s, not 40: measured 2026-12-15, a slot boot on the Lenovo took ~88 s while its disk
+# thrashed (load 12.79 on 4 cores, jbd2/writeback in D). The 40 s window expired first and
+# the leftover boot then held the slot's database, so the next install refused to swap it.
 i=0; up=""
-while [ $i -lt 40 ]; do
+while [ $i -lt 90 ]; do
   if [ "$(curl -s -m 3 -o /dev/null -w '%{http_code}' "http://$STANDBY_HOST:$TARGET_PORT/api/version" 2>/dev/null || true)" = "200" ]; then
     up="yes"; break
   fi
   i=$((i + 1)); sleep 1
 done
 if [ -z "$up" ]; then
-  say "failed: $TARGET_DIR did not answer on $TARGET_PORT within 40 s - the old slot keeps the traffic"
+  say "failed: $TARGET_DIR did not answer on $TARGET_PORT within 90 s - the old slot keeps the traffic"
+  # Leave nothing behind. The boot we launched recorded its pid, so stop exactly that
+  # process (§64.3) instead of abandoning it to hold the slot's database open.
+  ssh -n -o BatchMode=yes "$STANDBY_SSH" \
+    "sh ~/hakster-standby-ctl.sh abort ~/$TARGET_DIR $TARGET_PORT" | sed 's/^/  /' \
+    || say "warning: could not stop the failed boot - it is reported, not forced"
   exit 1
 fi
 say "idle slot is answering on $TARGET_PORT - switching the router to it"
