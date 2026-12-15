@@ -304,6 +304,176 @@ const haksterBuildId = typeof __HAKSTER_BUILD_ID__ !== 'undefined' ? __HAKSTER_B
         </div>
       </div>
       </div>
+      <!-- Live ticker: full-width social-proof marquee directly under the nav tabs.
+           Owner-requested display copy (2026-12-15) — mock activity, not real accounts.
+           Its measured height is published as --hk-ticker-h and pushed into `main`,
+           so page content is offset below it and never covered (§18). Hidden on the
+           bare admin/dashboard surfaces and on the app terminals (§34). -->
+      <style is:inline>
+        #hk-ticker{display:flex;align-items:center;gap:14px;height:34px;padding:0 14px;box-sizing:border-box;background:linear-gradient(90deg,rgba(0,255,65,.07),rgba(10,10,15,.98) 22%,rgba(10,10,15,.98) 78%,rgba(124,58,237,.08));border-top:1px solid rgba(30,30,46,.9);color:#cbd5e1;font:600 11.5px/1 'JetBrains Mono',ui-monospace,monospace;overflow:hidden;user-select:none;-webkit-user-select:none}
+        #hk-ticker[hidden]{display:none}
+        .hk-ticker-live{flex:none;display:flex;align-items:center;gap:6px;padding-right:14px;border-right:1px solid rgba(30,30,46,.9);white-space:nowrap}
+        .hk-ticker-dot{width:7px;height:7px;flex:none;border-radius:50%;background:#00ff41;animation:hkTickPulse 2.2s infinite}
+        @keyframes hkTickPulse{0%{box-shadow:0 0 0 0 rgba(0,255,65,.55)}70%{box-shadow:0 0 0 7px rgba(0,255,65,0)}100%{box-shadow:0 0 0 0 rgba(0,255,65,0)}}
+        #hk-ticker-online{color:#00ff41;font-weight:800;letter-spacing:0;font-size:12px}
+        .hk-ticker-online-lbl{color:#8b95a7;font-size:10px;letter-spacing:.08em;text-transform:uppercase}
+        .hk-ticker-viewport{position:relative;flex:1 1 auto;min-width:0;overflow:hidden;height:100%;-webkit-mask-image:linear-gradient(90deg,transparent,#000 18px,#000 calc(100% - 24px),transparent);mask-image:linear-gradient(90deg,transparent,#000 18px,#000 calc(100% - 24px),transparent)}
+        .hk-ticker-track{position:absolute;left:0;top:0;height:100%;display:flex;align-items:center;will-change:transform;transform:translate3d(0,0,0)}
+        .hk-ticker-set{display:flex;align-items:center;flex:none;height:100%}
+        .hk-ticker-item{display:inline-flex;align-items:center;gap:5px;padding:0 26px;height:100%;white-space:nowrap;color:#94a3b8;font-size:11.5px;border-right:1px solid rgba(30,30,46,.6);box-sizing:border-box}
+        .hk-ticker-ico{font-size:12px;line-height:1}
+        .hk-ticker-name{color:#e2e8f0;font-weight:800}
+        .hk-ticker-what{color:#8b95a7;font-weight:600}
+        .hk-ticker-plan{color:#a855f7;font-weight:800}
+        .hk-ticker-when{color:#5b6474;font-size:10.5px;letter-spacing:.02em;font-weight:600}
+        html.hk-ticker-on main{padding-top:var(--hk-ticker-h,0px)}
+        @media (max-width:480px){
+          #hk-ticker{height:32px;padding:0 10px;gap:10px}
+          .hk-ticker-live{padding-right:10px}
+          .hk-ticker-item{padding:0 18px;font-size:11px}
+        }
+        @media (max-width:400px){.hk-ticker-online-lbl{display:none}}
+        @media (prefers-reduced-motion:reduce){.hk-ticker-dot{animation:none}}
+        @media print{#hk-ticker{display:none!important}html.hk-ticker-on main{padding-top:0!important}}
+      </style>
+      <div id="hk-ticker" hidden role="region" aria-label="Live site activity">
+        <div class="hk-ticker-live">
+          <span class="hk-ticker-dot" aria-hidden="true"></span>
+          <strong id="hk-ticker-online">1,284</strong>
+          <span class="hk-ticker-online-lbl">online</span>
+        </div>
+        <div class="hk-ticker-viewport" aria-hidden="true">
+          <div class="hk-ticker-track" id="hk-ticker-track"></div>
+        </div>
+      </div>
+      <script is:inline data-cfasync="false">
+      (function () {
+        var bar = document.getElementById('hk-ticker');
+        if (!bar) return;
+        var path = (window.location.pathname || '').replace(/\/+$/, '');
+        if (path === '/admin' || path.indexOf('/admin/') === 0 || path === '/dashboard' ||
+            path.indexOf('/dashboard/') === 0 || path.indexOf('/hakterm') === 0 ||
+            path.indexOf('/terminal') === 0 || path.indexOf('/hack') === 0) return;
+        var track = document.getElementById('hk-ticker-track');
+        var onlineEl = document.getElementById('hk-ticker-online');
+        if (!track || !onlineEl) return;
+
+        // Mock activity copy — owner-requested social proof (2026-12-15). Not real accounts.
+        var FEED = [
+          { n: 'Marcus W.', c: 'Dallas, TX',     ico: '🎉', what: 'just signed up for', plan: 'Pro' },
+          { n: 'Priya R.',  c: 'Austin, TX',     ico: '💳', what: 'just bought',        plan: 'Elite' },
+          { n: 'Daniel K.', c: 'Seattle, WA',    ico: '🎉', what: 'just signed up for', plan: 'Starter' },
+          { n: 'Aisha B.',  c: 'Brooklyn, NY',   ico: '⭐', what: 'just upgraded to',   plan: 'Pro' },
+          { n: 'Tom H.',    c: 'Manchester, UK', ico: '💳', what: 'just bought',        plan: 'Pro' },
+          { n: 'Lena S.',   c: 'Berlin, DE',     ico: '🎉', what: 'just signed up for', plan: 'Pro' },
+          { n: 'Carlos M.', c: 'Miami, FL',      ico: '🔥', what: 'just upgraded to',   plan: 'Elite' },
+          { n: 'Grace O.',  c: 'Toronto, CA',    ico: '🎉', what: 'just signed up for', plan: 'Starter' },
+          { n: 'Yusuf A.',  c: 'London, UK',     ico: '💳', what: 'just bought',        plan: 'Elite' }
+        ];
+
+        var fmt = function (n) { return String(n).replace(/\B(?=(\d{3})+(?!\d))/g, ','); };
+        var online = 1240 + Math.floor(Math.random() * 96);
+        var paintOnline = function () { onlineEl.textContent = fmt(online); };
+        paintOnline();
+
+        var ago = function (s) {
+          if (s < 45) return 'just now';
+          var m = Math.round(s / 60);
+          if (m < 60) return m + (m === 1 ? ' min ago' : ' mins ago');
+          var h = Math.round(m / 60);
+          return h + (h === 1 ? ' hr ago' : ' hrs ago');
+        };
+
+        var ages = [];
+        var whenEls = [];
+        var setW = 0;
+        var offset = 0;
+
+        function buildSet(first) {
+          var html = '';
+          for (var i = 0; i < FEED.length; i++) {
+            var f = FEED[i];
+            html += '<span class="hk-ticker-item"' + (first ? '' : ' aria-hidden="true"') + '>' +
+              '<span class="hk-ticker-ico" aria-hidden="true">' + f.ico + '</span>' +
+              '<span class="hk-ticker-name">' + f.n + '</span>' +
+              '<span class="hk-ticker-what">from ' + f.c + ' ' + f.what + '</span>' +
+              '<span class="hk-ticker-plan">' + f.plan + '</span>' +
+              '<span class="hk-ticker-when">· ' + ago(ages[i]) + '</span>' +
+            '</span>';
+          }
+          return html;
+        }
+        function bindWhens() {
+          whenEls = track.querySelectorAll('.hk-ticker-when');
+        }
+        function paintWhens() {
+          for (var i = 0; i < whenEls.length; i++) {
+            whenEls[i].textContent = '· ' + ago(ages[i % FEED.length]);
+          }
+        }
+        function rebuild(fresh) {
+          for (var i = 0; i < FEED.length; i++) {
+            ages[i] = fresh ? 4 + Math.floor(Math.random() * 95) : (ages[i] || 10);
+          }
+          track.innerHTML =
+            '<span class="hk-ticker-set">' + buildSet(true) + '</span>' +
+            '<span class="hk-ticker-set" aria-hidden="true">' + buildSet(false) + '</span>';
+          bindWhens();
+          setW = track.firstElementChild ? track.firstElementChild.offsetWidth : 0;
+        }
+
+        var SPEED = 32; // px per second
+        var reduced = false;
+        try { reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches; } catch (e) {}
+        var paused = false;
+        var last = 0;
+
+        function frame(ts) {
+          if (!last) last = ts;
+          var dt = Math.min(0.1, (ts - last) / 1000);
+          last = ts;
+          if (!paused && !reduced && setW > 0) {
+            offset -= SPEED * dt;
+            if (offset <= -setW) {
+              offset += setW;
+              rebuild(true); // refresh ages at the seam — copies are identical, so it is invisible
+            }
+            track.style.transform = 'translate3d(' + offset.toFixed(2) + 'px,0,0)';
+          }
+          window.requestAnimationFrame(frame);
+        }
+
+        window.setInterval(function () {
+          for (var i = 0; i < ages.length; i++) ages[i] += 10;
+          paintWhens();
+        }, 10000);
+
+        window.setInterval(function () {
+          online += Math.floor(Math.random() * 11) - 4;
+          if (online < 1180) online = 1180;
+          if (online > 1420) online = 1420;
+          paintOnline();
+        }, 4200);
+
+        bar.addEventListener('mouseenter', function () { paused = true; });
+        bar.addEventListener('mouseleave', function () { paused = false; });
+
+        function publishHeight() {
+          document.documentElement.classList.add('hk-ticker-on');
+          document.documentElement.style.setProperty('--hk-ticker-h', bar.offsetHeight + 'px');
+        }
+
+        rebuild(true);
+        bar.hidden = false;
+        publishHeight();
+        window.addEventListener('resize', publishHeight);
+        // Web fonts land after first paint and change every item's width — remeasure
+        // the seam once they are ready so the loop never jumps.
+        window.addEventListener('load', function () { rebuild(false); publishHeight(); });
+        if (!reduced) window.requestAnimationFrame(frame);
+      })();
+      </script>
+
     </header>
 
     {showGlobalFullscreen && (
@@ -3666,6 +3836,152 @@ const haksterBuildId = typeof __HAKSTER_BUILD_ID__ !== 'undefined' ? __HAKSTER_B
         </div>
       </div>
     </div>
+
+    <!-- Live activity banner: users-online gauge + rotating signup / purchase proof.
+         Owner-requested display data (2026-12-15). Lives bottom-LEFT so the Phantom
+         applet keeps the bottom-right corner (§18.3) and never gets covered; it hides
+         itself while the install card is open and on /admin + /dashboard (§34). -->
+    <style is:inline>
+      #live-proof{position:fixed;left:20px;bottom:calc(3.5rem + min(var(--phantom-applet-h,0px),45vh));z-index:890;width:322px;max-width:calc(100vw - 2.5rem);box-sizing:border-box;padding:11px 12px 12px;border:1px solid rgba(0,255,65,.22);border-radius:16px;background:rgba(10,10,15,.94);box-shadow:0 14px 38px rgba(0,0,0,.62),inset 0 1px 0 rgba(255,255,255,.04);backdrop-filter:blur(12px);color:#e2e8f0;font:600 12px/1.35 'JetBrains Mono',ui-monospace,monospace;transform:translateY(10px);opacity:0;pointer-events:none;transition:opacity .5s ease,transform .5s cubic-bezier(.2,.8,.2,1)}
+      #live-proof[data-show="1"]{opacity:1;transform:none;pointer-events:auto}
+      #live-proof[hidden]{display:none}
+      /* The install prompt owns this corner while it is open. */
+      #hakster-install:not([hidden]) ~ #live-proof{display:none}
+      .lp-head{display:flex;align-items:center;gap:7px;min-height:16px}
+      .lp-dot{width:7px;height:7px;flex:none;border-radius:50%;background:#00ff41;animation:lpPulse 2.2s infinite}
+      @keyframes lpPulse{0%{box-shadow:0 0 0 0 rgba(0,255,65,.55)}70%{box-shadow:0 0 0 7px rgba(0,255,65,0)}100%{box-shadow:0 0 0 0 rgba(0,255,65,0)}}
+      .lp-online{font-size:11px;letter-spacing:.06em;text-transform:uppercase;color:#8b95a7}
+      .lp-online strong{color:#00ff41;font-size:12.5px;letter-spacing:0;text-transform:none;font-weight:800}
+      .lp-close{margin-left:auto;flex:none;width:20px;height:20px;display:grid;place-items:center;padding:0;border:0;border-radius:6px;background:transparent;color:#5b6474;font:700 15px/1 ui-monospace,monospace;cursor:pointer;transition:color .15s,background .15s}
+      .lp-close:hover{color:#e2e8f0;background:rgba(255,255,255,.07)}
+      .lp-row{display:flex;align-items:flex-start;gap:8px;margin-top:9px;padding-top:9px;border-top:1px solid rgba(30,30,46,.9);transition:opacity .34s ease,transform .34s ease}
+      .lp-row[data-fade="1"]{opacity:0;transform:translateY(4px)}
+      .lp-ico{flex:none;font-size:14px;line-height:16px}
+      .lp-line{margin:0;color:#94a3b8;font-weight:500;font-size:11.5px;line-height:16px}
+      .lp-name{color:#e2e8f0;font-weight:800}
+      .lp-plan{color:#a855f7;font-weight:800}
+      .lp-when{display:block;margin-top:3px;color:#5b6474;font-size:10.5px;letter-spacing:.03em}
+      @media (max-width:480px){
+        #live-proof{left:20px;right:20px;width:auto;max-width:none}
+      }
+      @media (prefers-reduced-motion:reduce){
+        #live-proof,.lp-row{transition:none}
+        .lp-dot{animation:none}
+      }
+    </style>
+    <aside id="live-proof" hidden role="complementary" aria-label="Live site activity">
+      <div class="lp-head">
+        <span class="lp-dot" aria-hidden="true"></span>
+        <span class="lp-online"><strong id="lp-online-n">1,284</strong> users online</span>
+        <button type="button" class="lp-close" id="lp-close" aria-label="Dismiss live activity">&#215;</button>
+      </div>
+      <div class="lp-row" id="lp-row">
+        <span class="lp-ico" id="lp-ico" aria-hidden="true">&#127881;</span>
+        <div>
+          <p class="lp-line" id="lp-line"><span class="lp-name">Marcus W.</span> from Dallas, TX just signed up for <span class="lp-plan">Pro</span></p>
+          <span class="lp-when" id="lp-when">just now</span>
+        </div>
+      </div>
+    </aside>
+
+    <script is:inline data-cfasync="false">
+    (function () {
+      var root = document.getElementById('live-proof');
+      if (!root) return;
+
+      // Admin surfaces stay bare and unindexed (§34) — no public social proof there.
+      var path = (window.location.pathname || '').replace(/\/+$/, '');
+      if (path === '/admin' || path.indexOf('/admin/') === 0 || path === '/dashboard') return;
+
+      var DKEY = 'haksterai-live-proof-dismissed';
+      try { if (sessionStorage.getItem(DKEY) === '1') return; } catch (e) {}
+
+      var nEl = document.getElementById('lp-online-n');
+      var lineEl = document.getElementById('lp-line');
+      var whenEl = document.getElementById('lp-when');
+      var rowEl = document.getElementById('lp-row');
+      var icoEl = document.getElementById('lp-ico');
+      var closeBtn = document.getElementById('lp-close');
+
+      // Mock activity copy — owner-requested social proof (2026-12-15). Not real accounts.
+      var FEED = [
+        { n: 'Marcus W.',   c: 'Dallas, TX',      ico: '🎉', what: 'just signed up for',     plan: 'Pro' },
+        { n: 'Priya R.',    c: 'Austin, TX',      ico: '💳', what: 'just bought',            plan: 'Elite' },
+        { n: 'Daniel K.',   c: 'Seattle, WA',     ico: '🎉', what: 'just signed up for',     plan: 'Starter' },
+        { n: 'Aisha B.',    c: 'Brooklyn, NY',    ico: '⭐',       what: 'just upgraded to',       plan: 'Pro' },
+        { n: 'Tom H.',      c: 'Manchester, UK',  ico: '💳', what: 'just bought',            plan: 'Pro' },
+        { n: 'Lena S.',     c: 'Berlin, DE',      ico: '🎉', what: 'just signed up for',     plan: 'Pro' },
+        { n: 'Carlos M.',   c: 'Miami, FL',       ico: '🔥', what: 'just upgraded to',       plan: 'Elite' },
+        { n: 'Grace O.',    c: 'Toronto, CA',     ico: '🎉', what: 'just signed up for',     plan: 'Starter' },
+        { n: 'Yusuf A.',    c: 'London, UK',      ico: '💳', what: 'just bought',            plan: 'Elite' }
+      ];
+
+      var fmt = function (n) { return String(n).replace(/\B(?=(\d{3})+(?!\d))/g, ','); };
+      var online = 1240 + Math.floor(Math.random() * 96);
+      var paintOnline = function () { nEl.textContent = fmt(online); };
+      paintOnline();
+
+      var ageSec = 0;
+      var ago = function (s) {
+        if (s < 45) return 'just now';
+        var m = Math.round(s / 60);
+        if (m < 60) return m + (m === 1 ? ' min ago' : ' mins ago');
+        var h = Math.round(m / 60);
+        return h + (h === 1 ? ' hour ago' : ' hrs ago');
+      };
+      var paintWhen = function () { whenEl.textContent = ago(ageSec); };
+
+      var idx = -1;
+      var nextItem = function () {
+        idx = (idx + 1) % FEED.length;
+        var f = FEED[idx];
+        // Start each entry a few believable seconds old, varying per cycle.
+        ageSec = 6 + Math.floor(Math.random() * 40);
+        icoEl.textContent = f.ico;
+        lineEl.innerHTML =
+          '<span class="lp-name">' + f.n + '</span> from ' + f.c + ' ' +
+          f.what + ' <span class="lp-plan">' + f.plan + '</span>';
+        paintWhen();
+      };
+
+      var sinceCycle = 0;
+      var advance = function () {
+        rowEl.setAttribute('data-fade', '1');
+        window.setTimeout(function () {
+          nextItem();
+          rowEl.removeAttribute('data-fade');
+        }, 340);
+      };
+
+      var tick = window.setInterval(function () {
+        ageSec += 3;
+        paintWhen();
+        sinceCycle += 3;
+        if (sinceCycle >= 21) { sinceCycle = 0; advance(); }
+      }, 3000);
+
+      // Presence drifts a little, the way a real live counter would.
+      window.setInterval(function () {
+        online += Math.floor(Math.random() * 11) - 4;
+        if (online < 1180) online = 1180;
+        if (online > 1420) online = 1420;
+        paintOnline();
+      }, 4200);
+
+      nextItem();
+      window.setTimeout(function () {
+        root.hidden = false;
+        window.requestAnimationFrame(function () { root.setAttribute('data-show', '1'); });
+      }, 1600);
+
+      closeBtn.addEventListener('click', function () {
+        root.setAttribute('data-show', '0');
+        window.clearInterval(tick);
+        window.setTimeout(function () { root.hidden = true; }, 500);
+        try { sessionStorage.setItem(DKEY, '1'); } catch (e) {}
+      });
+    })();
+    </script>
 
     <script is:inline data-cfasync="false">
     if ('serviceWorker' in navigator) {
