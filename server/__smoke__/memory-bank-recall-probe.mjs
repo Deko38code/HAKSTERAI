@@ -99,6 +99,55 @@ check('the run recalls what this save banked', recalled.count > 0 && recalled.te
 check('the recall block is headed as MEMORY FIRST',
   recalled.text.startsWith('=== MEMORY FIRST'), recalled.text.slice(0, 40));
 
+// ── 4b. The most recent memories are recalled before ANY task ────────────
+// Owner, 2026-12-15: "before starting any task always recall most recent
+// memories". A short or unusual task shares no words with memory, so the
+// relevance score used to reach nothing and the run started blind.
+// A newer, distinct fact is banked so "most recent" has a real order to prove.
+await new Promise((r) => setTimeout(r, 5));
+memory.bankSavedMemory({ category: 'fact', key: 'probe-newest', value: 'the newest probe fact leads the recall', source: 'probe' });
+const blindTask = buildMemoryFirstBlock('ok go', { maxMistakes: 4, maxLessons: 4 });
+check('a task that matches nothing still recalls the most recent memories',
+  blindTask.count > 0 && (blindTask.recent || 0) > 0 && blindTask.text.includes('the newest probe fact leads the recall'),
+  `count ${blindTask.count} · recent ${blindTask.recent}`);
+check('…and the block is still headed as MEMORY FIRST',
+  blindTask.text.startsWith('=== MEMORY FIRST'), blindTask.text.slice(0, 40));
+check('the most recent section is placed ahead of the task matches',
+  recalled.text.indexOf('MOST RECENT') >= 0
+  && recalled.text.indexOf('MOST RECENT') < recalled.text.indexOf('MATCHED TO THIS TASK'),
+  recalled.text.slice(0, 160).replace(/\n/g, ' | '));
+check('the freshest entry leads the most recent list',
+  (blindTask.text.split('\n').find((l) => l.startsWith('- · recent:')) || '').includes('the newest probe fact leads the recall'),
+  (blindTask.text.split('\n').find((l) => l.startsWith('- · recent:')) || '').slice(0, 90));
+check('…and the stream event reports the most-recent count',
+  /recent: memoryFirst\.recent/.test(idx));
+
+// ── 4c. The CLI's own memory text keeps the newest note under its cap ───
+// cli/memory.js truncates at MEMORY_MAX_CHARS. Notes are appended, so the old
+// front-truncation dropped the freshest facts first — the exact opposite of
+// what the run needs. Exercised for real in a child process with its own HOME.
+{
+  const { spawnSync } = await import('node:child_process');
+  const cliHome = fs.mkdtempSync(path.join(os.tmpdir(), 'hakster-cli-mem-'));
+  const filler = 'x'.repeat(90);
+  const notes = [];
+  for (let i = 0; i < 60; i++) notes.push(`OLD FACT ${i} ${filler}`);
+  notes.push('NEWEST FACT: the deploy lane needs a rollback before the build');
+  fs.writeFileSync(path.join(cliHome, '.hakster-memory.json'), JSON.stringify({ notes }));
+  const script = `const mem = require(process.argv[1]); process.stdout.write(mem.getMemoryText());`;
+  const out = spawnSync(process.execPath, ['-e', script, path.join(ROOT, 'cli/memory.js')], {
+    env: { ...process.env, HOME: cliHome },
+    encoding: 'utf8',
+    timeout: 20000,
+  });
+  const txt = out.stdout || '';
+  check('the CLI memory text leads with the newest fact',
+    out.status === 0 && txt.split('\n')[0].includes('NEWEST FACT'), txt.slice(0, 80));
+  check('…and the cap drops the oldest note, never the newest',
+    txt.length <= 3000 + 40 && !txt.includes('OLD FACT 0 '), `${txt.length} chars`);
+  try { fs.rmSync(cliHome, { recursive: true, force: true }); } catch { /* temp */ }
+}
+
 // ── 5. The run's own prompt really carries the block ─────────────────────
 check('the run builds the block from the task, before the first model call',
   /const memoryFirst = buildMemoryFirstBlock\(lastUserMsg\?\.content/.test(idx));

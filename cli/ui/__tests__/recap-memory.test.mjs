@@ -125,8 +125,14 @@ test('the run starts from memory: a MEMORY FIRST block ahead of machine context'
   if (atPast > 0) assert.ok(atPast > atMemory && atMachine > atPast, 'recalled memory must also sit above the machine context');
   assert.ok(src.includes("type: 'memory_recall'"), 'the recall is announced on the stream');
   assert.match(src, /Do not repeat them; apply the fix noted\./, 'mistakes are framed as do-not-repeat');
-  assert.match(src, /if \(s <= 0\) return;/, 'only matching memories are injected');
-  assert.match(src, /if \(!terms\.length\) return \{ text: ''/, 'an empty task recalls nothing');
+  assert.match(src, /if \(s <= 0\) return;/, 'a scored entry must match the task to be listed as a match');
+  // Owner, 2026-12-15: "before starting any task always recall most recent
+  // memories". The old guard bailed out when the task shared no words with
+  // memory, so a short or unusual task started blind; the most recent entries
+  // are now always recalled. This pin replaces the empty-task assertion.
+  assert.ok(!src.includes("if (!terms.length) return { text: ''"), 'an empty task must not bail out of recall');
+  assert.match(src, /autolearn\.searchBanks\(null, \{ limit: maxRecent \* 4 \}\)/, 'the newest banked memories are always collected');
+  assert.match(src, /MOST RECENT \(fresh from memory, before any task\)/, 'the most-recent section is emitted');
 });
 
 test('the recap says what it is a recap of, and it is shown once the agent sits', () => {

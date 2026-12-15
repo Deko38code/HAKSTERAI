@@ -6990,7 +6990,6 @@ function buildMemoryFirstBlock(task, opts = {}) {
     .split(/[^a-z0-9_./#-]+/)
     .filter((w) => w.length > 3)
     .slice(0, 16);
-  if (!terms.length) return { text: '', count: 0, lessons: 0, mistakes: 0 };
   const seen = new Set();
   const scored = [];
   const push = (observation, type, source) => {
@@ -7022,8 +7021,57 @@ function buildMemoryFirstBlock(task, opts = {}) {
   const mistakes = scored.filter((x) => x.type === 'error').slice(0, Math.max(0, opts.maxMistakes ?? 4));
   const lessons = scored.filter((x) => x.type !== 'error').slice(0, Math.max(0, opts.maxLessons ?? 4));
   const top = [...mistakes, ...lessons];
-  if (!top.length) return { text: '', count: 0, lessons: 0, mistakes: 0 };
-  const lines = top.map((x) => `- ${x.type === 'error' ? '✗ mistake' : '· lesson'}: ${x.obs.slice(0, 220)}`);
+
+  // ── MOST RECENT — always recalled, before any task ─────────────────────
+  // Owner, 2026-12-15: "before starting any task always recall most recent
+  // memories". Relevance scoring only reaches what shares words with the task,
+  // so a short or unusual task used to start with nothing at all. The newest
+  // entries from every bank (and the newest raw memories not yet consolidated)
+  // are collected by timestamp and placed first, whatever the task says; a
+  // memory that is already listed under the task matches is not repeated, and
+  // an empty memory still says nothing (§10, §13).
+  const maxRecent = Math.max(0, Number(opts.maxRecent ?? 5));
+  const recent = [];
+  if (maxRecent > 0) {
+    const candidates = [];
+    try {
+      if (autolearn && typeof autolearn.searchBanks === 'function') {
+        for (const e of (autolearn.searchBanks(null, { limit: maxRecent * 4 }) || [])) {
+          candidates.push({
+            obs: String(e.observation || ''),
+            ts: String(e.timestamp || e.bankedAt || ''),
+          });
+        }
+      }
+    } catch { /* no banks yet */ }
+    try {
+      for (const m of (autolearn.readRawMemories(1) || [])) {
+        candidates.push({ obs: String(m.observation || ''), ts: String(m.timestamp || '') });
+      }
+    } catch { /* no raw file yet */ }
+    const matchedKeys = new Set(top.map((x) => x.obs.slice(0, 120).toLowerCase()));
+    candidates.sort((a, b) => b.ts.localeCompare(a.ts));
+    for (const c of candidates) {
+      if (recent.length >= maxRecent) break;
+      const obs = c.obs.replace(/\s+/g, ' ').trim();
+      if (obs.length < 12) continue;
+      const k = obs.slice(0, 120).toLowerCase();
+      if (matchedKeys.has(k)) continue;
+      matchedKeys.add(k);
+      recent.push(obs);
+    }
+  }
+
+  if (!top.length && !recent.length) return { text: '', count: 0, lessons: 0, mistakes: 0, recent: 0 };
+  const lines = [];
+  if (recent.length) {
+    lines.push('MOST RECENT (fresh from memory, before any task):');
+    for (const obs of recent) lines.push(`- · recent: ${obs.slice(0, 220)}`);
+  }
+  if (top.length) {
+    if (recent.length) lines.push('MATCHED TO THIS TASK:');
+    for (const x of top) lines.push(`- ${x.type === 'error' ? '✗ mistake' : '· lesson'}: ${x.obs.slice(0, 220)}`);
+  }
   const text = [
     '=== MEMORY FIRST (recalled for this task — use these before redoing the work) ===',
     ...lines,
@@ -7031,7 +7079,7 @@ function buildMemoryFirstBlock(task, opts = {}) {
     'If one of these already answers part of the task, build on it instead of rediscovering it.',
     '=== END MEMORY FIRST ===',
   ].filter(Boolean).join('\n');
-  return { text, count: top.length, lessons: lessons.length, mistakes: mistakes.length };
+  return { text, count: top.length + recent.length, lessons: lessons.length, mistakes: mistakes.length, recent: recent.length };
 }
 
 // ── Anthropic-compatible relay for a paid account's own `claude` ────────────
@@ -8297,7 +8345,8 @@ ${dirListing}
         count: memoryFirst.count,
         lessons: memoryFirst.lessons,
         mistakes: memoryFirst.mistakes,
-        message: `🧠 recalled ${memoryFirst.count} memories (${memoryFirst.mistakes} mistake${memoryFirst.mistakes === 1 ? '' : 's'}) — using them first`,
+        recent: memoryFirst.recent ?? 0,
+        message: `🧠 recalled ${memoryFirst.count} memories (${memoryFirst.recent ?? 0} most recent, ${memoryFirst.mistakes} mistake${memoryFirst.mistakes === 1 ? '' : 's'}) — using them first`,
       })}\n\n`);
     } catch (_) { /* the run proceeds; the prompt still carries the block */ }
   }

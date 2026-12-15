@@ -575,8 +575,12 @@ function getMemoryText() {
   const mem = loadMemory();
   const notes = memGetNotes(mem);
   if (!notes.length) return '';
-  const lines = notes.map(n => `- ${n}`).join('\n');
-  return lines.length > MEMORY_MAX_CHARS ? lines.slice(0, MEMORY_MAX_CHARS) + '\n...(truncated)' : lines;
+  // Newest first — owner, 2026-12-15: "before starting any task always recall
+  // most recent memories". Notes are appended oldest→newest, so the old
+  // front-truncation dropped exactly the freshest facts once the 3,000-char cap
+  // was reached. Rendering newest-first means the cap only ever drops the oldest.
+  const lines = [...notes].reverse().map(n => `- ${n}`).join('\n');
+  return lines.length > MEMORY_MAX_CHARS ? lines.slice(0, MEMORY_MAX_CHARS) + '\n...(older memories truncated)' : lines;
 }
 
 // Extract key facts from a conversation exchange to save as memory
