@@ -29,6 +29,10 @@
   const adsAside = document.querySelector('.network-ads');
   const collapseButton = adsAside?.querySelector('[data-ad-collapse]');
   const telegramWebApp = Boolean((window as Window & { Telegram?: { WebApp?: unknown } }).Telegram?.WebApp || /Telegram/i.test(navigator.userAgent));
+  // Same query as the stylesheet: the card is hidden on phones, so a phone must
+  // not fetch the external ad feed or spin rotation timers either. Telegram's
+  // mini-app chip is a deliberate exception and stays live.
+  const phoneAds = !telegramWebApp && window.matchMedia('(max-width:720px), (hover:none) and (pointer:coarse) and (max-width:1024px)').matches;
   const renderCollapsed = (collapsed: boolean) => {
     adsAside?.classList.toggle('is-collapsed', collapsed);
     collapseButton?.setAttribute('aria-expanded', String(!collapsed));
@@ -203,17 +207,19 @@
       }
     };
 
-    setInterval(() => {
-      if (hidden) return;
-      render((index + 1) % ads.length);
-      shown += 1;
-      if (hidePending) hideCard();
-      // shown counts rotations; the arrival ad is the first of the set, so every
-      // ad has had its turn once shown reaches length - 1.
-      else if (shown >= ads.length - 1) hideCard();
-    }, rotationMs);
-    setInterval(loadAds, 30000);
-    loadAds();
+    if (!phoneAds) {
+      setInterval(() => {
+        if (hidden) return;
+        render((index + 1) % ads.length);
+        shown += 1;
+        if (hidePending) hideCard();
+        // shown counts rotations; the arrival ad is the first of the set, so every
+        // ad has had its turn once shown reaches length - 1.
+        else if (shown >= ads.length - 1) hideCard();
+      }, rotationMs);
+      setInterval(loadAds, 30000);
+      loadAds();
+    }
   }
 </script>
 
@@ -264,6 +270,12 @@
   @media(max-width:720px){
     .network-ads{left:8px;right:8px;width:auto;bottom:calc(8px + var(--phantom-applet-h,0px));max-height:min(44vh,420px)}
     .network-ads.telegram-miniapp{bottom:calc(8px + var(--phantom-applet-h,0px))}
+  }
+  /* Phones: the sponsored card is hidden outright so it stops competing with the
+     page content (owner, 2026-12-15). The Telegram mini-app keeps its deliberate
+     38px chip, and landscape phones are covered by the coarse-pointer arm. */
+  @media (max-width:720px), (hover:none) and (pointer:coarse) and (max-width:1024px){
+    .network-ads:not(.telegram-miniapp){display:none}
   }
   @media(max-width:360px){.creative{gap:8px;padding:8px}.title{font-size:14px}.support{-webkit-line-clamp:2}.cta{font-size:8px;padding:5px 8px}.social-button{min-height:28px;padding:5px 9px;font-size:10px}}
 </style>
