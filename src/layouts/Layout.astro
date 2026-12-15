@@ -3722,6 +3722,13 @@ const haksterBuildId = typeof __HAKSTER_BUILD_ID__ !== 'undefined' ? __HAKSTER_B
       var root = document.getElementById('live-proof');
       if (!root) return;
 
+      // One social-proof banner per page (2026-12-15). The ticker under the nav already
+      // carries the online count and the rotating signup / purchase line on every user
+      // page, so this floating card is retired wherever the ticker renders — otherwise
+      // the same names and plans appear twice on the page (owner: "banner has dupe").
+      // It stays in the markup as the fallback for any surface without a ticker.
+      if (document.getElementById('hk-ticker')) { root.remove(); return; }
+
       // Admin surfaces stay bare and unindexed (§34) — no public social proof there.
       var path = (window.location.pathname || '').replace(/\/+$/, '');
       if (path === '/admin' || path.indexOf('/admin/') === 0 || path === '/dashboard') return;
