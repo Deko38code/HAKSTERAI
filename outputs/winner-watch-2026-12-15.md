@@ -1,0 +1,67 @@
+# Winner watch — 2026-12-15 19:17Z
+
+Forward-looking record for winner-path research: what the candidate set looked like
+*before* anything ran. Measured only (DexScreener + rugcheck); no forecast, no advice,
+no wallet and no execution path.
+
+- Registry: **311** tokens ever seen (append-only — a token that leaves trending is still measured)
+- This run: **49** discovered, **30** measured
+
+## Rank basis (named, not blended)
+
+| feature | weight | evidence |
+|---|---:|---|
+| volExp | 1 | broad (23/27 assets, 2026-12-04) |
+| volTrend | 1 | broad (23/27 assets, 2026-12-04) |
+| pullback | 0.5 | hypothesis (KIMCHI n=9) |
+| buysRatio | 0.3 | weak (pooled lift +0.16%) |
+| turnover | 0.3 | unmeasured (carried as context) |
+
+A rank is a position inside this candidate set. It is not a probability and it is not a
+recommendation: the broad features come from five days of large-cap majors, the pullback
+term from nine KIMCHI legs. Both are far too small to call a rule.
+
+## Candidates
+
+| # | symbol | price | 1h | 6h | 24h | vol× (1h vs 6h pace) | vol trend (6h vs 24h) | turnover | buys | top-1 (ex-pool) | risk | rank |
+|---:|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---|---:|
+| 1 | Pnut  | $0.01484 | -3.21% | -20.80% | -33.32% | 1.81× | 2.78 | 0.70 | 0.60 | 20% | top wallet >10% | 1.17 |
+| 2 | LOOKSMAX | $0.0008387 | -18.59% | +310.00% | +118.00% | 1.09× | 3.61 | 8.92 | 0.57 | 4.63% | float spread | 1.05 |
+| 3 | BROK | $0.002644 | +20.37% | +39.91% | +214.00% | 2.61× | 1.67 | 8.24 | 0.52 | 5.25% | float spread | 0.86 |
+| 4 | CARDS | $0.1344 | +1.29% | +0.62% | -4.47% | 1.57× | 1.40 | 0.32 | 0.59 | 54.52% | single wallet controls >50% | 0.48 |
+| 5 | MASK | $0.009451 | +1.85% | -8.08% | -22.64% | 1.72× | 0.82 | 0.85 | 0.67 | 40.89% | top wallet >30% | 0.46 |
+| 6 | SANTAHAT | $0.0001203 | -1.15% | -28.02% | -25.14% | 1.8× | 0.85 | 14.35 | 0.54 | 1.7% | float spread | 0.40 |
+| 7 | ZEREBRO | $0.02158 | -0.53% | -3.89% | -8.82% | 0.13× | 3.57 | 0.19 | 0.57 | 46% | top wallet >30% | 0.35 |
+| 8 | Looksmaxing | $0.0001482 | -3.36% | +545.00% | +545.00% | 1.02× | — | 21.34 | 0.58 | 4.42% | float spread | 0.28 |
+| 9 | Up | $0.0001019 | +22.16% | +338.00% | +338.00% | 0.49× | — | 48.46 | 0.65 | 3.11% | float spread | 0.12 |
+| 10 | OPCAT | $0.001086 | +7.73% | -10.56% | -14.28% | 0.94× | 1.21 | 3.03 | 0.57 | 4.22% | float spread | 0.02 |
+| 11 | TWO | $0.004417 | -9.41% | -15.59% | +31.18% | 0.75× | 1.32 | 13.07 | 0.56 | 3.11% | float spread | -0.05 |
+| 12 | Punch | $0.001351 | -6.63% | +3.54% | -21.40% | 0.91× | 1.05 | 3.28 | 0.57 | 1.32% | float spread | -0.05 |
+| 13 | mihao | $0.003368 | -6.00% | -1.23% | +6.34% | 0.92× | 1.23 | 1.27 | 0.52 | 5.74% | float spread | -0.06 |
+| 14 | BI | $0.0001079 | +0.54% | -17.81% | +136.00% | 0.99× | 0.45 | 35.86 | 0.63 | 0.9% | float spread | -0.08 |
+| 15 | LAST | $0.0005681 | +25.06% | +90.20% | +2168.00% | 0.88× | 2.13 | 16.21 | 0.55 | 3.5% | float spread | -0.08 |
+| 16 | Vibed | $0.00008435 | +9.21% | -53.25% | -26.60% | 0.4× | 1.14 | 16.84 | 0.72 | — | unknown | -0.08 |
+| 17 | NOVA | $0.000443 | -9.90% | +3.67% | +72.48% | 0.82× | 1.14 | 11.62 | 0.53 | — | unknown | -0.13 |
+| 18 | PENGUIN | $0.0007416 | -8.31% | -4.36% | -32.80% | 1.04× | 0.68 | 2.76 | 0.54 | — | unknown | -0.15 |
+| 19 | PUMP | $0.002354 | +1.00% | -0.35% | -1.33% | 0.81× | 1.10 | 1.96 | 0.52 | — | unknown | -0.17 |
+| 20 | CLAUDIA | $0.01052 | -2.97% | -1.73% | -18.96% | 0.85× | 0.84 | 1.42 | 0.55 | — | unknown | -0.21 |
+| 21 | WEIGHTS | $0.000193 | +18.49% | +18.92% | -38.91% | 0.88× | 0.32 | 25.69 | 0.53 | — | unknown | -0.28 |
+| 22 | HAMX | $0.0001557 | -2.80% | -1.70% | +545.00% | 0.98× | 0.21 | 111.61 | 0.56 | — | unknown | -0.29 |
+| 23 | Fartcoin  | $0.05896 | +2.49% | +4.53% | +3.01% | 0.63× | 1.57 | 0.07 | 0.28 | — | unknown | -0.30 |
+| 24 | DRKT | $0.0001405 | +6.21% | +70.43% | +495.00% | 0.55× | 1.05 | 33.22 | 0.54 | — | unknown | -0.35 |
+| 25 | CATE | $0.01668 | -1.29% | -4.75% | -4.03% | 0.31× | 1.20 | 0.27 | 0.59 | — | unknown | -0.35 |
+| 26 | USELESS | $0.08553 | -1.57% | +0.45% | +8.21% | 0.46× | 1.29 | 0.21 | 0.49 | — | unknown | -0.36 |
+| 27 | BEAT | $0.0003067 | -6.41% | +1.18% | -1.93% | 0.74× | 0.66 | 12.37 | 0.46 | — | unknown | -0.42 |
+| 28 | BIRB | $0.06656 | -1.42% | -1.79% | +3.72% | 0.42× | 0.65 | 0.98 | 0.51 | — | unknown | -0.60 |
+| 29 | KESTREL | $0.0001357 | -3.05% | +46.68% | +325.00% | 0.22× | — | 21.60 | 0.58 | — | unknown | -0.61 |
+| 30 | SKYNET | $0.001132 | -1.78% | +28.08% | +114.00% | 0.27× | 0.53 | 6.58 | 0.56 | — | unknown | -0.68 |
+
+## How this becomes a winner path
+
+Every run appends one row per token to `data/winner-watch/snapshots.jsonl`. When a token
+later runs, the rows before the run are its measured source state — the same comparison
+`scripts/winner-paths.cjs` makes for KIMCHI, but recorded *before* the move instead of after.
+A path can only be compared if it was captured; that is the whole point of running this.
+
+---
+Generated by `scripts/winner-watch.cjs` on 2026-12-15T19:17:44.041Z. Read-only over public data.
