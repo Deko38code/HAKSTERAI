@@ -1,5 +1,6 @@
 ---
 import UpdateWidget from '../components/UpdateWidget.astro';
+import LiveTicker from '../components/LiveTicker.astro';
 // Chat is a full-screen mount; Miniforge owns the visible application header.
 // This page is outside Layout.astro, so it stamps the same build id itself
 // (astro.config.mjs injects one id per `astro build`) — that is what lets the
@@ -37,10 +38,16 @@ const haksterBuildId = typeof __HAKSTER_BUILD_ID__ !== 'undefined' ? __HAKSTER_B
          create app etc is the logo and name should go … left top of it"). */
       * { margin: 0; padding: 0; box-sizing: border-box; }
       html, body { width: 100%; height: 100%; margin: 0; overflow: hidden; background: #10131c; }
-      body > iframe { display: block; width: 100%; height: 100%; border: 0; background: #fff; }
+      /* Live activity ticker (2026-12-15, owner: users must see it live, not only on
+         the main page). The page is a flex column so the ticker keeps its own height
+         and the chat frame takes exactly the rest — no overflow, nothing covered (§18). */
+      body { display: flex; flex-direction: column; }
+      body > iframe { display: block; width: 100%; height: auto; flex: 1 1 auto; min-height: 0; border: 0; background: #fff; }
+      #hk-ticker { flex: none; }
     </style>
   </head>
   <body>
+    <LiveTicker />
     <iframe title="HaksterAI-Bots Chat 2" src="/miniforge/app/" loading="eager" allow="clipboard-read; clipboard-write" referrerpolicy="same-origin"></iframe>
     <UpdateWidget />
     <script>
