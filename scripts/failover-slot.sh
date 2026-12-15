@@ -37,11 +37,16 @@ pid_on_port() {
 # 2026-12-15 slot B ended up with two node writers because the 40 s wait expired while
 # the first was still loading, and the retry found the port free. Read-only.
 slot_procs() {
+  # /proc/<pid>/cwd resolves symlinks, and a slot directory may BE a symlink (the
+  # Lenovo's slot A is `haksterAi-standby-a -> haksterAi-failover-…`, measured
+  # 2026-12-15). Compare against the resolved path or the guard silently misses
+  # that slot and a second writer slips in.
+  want=$(readlink -f "$1/server" 2>/dev/null || printf '%s' "$1/server")
   for p in /proc/[0-9]*; do
     pid=${p#/proc/}
     [ "$pid" = "$$" ] && continue
     c=$(readlink "$p/cwd" 2>/dev/null) || continue
-    [ "$c" = "$1/server" ] || continue
+    [ "$c" = "$want" ] || continue
     st=$(awk '{print $3}' "$p/stat" 2>/dev/null) || continue
     case "$st" in Z|X) continue ;; esac
     printf '%s ' "$pid"
@@ -185,8 +190,9 @@ c.close()
       say "abort: empty record - nothing to stop"
       exit 0
     fi
+    want=$(readlink -f "$dir/server" 2>/dev/null || printf '%s' "$dir/server")
     c=$(readlink "/proc/$pid/cwd" 2>/dev/null || true)
-    if [ "$c" != "$dir/server" ]; then
+    if [ "$c" != "$want" ]; then
       rm -f "$dir/failover.pid"
       say "abort: pid $pid no longer runs out of $dir - leaving it alone"
       exit 0
