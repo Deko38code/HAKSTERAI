@@ -52,6 +52,25 @@ function bankDir() {
   return path.join(ghostHome(), '.hakster', 'memories', 'banks');
 }
 
+// The peer's address moves — the Dell's only NIC is a DHCP dongle — so this
+// label is read from the same ssh config the sync dials with, never a literal
+// that goes stale at the next lease (§71). Display only: the sync itself uses
+// the alias. HAKSTER_DELL_HOST / HAKSTER_MINT_HOST override.
+function sshAliasHost(alias) {
+  try {
+    let inBlock = false;
+    const cfg = fs.readFileSync(path.join(require('os').homedir(), '.ssh', 'config'), 'utf8');
+    for (const line of cfg.split(/\r?\n/)) {
+      const host = line.match(/^\s*Host\s+(.+?)\s*$/i);
+      if (host) { inBlock = host[1].trim().split(/\s+/).includes(alias); continue; }
+      if (!inBlock) continue;
+      const hostName = line.match(/^\s*HostName\s+(\S+)/i);
+      if (hostName) return hostName[1];
+    }
+  } catch { /* no ssh config — fall through to the literal */ }
+  return null;
+}
+
 // The one peer that must carry the same banks: the other box. Adding a box
 // is data, not a code change (§26.5). `sshAlias` lives in ~/.ssh/config.
 //
@@ -67,14 +86,14 @@ const PEER = IS_STANDBY
       host: 'dell',
       sshAlias: process.env.HAKSTER_BANK_PEER || 'dell',
       label: 'Dell (primary)',
-      address: '10.0.0.131',
+      address: process.env.HAKSTER_DELL_HOST || sshAliasHost('dell') || '10.0.0.187',
       role: 'primary',
     }
   : {
       host: 'lenovo',
       sshAlias: process.env.HAKSTER_BANK_PEER || 'mint',
       label: 'Lenovo (standby)',
-      address: '10.0.0.210',
+      address: process.env.HAKSTER_MINT_HOST || sshAliasHost('mint') || '10.0.0.210',
       role: 'standby / failover peer',
     };
 

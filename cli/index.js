@@ -2842,6 +2842,28 @@ program
   .action(async () => {
     const net = require('net');
 
+    // Fleet hosts move — the Dell's only NIC is a DHCP dongle — so their
+    // addresses are read from the same ssh config the fleet path dials with,
+    // never a literal that goes stale at the next lease (§71: measured, not
+    // remembered). HAKSTER_DELL_HOST / HAKSTER_MINT_HOST override.
+    const sshAliasHost = (alias) => {
+      try {
+        let inBlock = false;
+        const cfg = fs.readFileSync(path.join(require('os').homedir(), '.ssh', 'config'), 'utf8');
+        for (const line of cfg.split(/\r?\n/)) {
+          const host = line.match(/^\s*Host\s+(.+?)\s*$/i);
+          if (host) { inBlock = host[1].trim().split(/\s+/).includes(alias); continue; }
+          if (!inBlock) continue;
+          const hostName = line.match(/^\s*HostName\s+(\S+)/i);
+          if (hostName) return hostName[1];
+        }
+      } catch { /* no ssh config — fall through to the literal */ }
+      return null;
+    };
+    // The app binds loopback on 3579; each box's LAN door is 3580 (Dell) / 3581 (Lenovo).
+    const dellHost = process.env.HAKSTER_DELL_HOST || sshAliasHost('dell') || '10.0.0.187';
+    const mintHost = process.env.HAKSTER_MINT_HOST || sshAliasHost('mint') || '10.0.0.210';
+
     const SERVICES = [
       // Name the local server after THIS box, so an install on any machine
       // reads its own hostname instead of implying it is the Dell (owner, 2026-12-01).
@@ -2856,8 +2878,8 @@ program
       { host: '10.0.0.251',  port: 4199,  name: 'free-lanes (Parrot)',   path: '/health' },
       { host: '10.0.0.251',  port: 4000,  name: 'phantom (Parrot)',      path: '/' },
       { host: '10.0.0.251',  port: 5555,  name: 'miniforge (Parrot)',    path: '/' },
-      { host: '10.0.0.131',  port: 3579,  name: 'HAKSTER-AI (Dell)',      path: '/api/health' },
-      { host: '10.0.0.210',  port: 3579,  name: 'HAKSTER-AI (mint)',      path: '/api/health' },
+      { host: dellHost,     port: 3580,  name: 'HAKSTER-AI (Dell)',      path: '/api/health' },
+      { host: mintHost,     port: 3581,  name: 'HAKSTER-AI (mint)',      path: '/api/health' },
     ];
 
     const probeTcp = (host, port, timeoutMs = 1200) => new Promise((resolve) => {
