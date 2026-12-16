@@ -8826,8 +8826,50 @@ ${dirListing}
     runTextChars = line.length;
     res.write(`data: ${JSON.stringify({ type: 'delta', content: line })}\n\n`);
   };
+  // ── Live steering rescue — a boundary the run would otherwise END on ──────
+  // The turn loop drains the steer inbox before each model call and again at
+  // the run-end checkpoint, but an early exit (a loop break, a duplicate tool
+  // call, a diagnosis timeout) closed the run with a steer still waiting, so it
+  // came back as `steer_undelivered` and only ran on the operator's NEXT turn —
+  // exactly the "they are getting to you late … shouldn't still be in steer
+  // after your done" case (owner, 2026-12-16). Take one more turn for it instead,
+  // so a run never closes while a steer is still sitting in the inbox.
+  // Bounded: a break that just stopped a loop can never become an endless run
+  // (at most 2 rescued turns per run, and maxTurns still caps everything).
+  // Killing 2 birds 1 stone: the run still stops looping AND the message the
+  // operator typed is answered inside THIS run.
+  const STEER_RESCUE_MAX = 2;
+  let steerRescues = 0;
+  const rescueSteer = (reason) => {
+    if (!runId || steerRescues >= STEER_RESCUE_MAX) return false;
+    const inbox = agentSteerRuns.get(runId);
+    if (!inbox || !inbox.items.length) return false;
+    const text = inbox.items.splice(0, 8).map((t) => String(t).trim()).filter(Boolean).join('\n\n').slice(0, 16000);
+    if (!text) return false;
+    steerRescues++;
+    inbox.at = Date.now();
+    // A break can fire after the model asked for tools but BEFORE their results
+    // exist (the duplicate-call check runs first). Continuing with an
+    // unanswered tool_call makes the next request invalid, so the steer
+    // replaces that plan: drop the dangling calls, and the message with them if
+    // it carried no prose. When the tools already ran the last message is a
+    // tool result and this changes nothing.
+    const _lastMsg = agentMessages[agentMessages.length - 1];
+    if (_lastMsg && _lastMsg.role === 'assistant' && Array.isArray(_lastMsg.tool_calls)) {
+      delete _lastMsg.tool_calls;
+      if (!String(_lastMsg.content || '').trim()) agentMessages.pop();
+    }
+    agentMessages.push({
+      role: 'system',
+      content: `LIVE USER STEERING — the operator typed this while you were working, before the run stopped for ${reason}. Act on it now, inside this run: do what the update asks, then finish the task with it applied. Do not end the run without addressing it:\n\n${text}`,
+    });
+    res.write(`data: ${JSON.stringify({ type: 'steer', content: text })}\n\n`);
+    console.log(`[agent] live steer rescued at ${reason} (run ${runId.slice(0, 8)}): ${text.slice(0, 60).replace(/\s+/g, ' ')}`);
+    return true;
+  };
+  // ── end live steering rescue ──
   try {
-    for (let turn = 0; turn < maxTurns; turn++) {
+    turnLoop: for (let turn = 0; turn < maxTurns; turn++) {
       // Check abort at start of each iteration
       if (aborted) {
         clearInterval(heartbeat);
@@ -9261,6 +9303,7 @@ ${dirListing}
             : 'Model repeated the same tool-planning response. Skipping those tool calls and forcing one act/answer turn.',
         })}\n\n`);
         if (breakCount >= 3) {
+          if (rescueSteer('the exact-repeat loop break')) continue turnLoop;
           clearInterval(heartbeat);
           recordThisAgentUsage();
           emitRundownFallback();
@@ -9307,6 +9350,7 @@ ${dirListing}
                 : 'Model is repeating similar tool-planning responses. Skipping those tool calls and forcing one act/answer turn.',
             })}\n\n`);
             if (breakCount >= 3) {
+              if (rescueSteer('the semantic-repeat loop break')) continue turnLoop;
               clearInterval(heartbeat);
               recordThisAgentUsage();
               emitRundownFallback();
@@ -9360,6 +9404,7 @@ ${dirListing}
         const dupes = loopDetect.recentToolCalls.filter(c => c === callSig).length;
         if (dupes >= DUPE_CALL_LIMIT) {
           console.warn(`[agent] Loop detected: duplicate tool call ${tc.name} (turn ${turn}, ${dupes}x)`);
+          if (rescueSteer('the duplicate-tool-call loop break')) continue turnLoop;
           clearInterval(heartbeat);
           res.write(`data: ${JSON.stringify({ type: 'loop_detected', reason: 'duplicate_tool_call', message: `Tool ${tc.name} called ${dupes}x with same arguments. Stopping to avoid infinite loop.` })}\n\n`);
           recordThisAgentUsage();
@@ -9387,6 +9432,7 @@ ${dirListing}
         }
         if (readOnlyWarnings >= READ_ONLY_HARD_STOP) {
           // Hard stop after 2 ignored warnings
+          if (rescueSteer('the diagnosis timeout hard stop')) continue turnLoop;
           clearInterval(heartbeat);
           res.write(`data: ${JSON.stringify({ type: 'loop_detected', reason: 'diagnosis_timeout', message: `Model made ${readOnlyCount} consecutive read-only calls and ignored ${readOnlyWarnings - 1} warnings. Stopping to avoid infinite read loop.` })}\\n\\n`);
           recordThisAgentUsage();
@@ -9422,6 +9468,7 @@ ${dirListing}
           nudge: phantomNudge.nudge,
         })}\n\n`);
         if (breakCount >= 3) {
+          if (rescueSteer('the phantom-loop break')) continue turnLoop;
           clearInterval(heartbeat);
           recordThisAgentUsage();
           emitRundownFallback();
