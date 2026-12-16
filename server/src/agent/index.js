@@ -1399,7 +1399,7 @@ const IDLE_TIMEOUT_MS = 120000; // 2 minutes idle → auto review
 // Use IIFE to handle both empty strings and explicit zero values correctly.
 const REFRESH_MS    = (() => { const v = process.env.REFRESH_MS;    return v !== undefined && v !== '' ? parseInt(v, 10) || 200 : 200; })();
 const SCROLL_SPEED  = (() => { const v = process.env.SCROLL_SPEED;  return v !== undefined && v !== '' ? parseInt(v, 10) || 1   : 1;   })();
-const HAKSTER_SHELL_MAX_TIMEOUT = (() => { const v = process.env.HAKSTER_SHELL_MAX_TIMEOUT; return v !== undefined && v !== '' ? (parseInt(v, 10) || 120) : 120; })();  // cap any single shell command (default 120s — matches tool schema + AGENTS.md; env override for tighter boxes)
+const HAKSTER_SHELL_MAX_TIMEOUT = (() => { const v = process.env.HAKSTER_SHELL_MAX_TIMEOUT; return v !== undefined && v !== '' ? (parseInt(v, 10) || 300) : 300; })();  // cap any single shell command (default 300s — matches providers.exec_shell's SHELL_TIMEOUT_MAX_MS and the tool schema; env override for tighter boxes). Raised from 120s on 2026-12-16: the box's I/O stalls (~49 % io pressure) outran a 2-minute cap, so builds and installs were killed mid-flight and reported as timeouts.
 const MAX_LOG_LINES = (() => { const v = process.env.MAX_LOG_LINES; return v !== undefined && v !== '' ? parseInt(v, 10) || 12  : 12;  })();
 
 // ── Module-level state for stuck-loop detection (shared with agentLoop) ──
@@ -3771,7 +3771,7 @@ let TOOLS = [
         type: 'object',
         properties: {
           command: { type: 'string', description: 'Shell command to execute' },
-          timeout: { type: 'number', description: 'Timeout in seconds (default 30, max 120 — capped by HAKSTER_SHELL_MAX_TIMEOUT). Use shell_bg for longer jobs.' },
+          timeout: { type: 'number', description: 'Timeout in seconds (default 30, max 300 — capped by HAKSTER_SHELL_MAX_TIMEOUT). Use shell_bg for longer jobs.' },
         },
         required: ['command'],
       },

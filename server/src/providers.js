@@ -1450,6 +1450,18 @@ function claudeCliEnv() {
     CLAUDE_CODE_TOTAL_TOKENS_REMINDER: 'off',
     DISABLE_ERROR_REPORTING: '1',
     DISABLE_FEEDBACK_COMMAND: '1',
+    // Bash budget for the spawned CLI's own tool (owner, 2026-12-16: "srver
+    // keeps timing out on bash"). This lane runs its tools itself, so its
+    // timeouts come from the CLI, not from our exec_shell. The stock default is
+    // 120 s, which on this box is shorter than the I/O stalls measured the same
+    // day (/proc/pressure/io avg300 48.76 %, 3.9 GB swap in use) — installs,
+    // builds and rsyncs were being killed mid-flight and reported as failures.
+    // 300 s default keeps a bounded turn; 600 s is the CLI's own ceiling, so a
+    // command that names a longer timeout still has somewhere to go. Both are
+    // literals (§22.4) and neither touches which model answers or where the
+    // request goes (§22 unchanged).
+    BASH_DEFAULT_TIMEOUT_MS: '300000',
+    BASH_MAX_TIMEOUT_MS: '600000',
   };
   // An inherited OAuth token outranks both the relay token and the isolated
   // config dir — the CLI would authenticate against the machine's real login,

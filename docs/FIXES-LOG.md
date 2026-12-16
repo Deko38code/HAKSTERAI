@@ -221,3 +221,57 @@ The Pro UI was measured against a **fixture catalogue**, because the routes belo
 
 No model, route, provider order, rate, plan or allowance was changed by this entry
 (§19.3, §22.4, §26).
+
+## 2026-12-16 — Bash stops dying at two minutes: one budget on all three surfaces
+
+Owner, mid-run: **"srver keeps timing out on bash"**. Read-only diagnosis first (§66), because a timeout is
+an observation and a code reading is only a hypothesis until the box agrees.
+
+| Layer read | Reading |
+|---|---|
+| `/proc/pressure/io` | `some avg300 38.47 %`, `full avg300 33.74 %` — the disk is the bottleneck, not the CPU |
+| `/proc/pressure/memory` | `some avg300 15.92 %`, `full avg300 14.50 %` |
+| `free -m` | swap **3,825 MB of 10,239 MB** in use; 1,062 MB free, 4,734 MB available |
+| `uptime` | load `1.27 4.93 4.98` on 4 cpu — heavy over 15 min, calm at the check |
+| `~/bin/stuck-check.sh` | one pre-existing zombie (`pid 120935 sd_espeak-ng-mb`, 1d22h, parent not reaping), **no** `D`-state process, **no** runaway |
+
+A command that does real disk work (a build, an install, an `rsync`) outlasts a two-minute cap on this
+box. The cap was the bug, not the command.
+
+### Three surfaces, three ceilings
+
+| Surface | Before | After |
+|---|---|---|
+| `claude-cli` lane (the spawned CLI runs its own bash tool) | CLI default **120 s**, nothing set it | `BASH_DEFAULT_TIMEOUT_MS=300000`, `BASH_MAX_TIMEOUT_MS=600000` in `claudeCliEnv()` |
+| `server/src/agent/index.js` shell clamp | `HAKSTER_SHELL_MAX_TIMEOUT` = **120 s** | **300 s**, matching `providers.exec_shell` |
+| `server/src/providers.js` `exec_shell` | 300 s (fixed Dec-2, already running) | unchanged |
+
+The lane's own tool was the one actually killing work: it runs inside the spawned `claude`, so none of our
+`exec_shell` limits ever applied to it, and the CLI's stock default is 120 s. Both values are literals in
+code (§22.4) and neither moves which model answers or where the request goes (§22 unchanged) — verified
+after the change: `model alias = deepseek-v4.1-flash:cloud`, `relay = http://127.0.0.1:11434`.
+
+| File | Change |
+|---|---|
+| `server/src/providers.js` | `claudeCliEnv()` carries the two bash-budget literals, with the measurement recorded in the comment |
+| `server/src/agent/index.js` | `HAKSTER_SHELL_MAX_TIMEOUT` default 120 → 300; the `shell` tool schema now says `max 300` |
+| `server/__smoke__/shell-timeout-probe.mjs` | +5 checks: both lane literals, the agent clamp, its wiring into the spawn timer, and the schema text |
+
+### Verified
+
+- `node server/__smoke__/shell-timeout-probe.mjs` → **35/35 pass** (30 pre-existing + 5 new)
+- `node --check` clean on `server/src/providers.js` and `server/src/agent/index.js`
+- `cli/ui/__tests__/self-config-lock.test.mjs` + `auto-compact.test.mjs` → **12/12 pass** — §22/§35/§39 pins intact
+- `claudeCliEnv()` read live: `BASH_DEFAULT_TIMEOUT_MS = 300000`, `BASH_MAX_TIMEOUT_MS = 600000`
+
+**Fumble, stated plainly (§50.4):** the first version of this change overwrote the committed probe
+(`aff603b`) and dropped 26 of its checks. The committed file was restored from `HEAD` and the new checks
+were appended to it, which is why the probe now reads 35 checks instead of 6.
+
+**Live state:** the running server (pid 1508523, started 09:31) keeps its loaded code, so the lane env and
+the agent clamp are **pending its next natural restart** — `cliAttached: true`, and §45 forbids bouncing a
+server under a live CLI. Nothing was killed and no config was touched.
+
+No model, route, provider order, rate, plan or allowance was changed by this entry (§19.3, §22.4, §26).
+Time: **~18 min** in this segment (`timeBasis: 2026-12-16T03:18:26Z` first edit → closing check); the
+read-only diagnosis before it started at a stamp lost at the context boundary and is **not** included.

@@ -83,5 +83,20 @@ const stdinCmd = await tools.cliExecuteTool('run_command', { command: 'read x; e
 const dt2 = Date.now() - t2;
 ok('a stdin-reading command does not hang (gets EOF)', dt2 < 5000 && /done:/.test(stdinCmd.output), `took ${dt2}ms ${JSON.stringify(stdinCmd.output)}`);
 
+console.log('— lane: claude-cli bash budget (2026-12-16) —');
+const provSrc = src;
+const envStart = provSrc.indexOf('function claudeCliEnv()');
+const envBody = envStart > 0 ? provSrc.slice(envStart, provSrc.indexOf('\n}', envStart)) : '';
+ok('claudeCliEnv sets BASH_DEFAULT_TIMEOUT_MS to 300000', /BASH_DEFAULT_TIMEOUT_MS:\s*'300000'/.test(envBody));
+ok('claudeCliEnv sets BASH_MAX_TIMEOUT_MS to 600000 (the CLI ceiling)', /BASH_MAX_TIMEOUT_MS:\s*'600000'/.test(envBody));
+
+console.log('— agent: its shell ceiling matches providers.exec_shell —');
+const AGENT = path.join(ROOT, 'server/src/agent/index.js');
+const agentSrc = fs.readFileSync(AGENT, 'utf8');
+const capLine = agentSrc.split('\n').find((l) => l.includes('const HAKSTER_SHELL_MAX_TIMEOUT ='));
+ok('agent clamps a shell command at 300 s by default', !!capLine && /\|\|\s*300\)\s*:\s*300;/.test(capLine));
+ok('agent shell schema says max 300, matching the clamp', /timeout: \{ type: 'number', description: 'Timeout in seconds \(default 30, max 300/.test(agentSrc));
+ok('the clamp is wired into the spawn timer, not just declared', /Math\.min\(timeout, HAKSTER_SHELL_MAX_TIMEOUT\) \* 1000/.test(agentSrc));
+
 console.log(`\n${fail === 0 ? 'PASS' : 'FAIL'} — ${pass}/${pass + fail} checks`);
 process.exit(fail === 0 ? 0 : 1);
