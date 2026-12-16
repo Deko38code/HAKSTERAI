@@ -34,7 +34,17 @@ import { useEffect, useRef } from 'react';
 
 const HEALTHY_MS = 3000;
 const DOWN_MS = 1000;
-const REQUEST_MS = 4000;
+// 2026-12-16 (owner): "our server restarts in cli … when access the admin
+// traffic or any admin tabs". It never restarted — PM2 showed one process up
+// 22 h and `/api/version` held the same server.build — but the admin dashboard's
+// burst of ~25 API calls stalls the event loop for a few seconds, and a 4 s
+// poll that times out twice in a row read as a down-and-back: the TUI printed
+// "server restarted" over a stall. A stall is not a restart. 8 s per poll and
+// three consecutive failures means the port must really be gone for ~24 s
+// before anything is said, while a genuine deploy is still caught immediately
+// by the build-stamp comparison (which needs no drop at all).
+const REQUEST_MS = 8000;
+const DOWN_AFTER_FAILS = 3;
 
 const authHeaders = () =>
   (process.env.HAKSTER_API_KEY ? { 'x-api-key': process.env.HAKSTER_API_KEY } : {});
@@ -73,7 +83,7 @@ export function useServerWatch({ api, busy = false, onRecovered } = {}) {
     // socket the server had just closed, a router blip, a 4 s abort) used to
     // read as "server restarted" — that false line is what made the TUI
     // look like the server was bouncing when it never did (2026-11-29).
-    // Two consecutive failures means the port is really gone; a real update
+    // DOWN_AFTER_FAILS consecutive failures means the port is really gone; a real update
     // is still caught by the build-stamp comparison below, which needs no
     // drop at all.
     const state = { down: false, downAt: 0, build: null, fails: 0, firstFailAt: 0 };
@@ -93,7 +103,7 @@ export function useServerWatch({ api, busy = false, onRecovered } = {}) {
       if (!ok) {
         if (!state.firstFailAt) state.firstFailAt = Date.now();
         state.fails += 1;
-        if (!state.down && state.fails >= 2) {
+        if (!state.down && state.fails >= DOWN_AFTER_FAILS) {
           state.down = true;
           // Downtime is measured from the first failure, not the confirmation.
           state.downAt = state.firstFailAt;

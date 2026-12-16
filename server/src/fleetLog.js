@@ -109,9 +109,34 @@ function parseLines(text, site, box) {
   return { rows, bad };
 }
 
-function readLocal() {
+// Only the newest PER_SITE rows are ever shown, so the whole file never needs
+// reading. 2026-12-16: this read was 7.3 MB of synchronous fs on every admin
+// poll, and `record()` invalidates the cache on each bot event, so the admin
+// dashboard's burst re-read the entire log on the event loop and stalled it
+// past the CLI's status-poll timeout — which the TUI then reported as a server
+// restart that never happened. A tail read of the last 256 KB is enough for
+// hundreds of rows and never blocks the loop (async fs).
+const TAIL_BYTES = 256 * 1024;
+
+async function readLocal() {
+  let text;
   try {
-    const text = fs.readFileSync(LOCAL_FILE, 'utf8');
+    const fh = await fs.promises.open(LOCAL_FILE, 'r');
+    try {
+      const size = (await fh.stat()).size;
+      const start = Math.max(0, size - TAIL_BYTES);
+      const len = Math.min(size, TAIL_BYTES);
+      const buf = Buffer.allocUnsafe(len);
+      if (len > 0) await fh.read(buf, 0, len, start);
+      text = buf.toString('utf8');
+      // A tail read can land mid-line; drop that partial first line.
+      if (start > 0) {
+        const nl = text.indexOf('\n');
+        text = nl === -1 ? '' : text.slice(nl + 1);
+      }
+    } finally {
+      await fh.close();
+    }
     const lines = text.trim() ? text.trim().split('\n').slice(-PER_SITE).join('\n') : '';
     const { rows, bad } = parseLines(lines, 'haksterai', 'dell');
     return { site: 'haksterai', state: rows.length ? 'ok' : 'empty', rows, error: bad ? bad + ' unreadable line(s)' : '' };
@@ -340,8 +365,7 @@ async function getState(force = false) {
   if (!force && cache.value && now - cache.at < TTL_MS) return cache.value;
   if (cache.inflight) return cache.inflight;
   cache.inflight = (async () => {
-    const local = readLocal();
-    const [junkalot, phantomide] = await Promise.all([readJunkalot(), readPhantomide()]);
+    const [local, junkalot, phantomide] = await Promise.all([readLocal(), readJunkalot(), readPhantomide()]);
     const sources = [local, junkalot, phantomide];
     const events = sources
       .flatMap((s) => s.rows)

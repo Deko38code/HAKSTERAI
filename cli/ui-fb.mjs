@@ -8296,7 +8296,8 @@ var useAgentStream_default = useAgentStream;
 import { useEffect as useEffect13, useRef as useRef10 } from "react";
 var HEALTHY_MS = 3e3;
 var DOWN_MS = 1e3;
-var REQUEST_MS = 4e3;
+var REQUEST_MS = 8e3;
+var DOWN_AFTER_FAILS = 3;
 var authHeaders = () => process.env.HAKSTER_API_KEY ? { "x-api-key": process.env.HAKSTER_API_KEY } : {};
 function shortBuild(build) {
   const raw = String(build || "");
@@ -8336,7 +8337,7 @@ function useServerWatch({ api, busy = false, onRecovered } = {}) {
       if (!ok) {
         if (!state.firstFailAt) state.firstFailAt = Date.now();
         state.fails += 1;
-        if (!state.down && state.fails >= 2) {
+        if (!state.down && state.fails >= DOWN_AFTER_FAILS) {
           state.down = true;
           state.downAt = state.firstFailAt;
         }
