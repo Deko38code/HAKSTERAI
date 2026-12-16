@@ -3501,6 +3501,11 @@ var stepOffset = (offset, total, rows, delta) => {
   const next = Math.max(0, Math.min(max, base + Math.trunc(Number(delta) || 0)));
   return next >= max ? null : next;
 };
+var followAfterWheel = (direction, atBottom, following) => {
+  if (direction === "up") return false;
+  if (direction === "down" && atBottom) return true;
+  return !!following;
+};
 var overflows = (total, rows) => Number(rows) > 0 && Number(total) > Number(rows);
 var gutterChar = (i, rows, total, start2) => {
   const r = Math.max(0, Math.trunc(Number(rows) || 0));
@@ -7587,6 +7592,24 @@ function Transcript({ messages = [], dropped = 0, width, height, emptyHint, scro
   const listSig = `${capped.reduce((n, m) => n + turnWeight(m) + 7, 0)}:${capped.length}:${hidden}`;
   const setBox = (node) => {
     boxRef.current = node;
+    if (node) {
+      node.onMouseScroll = (event) => {
+        const dir = event && event.scroll && event.scroll.direction;
+        if (dir !== "up" && dir !== "down") return;
+        if (dir === "up") {
+          setFollow(false);
+          return;
+        }
+        setTimeout(() => {
+          const box = boxRef.current;
+          if (!box) return;
+          const view = box.viewport && box.viewport.height ? box.viewport.height : 0;
+          const max = Math.max(0, (box.scrollHeight || 0) - view);
+          const atBottom = max <= 0 || box.scrollTop >= max - 1;
+          setFollow((prev) => followAfterWheel("down", atBottom, prev));
+        }, 60);
+      };
+    }
     if (!scrollRef) return;
     if (typeof scrollRef === "function") scrollRef(node);
     else scrollRef.current = node;
@@ -7657,7 +7680,14 @@ function Transcript({ messages = [], dropped = 0, width, height, emptyHint, scro
         width,
         height: budget,
         ...growInner,
-        stickyScroll: true,
+        // Sticky follow is the renderer's own tail pin, independent of the JS
+        // one below. Left on, it undoes a parked window: a PgUp moves the
+        // window and the next layout drags it back to the tail (measured —
+        // `ui/__smoke__/transcript-scroll-probe.mjs` parks at 71/90 with this
+        // bound to `follow` and snaps to 90/90 with it hard `true`). The wheel
+        // is unaffected either way, because its own scroll path disables the
+        // native pin; every other way of parking needs the prop to follow.
+        stickyScroll: follow,
         stickyStart: "bottom",
         scrollY: true,
         scrollX: false,

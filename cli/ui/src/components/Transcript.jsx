@@ -2,6 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { useKeyboard } from '@opentui/react';
 import MessageBlock from './MessageBlock.jsx';
 import { estimateRows } from '../utils/transcript-rows.js';
+import { followAfterWheel } from '../utils/panel-scroll.js';
 
 /* Transcript — the scrolling window of turns, newest at the bottom.
  *
@@ -110,6 +111,29 @@ function Transcript({ messages = [], dropped = 0, width, height, emptyHint, scro
 
   const setBox = (node) => {
     boxRef.current = node;
+    // The wheel is the input the operator actually reaches for, and it used to
+    // move the scrollbox without ever touching `follow` — so the 100 ms tail
+    // pin during a live run snapped the window back to the bottom and the wheel
+    // read as broken. Park on a step up, re-arm only once the tail is reached.
+    // `onMouseScroll` is the renderable's own per-type listener: it runs before
+    // the scrollbox's wheel maths, and it does not stop that maths running.
+    if (node) {
+      node.onMouseScroll = (event) => {
+        const dir = event && event.scroll && event.scroll.direction;
+        if (dir !== 'up' && dir !== 'down') return;
+        if (dir === 'up') { setFollow(false); return; }
+        // The step lands after the renderer applies it, so read the offset on
+        // the next tick rather than before the scroll has happened.
+        setTimeout(() => {
+          const box = boxRef.current;
+          if (!box) return;
+          const view = box.viewport && box.viewport.height ? box.viewport.height : 0;
+          const max = Math.max(0, (box.scrollHeight || 0) - view);
+          const atBottom = max <= 0 || box.scrollTop >= max - 1;
+          setFollow((prev) => followAfterWheel('down', atBottom, prev));
+        }, 60);
+      };
+    }
     if (!scrollRef) return;
     if (typeof scrollRef === 'function') scrollRef(node);
     else scrollRef.current = node;
@@ -205,7 +229,14 @@ function Transcript({ messages = [], dropped = 0, width, height, emptyHint, scro
           width,
           height: budget,
           ...growInner,
-          stickyScroll: true,
+          // Sticky follow is the renderer's own tail pin, independent of the JS
+          // one below. Left on, it undoes a parked window: a PgUp moves the
+          // window and the next layout drags it back to the tail (measured —
+          // `ui/__smoke__/transcript-scroll-probe.mjs` parks at 71/90 with this
+          // bound to `follow` and snaps to 90/90 with it hard `true`). The wheel
+          // is unaffected either way, because its own scroll path disables the
+          // native pin; every other way of parking needs the prop to follow.
+          stickyScroll: follow,
           stickyStart: 'bottom',
           scrollY: true,
           scrollX: false,

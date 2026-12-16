@@ -9,6 +9,7 @@ import {
   overflows,
   scrollHint,
   stepOffset,
+  followAfterWheel,
 } from '../src/utils/panel-scroll.js';
 
 /* The maths every panel's window depends on. A wrong start silently draws the
@@ -34,6 +35,20 @@ test('stepOffset re-arms follow only on reaching the bottom', () => {
   assert.equal(stepOffset(0, 10, 4, 1), 1);
   assert.equal(stepOffset(0, 10, 4, -1), 0); // top is a wall
   assert.equal(stepOffset(null, 3, 4, 1), null); // nothing to scroll
+});
+
+test('followAfterWheel: a wheel up parks, a wheel down re-arms only at the tail', () => {
+  // A step up is the operator taking the window — the live tail pin must stop.
+  assert.equal(followAfterWheel('up', false, true), false);
+  assert.equal(followAfterWheel('up', true, true), false);
+  // Coming back down re-arms follow only once the window is on the tail again.
+  assert.equal(followAfterWheel('down', true, false), true);
+  assert.equal(followAfterWheel('down', false, false), false);
+  // Already following, still above the tail: leave the state alone.
+  assert.equal(followAfterWheel('down', false, true), true);
+  // Any other direction (horizontal, or a missing scroll payload) changes nothing.
+  assert.equal(followAfterWheel('left', true, false), false);
+  assert.equal(followAfterWheel(undefined, true, true), true);
 });
 
 test('overflows only when there is more content than rows', () => {

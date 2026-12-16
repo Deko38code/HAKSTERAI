@@ -38,6 +38,22 @@ export const stepOffset = (offset, total, rows, delta) => {
   return next >= max ? null : next;
 };
 
+/**
+ * What one mouse-wheel step means for a window's follow state.
+ *
+ * `stepOffset` covers the keyboard (PgUp/PgDn) path; the wheel reaches a panel
+ * as a mouse event and used to move the scrollbox offset without ever telling
+ * the window that the operator had taken it — so a live transcript's 100 ms
+ * tail pin dragged it straight back and the wheel looked broken. Scrolling up
+ * is the operator taking the window, so it parks; scrolling down re-arms only
+ * once the window is back on the tail, never from an arbitrary offset.
+ */
+export const followAfterWheel = (direction, atBottom, following) => {
+  if (direction === 'up') return false;
+  if (direction === 'down' && atBottom) return true;
+  return !!following;
+};
+
 /** True when the content does not fit and a scrollbar is needed. */
 export const overflows = (total, rows) => Number(rows) > 0 && Number(total) > Number(rows);
 
