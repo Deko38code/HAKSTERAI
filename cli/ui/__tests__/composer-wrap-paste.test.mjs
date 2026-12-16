@@ -31,6 +31,20 @@ const read = (rel) => fs.readFileSync(path.join(uiRoot, rel), 'utf8');
 const composer = read('src/components/Composer.jsx');
 const app = read('src/App.jsx');
 const transcript = read('src/components/Transcript.jsx');
+const clipboard = read('src/utils/clipboard.js');
+/* The dashboard's Ctrl+C handler. The full-screen copy view opens its own
+ * handler ABOVE it (owner, 2026-12-16 — copy stays inside the output grids), so
+ * the first occurrence in the file is the view's, not the session's. */
+const ctrlCAt = (() => {
+  const first = app.indexOf("key.ctrl && key.name === 'c'");
+  return app.indexOf("key.ctrl && key.name === 'c'", first + 1);
+})();
+/* …and the whole of that handler, up to the next key-owning guard, so a comment
+ * added inside it does not push an assertion out of a fixed-size window. */
+const ctrlCBlock = (() => {
+  const end = app.indexOf('if (dangerSetup || secretSetup) return;', ctrlCAt);
+  return app.slice(ctrlCAt, end > ctrlCAt ? end : ctrlCAt + 2600);
+})();
 
 /* Owner, 2026-11-26: "fix input bar when i type keeps glitching bad".
  *
@@ -111,13 +125,12 @@ test('the paste handler runs before the textarea handler and cancels it', () => 
 
 test('Ctrl+C copies a selection, and only quits with nothing selected', () => {
   assert.ok(app.includes('renderer.hasSelection'), 'checks for a selection first');
-  assert.ok(app.includes('copyToClipboardOSC52'), 'hands the text to the terminal clipboard');
+  assert.ok(app.includes('copyToClipboard('), 'hands the text to the clipboard helper');
   assert.ok(app.includes('clearSelection()'), 'clears it after copying');
   // The quit path is still there, after the copy attempt.
-  const start = app.indexOf("key.ctrl && key.name === 'c'");
-  const ctrlC = app.slice(start, start + 1200);
+  const ctrlC = ctrlCBlock;
   assert.ok(ctrlC.includes('agent.abort()'), 'no selection still quits');
-  assert.ok(ctrlC.indexOf('copyToClipboardOSC52') < ctrlC.indexOf('agent.abort()'), 'copy is tried first');
+  assert.ok(ctrlC.indexOf('copyToClipboard(') < ctrlC.indexOf('agent.abort()'), 'copy is tried first');
 });
 
 /* Owner, 2026-12-06: "fix the copy fuction in this cli picks up garbage when
@@ -192,11 +205,21 @@ test('Ctrl+C copies through the transcript scope, and a selection never quits', 
   assert.ok(app.includes("import { selectionText } from './utils/selection.js'"));
   assert.ok(app.includes('transcriptBoxRef'), 'the transcript box is captured for the scope');
   assert.ok(app.includes('ref={transcriptBoxRef}'), 'and it is the transcript wrapper that owns it');
-  const start = app.indexOf("key.ctrl && key.name === 'c'");
-  const ctrlC = app.slice(start, start + 1600);
+  const ctrlC = ctrlCBlock;
   assert.ok(ctrlC.includes('selectionText(selection, transcriptBoxRef.current)'), 'the copy is scoped');
-  assert.ok(ctrlC.includes('copyToClipboardOSC52'), 'hands the text to the terminal clipboard');
-  assert.ok(ctrlC.indexOf('copyToClipboardOSC52') < ctrlC.indexOf('agent.abort()'), 'copy is tried first');
+  // The clipboard is the helper, not a bare OSC 52 call: the old direct call
+  // returned false on terminals that do not advertise OSC 52, so "copied" was
+  // printed with nothing copied. The helper tries a real tool first (owner,
+  // 2026-12-16 — the same commit that scopes copy to the output grids).
+  assert.ok(ctrlC.includes('copyToClipboard(renderer, text)'), 'hands the text to the clipboard helper');
+  assert.ok(ctrlC.indexOf('copyToClipboard(') < ctrlC.indexOf('agent.abort()'), 'copy is tried first');
+  assert.ok(clipboard.includes('copyToClipboardOSC52'), 'OSC 52 is still one of the clipboard paths');
+  // The header comment names OSC 52 too, so anchor on the guard that actually
+  // calls it — the order that matters is the code path, not the prose.
+  assert.ok(
+    clipboard.indexOf("feed('wl-copy'") < clipboard.indexOf('typeof renderer.copyToClipboardOSC52'),
+    'a real clipboard tool is tried before OSC 52',
+  );
   // A selection that survives only as chrome must not become a quit.
   assert.ok(/if \(copied \|\| hadSelection\)/.test(ctrlC), 'a selection always returns, never quits');
 });

@@ -8,6 +8,9 @@ import AdRailSlot from './components/DockAd.jsx';
 import ApprovalPrompt from './components/ApprovalPrompt.jsx';
 import DangerPasswordPrompt from './components/DangerPasswordPrompt.jsx';
 import { selectionText } from './utils/selection.js';
+import { copyToClipboard } from './utils/clipboard.js';
+import { copyTextFromMessages, lastCommandText, lastReplyText } from './utils/copy-text.js';
+import CopyScreen from './components/CopyScreen.jsx';
 import { clearDangerPassword, dangerPasswordState, setDangerPassword } from './utils/danger-password.js';
 import SecretPrompt from './components/SecretPrompt.jsx';
 import VaultScreen from './components/VaultScreen.jsx';
@@ -342,6 +345,11 @@ export default function App({ version = '0.1.0' }) {
   // what makes entering a key work in a Guake drop-down, where the old inline
   // boxes were pushed off the bottom of a short terminal (owner, 2026-12-16).
   const [vaultMenu, setVaultMenu] = useState(null);
+  // `/copy` — the full-screen output-grid view. `null` closed; `{ text, lines,
+  // empty, at }` open with the snapshot taken when it opened. A snapshot, not a
+  // live binding: rebuilding the string on every stream tick would put the copy
+  // path on the render path (see copyNow / openCopyView below).
+  const [copyView, setCopyView] = useState(null);
   // The Lab views: our live scripts (with the OMP snapshot compare window) and
   // the sub-agent squad. Both are read from real state — the checkout and the
   // server's own /api/agent/mcp-status.
@@ -378,6 +386,10 @@ export default function App({ version = '0.1.0' }) {
   // drag that runs past the right edge cannot weld the sidebar or the composer
   // hint onto a command (utils/selection.js).
   const transcriptBoxRef = useRef(null);
+  // The copy view's own box. Inside it there are no panels at all, so a native
+  // drag is already transcript-only; this ref exists so Ctrl+C there can use
+  // the same scoped reader as the chat view instead of a second code path.
+  const copyBoxRef = useRef(null);
   // The dashboard and models views are scroll boxes too: a short terminal must
   // scroll the page, not push the status bar off the bottom (§ owner's
   // 2026-11-23 panel rule).
@@ -684,6 +696,55 @@ export default function App({ version = '0.1.0' }) {
     setNotice(text);
     setTimeout(() => setNotice((cur) => (cur === text ? null : cur)), 6000);
   }, []);
+
+  /* Copying the output grids — and only them.
+   *
+   * Owner, 2026-12-16: "we need to fix my copy in cli to stay in output grids,
+   * it copies all other stuff garbage from side panels and middle panels
+   * catches all bs". Ctrl+C already scopes a TUI drag to the transcript, but
+   * the drag the owner makes is the TERMINAL's own: it copies screen cells, and
+   * on a split screen those cells are the sidebar's rails and the activity
+   * panel's border welded onto the same rows. Nothing in the TUI can filter
+   * text that never came through the TUI.
+   *
+   * So copy has two honest paths, and neither one involves geometry:
+   *   - `copyNow` hands the transcript as a string straight to the clipboard
+   *     (utils/clipboard.js — a real tool first, OSC 52 second, an honest
+   *     failure third), with no selection and no screen involved;
+   *   - `openCopyView` paints that same string over the FULL screen
+   *     (components/CopyScreen.jsx) with no panels drawn at all, so even a
+   *     native terminal drag there can only reach transcript text.
+   * The text itself comes from utils/copy-text.js, which never truncates a
+   * command and never includes a label row. */
+  const copySourceText = useCallback((mode) => {
+    const messages = (agent && Array.isArray(agent.messages)) ? agent.messages : [];
+    if (mode === 'last') return lastReplyText(messages);
+    if (mode === 'cmd') return lastCommandText(messages);
+    return copyTextFromMessages(messages);
+  }, [agent]);
+
+  const copyNow = useCallback((mode) => {
+    const text = copySourceText(mode);
+    if (!text) { showNotice('⧉ nothing in the output grids yet — run something first'); return false; }
+    const r = copyToClipboard(renderer, text);
+    if (r.ok) {
+      const what = mode === 'cmd' ? 'the last command' : mode === 'last' ? 'the last answer' : 'the output grids';
+      showNotice(`✔ copied ${what} · ${r.chars} chars via ${r.via}`);
+    } else {
+      showNotice('⚠ no clipboard reachable from this terminal — /copy opens the text full-screen to drag');
+    }
+    return r.ok;
+  }, [copySourceText, showNotice, renderer]);
+
+  /* The full-screen copy view. A SNAPSHOT is taken when it opens and `r`
+   * refreshes it — rebuilding a 6,000-line string on every stream tick would
+   * put the copy path on the render path and cost the 10 s bar (§38.5). */
+  const openCopyView = useCallback(() => {
+    const text = copySourceText('all');
+    const body = text || '(the output grids are empty — nothing has run yet)';
+    setView('chat');
+    setCopyView({ text: body, lines: body.split('\n').length, empty: !text, at: Date.now() });
+  }, [copySourceText]);
 
   /* Quick start from /menu — the operator presses 1-0 and that numbered port is
    * started (owner, 2026-11-26: "add ports to /menu for quick start ports etc
@@ -1186,13 +1247,28 @@ export default function App({ version = '0.1.0' }) {
         setSecretSetup({ name: a });
         return;
       }
+      case '/copy': {
+        // Copying the output grids, and nothing else (owner, 2026-12-16: "we
+        // need to fix my copy in cli to stay in output grids it copies all
+        // other stuff garbage from side panels and middle panels catches all
+        // bs"). Bare `/copy` paints the transcript full-screen with no panels
+        // beside it, so the terminal's own drag can only reach transcript
+        // text; the verbs put it on the clipboard directly, no screen involved.
+        const verb = String(arg || '').trim().toLowerCase();
+        if (verb === '' || verb === 'open' || verb === 'screen' || verb === 'view') { openCopyView(); return; }
+        if (verb === 'last' || verb === 'reply' || verb === 'answer') { copyNow('last'); return; }
+        if (verb === 'cmd' || verb === 'command') { copyNow('cmd'); return; }
+        if (verb === 'all' || verb === 'transcript' || verb === 'output') { copyNow('all'); return; }
+        showNotice('⧉ /copy opens the output grids full-screen · /copy last · /copy cmd · /copy all · ^Y copies the last answer');
+        return;
+      }
       case '/clear':
         agent.clear();
         setSteerQueue([]);
         showNotice('transcript cleared · steer queue emptied');
         return;
       case '/help':
-        showNotice('keys: tab focus · shift+tab auto mode · pgup/pgdn scroll · ^P catalog · h handoff · d dashboard · v monitor · m models · s scripts · g squad · u usage · c clear · q quit · esc stop — commands: /menu /model /auto /graphics /mcp /handoff /ports /attach /dashboard /monitor /scripts /squad /usage /debug /status /update /settings /danger /secret /vault /recap /quickskill /abel /clear /quit · abel (bare) starts Abel');
+        showNotice('keys: tab focus · shift+tab auto mode · pgup/pgdn scroll · ^P catalog · ^Y copy answer · h handoff · d dashboard · v monitor · m models · s scripts · g squad · u usage · c clear · q quit · esc stop — commands: /menu /model /auto /graphics /mcp /handoff /ports /attach /dashboard /monitor /scripts /squad /usage /debug /status /update /settings /danger /secret /vault /copy /recap /quickskill /abel /clear /quit · abel (bare) starts Abel');
         return;
       case '/recap': {
         // The idle recap row carries an id (`#a3f9k2`) because every run's
@@ -1303,7 +1379,7 @@ export default function App({ version = '0.1.0' }) {
       default:
         showNotice(`unknown command ${cmd} — /menu lists them`);
     }
-  }, [agent, models, model, mcp, status, statusErr, renderer, showNotice, services, otherPorts, scan, handoffOn, autoMode, update, version]);
+  }, [agent, models, model, mcp, status, statusErr, renderer, showNotice, services, otherPorts, scan, handoffOn, autoMode, update, version, copyNow, openCopyView]);
 
   // ── One catalog: our agents, crush's models, the reference list, the live MCP
   // servers and every slash command. Built from state — nothing invented, and a
@@ -1659,8 +1735,31 @@ export default function App({ version = '0.1.0' }) {
     // terminal's native copy never sees the text; this hands it over with OSC
     // 52, which is the clipboard every modern terminal understands over SSH too.
     // Nothing selected keeps the old behaviour — Ctrl+C still quits.
+    // The copy view owns every key while it is open — it is the whole screen,
+    // so nothing typed here should reach the session behind it. Ctrl+C lands
+    // before the handler below on purpose: in this view there is nothing to
+    // abort, and with no panels on screen a copy must never be a quit.
+    if (copyView) {
+      if (key.name === 'escape' || key.name === 'q') { setCopyView(null); return; }
+      if (key.name === 'r') { openCopyView(); return; }
+      if (key.ctrl && key.name === 'c') {
+        const r = copyToClipboard(renderer, copyView.text);
+        setCopyView((v) => (v ? {
+          ...v,
+          note: r.ok
+            ? `✔ copied the output grids · ${r.chars} chars via ${r.via}`
+            : '⚠ no clipboard reachable from this terminal — drag inside this view to select',
+        } : v));
+        return;
+      }
+      // Page/arrow keys scroll the one scrollbox; everything else is swallowed.
+      if (key.name === 'up' || key.name === 'down' || key.name === 'pageup' || key.name === 'pagedown' || key.name === 'home' || key.name === 'end') return;
+      return;
+    }
+
     if (key.ctrl && key.name === 'c') {
       let copied = 0;
+      let via = '';
       let hadSelection = false;
       try {
         if (renderer && renderer.hasSelection) {
@@ -1671,8 +1770,11 @@ export default function App({ version = '0.1.0' }) {
           // and the card label onto the copied command (utils/selection.js).
           const text = selectionText(selection, transcriptBoxRef.current);
           if (text && text.length) {
-            renderer.copyToClipboardOSC52(text);
-            copied = text.length;
+            // A real clipboard first (wl-copy / xclip / xsel), OSC 52 second.
+            // The old OSC-52-only call returned false on terminals that do not
+            // advertise it, so the notice said "copied" with nothing copied.
+            const r = copyToClipboard(renderer, text);
+            if (r.ok) { copied = text.length; via = r.via; }
           }
           renderer.clearSelection();
         }
@@ -1681,7 +1783,9 @@ export default function App({ version = '0.1.0' }) {
       }
       // A selection is never a quit, even when every row of it was chrome.
       if (copied || hadSelection) {
-        showNotice(copied ? `✔ copied ${copied} chars` : '✔ copied (nothing but frame — selection cleared)');
+        showNotice(copied
+          ? `✔ copied ${copied} chars via ${via}`
+          : '✔ selection cleared — nothing but frame in it · /copy opens the output grids full-screen');
         return;
       }
       agent.abort();
@@ -1746,6 +1850,15 @@ export default function App({ version = '0.1.0' }) {
       if (key.ctrl || key.meta) return;
       const ch = key.name === 'space' ? ' ' : (key.name && key.name.length === 1 ? key.name : '');
       if (ch) { setMenuQuery((q) => q + ch); setMenuIndex(0); }
+      return;
+    }
+
+    // Ctrl+Y copies the newest answer as a string — no screen, no selection, so
+    // no rail or panel can ride along. It sits after the overlays because they
+    // own the keyboard while open, and before the plain-letter switch because
+    // `y` is a real shortcut there.
+    if (key.ctrl && key.name === 'y') {
+      copyNow('last');
       return;
     }
 
@@ -2727,6 +2840,23 @@ export default function App({ version = '0.1.0' }) {
           { text: 'type a task · /menu commands · v live monitor', color: 'gray' },
         ]}
         onDone={() => setIntroDone(true)}
+      />
+    );
+  }
+
+  // The copy view replaces the body too, and that is the whole point: with no
+  // sidebar, activity panel or composer on screen, a terminal-native drag can
+  // only ever copy output-grid text (components/CopyScreen.jsx).
+  if (copyView) {
+    return (
+      <CopyScreen
+        width={cols || 100}
+        height={rows || 30}
+        text={copyView.text}
+        lines={copyView.lines}
+        empty={copyView.empty}
+        note={copyView.note || ''}
+        boxRef={copyBoxRef}
       />
     );
   }

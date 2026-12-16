@@ -31,6 +31,7 @@ export const MENU_ITEMS = [
   { cmd: '/settings', label: 'Settings', detail: 'every CLI setting · change it in place' },
   { cmd: '/danger', label: 'Approval password', detail: 'set the password dangerous commands ask for · typed hidden' },
   { cmd: '/vault', label: 'Vault', detail: 'full-screen · approval password + every API key · typed hidden' },
+  { cmd: '/copy', label: 'Copy', detail: 'output grids full-screen · /copy last · ^Y copies the last answer' },
   { cmd: '/secret', label: 'API keys', detail: 'paste a key into ~/.secrets.env · name shown, value hidden' },
   { cmd: '/graphics', label: 'Kitty graphics', detail: 'real logo image in kitty/Ghostty/WezTerm · report or on/off' },
   { cmd: '/clear', label: 'Clear transcript', detail: 'start the conversation over' },
