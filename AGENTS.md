@@ -1961,3 +1961,62 @@ remote — a named-file commit pushed and read back `HEAD == origin/main`; a `gh
 forced**, the commit kept local, remote untouched; a branch with no upstream reported local-only (exit 3) and
 created no upstream; `--push-only` published after reconciliation and verified level. Applied the same day to
 the `cine-vault` commit that prompted the rule, and to the §69 mirror below.
+
+---
+
+## 71. The Working Tree Is Checked And Fixed Every Session — A Dirty Tree Is Never Left Behind (2026-12-16)
+
+_Appended 2026-12-16 at the owner's direction ("fix the dirty tree see what needs cleaning always check and
+fix add rule"). Nothing above this line was rewritten, reordered or removed — an appended entry, exactly as
+§35–§70 were. Backups taken and hash-verified identical before the append:
+`CLAUDE.md.bak-20261216T051501Z` (sha256 `a4386ba19e42…`), `AGENTS.md.bak-20261216T051501Z` (`d2a8bb59c7d3…`),
+`haksterAi/AGENTS.md.bak-20261216T051501Z` (`f79bb111fbf6…`)._
+
+`/home/ghost/CLAUDE.md` is now **§1–§71**. §71 is **"The Working Tree Is Checked And Fixed Every Session — A
+Dirty Tree Is Never Left Behind"**. What it makes binding here:
+
+1. **Every session ends with a reading, not a memory.** Before it reports finished, the session runs
+   `git status --porcelain` in the repository it worked in and reads what each entry actually is — the diff,
+   the writer, the schedule behind it — never an assumption about why it is there (§13, §50.1, §66.4).
+
+2. **Dirt is classified, and each kind has exactly one correct action.**
+   - **This session's verified change** → committed and pushed as one operation (§47.1, §70).
+   - **A generated artifact a scheduler rewrites** → untracked index-only (`git rm --cached`, the file kept
+     on disk) and covered by an anchored ignore rule (§67.4). A file rewritten on every pass is *state*, not
+     source: it is never committed on a timer, because that both dirties the tree between passes and buries
+     real changes in generated churn. The append-only record it derives from is often already ignored —
+     check which of the two the file is before touching either.
+   - **Unrelated or in-flight work from another session** → left exactly as it was and named in the report
+     (§49.4, §47.4).
+   - **Material that must never enter the repository** (secrets, personal data, vendor trees, `.env*`) →
+     ignored by an anchored rule and never committed (§67.3, §31).
+
+3. **A dirty tree is never "clean enough".** A session that leaves its own file dirty has not finished; a
+   session that sweeps another session's work has overreached. Both are failures, and the second is worse.
+
+4. **The fix is verified by re-reading, never by the edit.** After acting: the intended entries staged and
+   nothing else, ignored paths staging nothing under `git add -An`, and the remainder exactly the declared
+   dirt (§13, §67.5). "I committed it" without the status reading is a claim, not a fix.
+
+5. **Never fixed by deletion.** Untracking is index-only and keeps the file byte-for-byte; cleanup is not
+   the answer to dirt, and destructive git (`reset --hard`, `clean -fd`, `checkout -- .`) stays the owner's
+   named decision (§49.2, §2).
+
+6. **Per project, per repository.** The check runs in the repo the work belongs to and a push never crosses
+   projects (§16, §70.9). A repository with no upstream — the public home repo `/home/ghost`
+   (`Deko38code/ghost-machine`, §67) — is reported local-only and never given an invented remote (§70.6).
+
+7. **Nothing else moves.** No model, route, provider order, rate, plan or allowance changes (§19.3, §22.4,
+   §26). It is a standard of finish, not a feature.
+
+Verified at adoption, 2026-12-16: `git status --porcelain` in `/home/ghost/haksterAi` showed one entry —
+`M outputs/winner-watch-2026-12-16.md`, a refresh from 02:48Z to 04:47Z written by
+`server/src/winnerWatchScheduler.js`, which spawns `scripts/winner-watch.cjs` every 30 minutes and rewrites
+that day's brief on each pass. The append-only record (`data/winner-watch/`) is already ignored by the
+`data/` rule, so the brief is derived state. All **13** tracked briefs were untracked index-only (files kept
+on disk), `outputs/winner-watch-*.md` was added to `.gitignore`, verified by `git check-ignore -v` matching
+and by `git add -An outputs/` staging nothing; committed and pushed as **`ecb8f38`** with `HEAD ==
+origin/main`, and the tree re-read **clean** afterwards. The home repo `/home/ghost` was inspected read-only
+and left untouched: it holds another session's staged `.venvs/`, `.muse-agent/`, `.log/` and `.gitignore`
+work from 2026-12-14, has no upstream by design, and its index is owned by the auto-backup — reported, not
+swept (§49.4, §67, §70.6).
