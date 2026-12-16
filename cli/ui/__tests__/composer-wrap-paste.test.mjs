@@ -202,7 +202,9 @@ test('wrapped rows reassemble exactly as OpenTUI joins them', () => {
 });
 
 test('Ctrl+C copies through the transcript scope, and a selection never quits', () => {
-  assert.ok(app.includes("import { selectionText } from './utils/selection.js'"));
+  // The name list may grow (the drag clamp joined it 2026-12-16); what must
+  // hold is that the scoped text comes from utils/selection.js.
+  assert.ok(/import \{[^}]*\bselectionText\b[^}]*\} from '\.\/utils\/selection\.js'/.test(app));
   assert.ok(app.includes('transcriptBoxRef'), 'the transcript box is captured for the scope');
   assert.ok(app.includes('ref={transcriptBoxRef}'), 'and it is the transcript wrapper that owns it');
   const ctrlC = ctrlCBlock;

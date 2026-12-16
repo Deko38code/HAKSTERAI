@@ -2500,7 +2500,7 @@ import React35, { useCallback as useCallback6, useEffect as useEffect21, useRef 
 import fs12 from "node:fs";
 import path10 from "node:path";
 import { execFile } from "node:child_process";
-import { useKeyboard as useKeyboard9, useRenderer as useRenderer3, useTerminalDimensions } from "@opentui/react";
+import { useKeyboard as useKeyboard9, useRenderer as useRenderer3, useSelectionHandler, useTerminalDimensions } from "@opentui/react";
 import { TextAttributes as TextAttributes26 } from "@opentui/core";
 
 // src/components/DockAd.jsx
@@ -2957,6 +2957,23 @@ function joinedSelectionText(renderables) {
   }
   return [...byRow.entries()].sort(([leftY], [rightY]) => leftY - rightY).map(([, row]) => row.sort((left, right) => left.x - right.x).map((seg) => seg.text).join("")).join("\n");
 }
+function selectionTouches(selection, root2) {
+  if (!selection || !root2) return false;
+  const all = Array.isArray(selection.selectedRenderables) ? selection.selectedRenderables : [];
+  return all.some((r) => isWithin(r, root2));
+}
+function clampSelectionContainers(renderer2, root2) {
+  if (!renderer2 || !root2) return false;
+  const containers = Array.isArray(renderer2.selectionContainers) ? renderer2.selectionContainers : null;
+  if (!containers || !containers.length) return false;
+  const at = containers.indexOf(root2);
+  if (at === -1 || at === containers.length - 1) return false;
+  renderer2.selectionContainers = containers.slice(0, at + 1);
+  if (typeof renderer2.notifySelectablesOfSelectionChange === "function") {
+    renderer2.notifySelectablesOfSelectionChange();
+  }
+  return true;
+}
 function selectionText(selection, root2) {
   const raw = selection && typeof selection.getSelectedText === "function" ? selection.getSelectedText() || "" : "";
   if (!selection || !root2) return cleanSelectionText(raw);
@@ -3152,7 +3169,7 @@ function CopyScreen({
   empty = false,
   boxRef = null,
   note = "",
-  footer = "r refresh \xB7 ctrl+c copy all \xB7 esc close \xB7 drag selects transcript text only"
+  footer = "r refresh \xB7 ctrl+c copy all \xB7 esc close \xB7 drag selects text only \u2014 no shift needed"
 }) {
   const w = Math.max(24, Number(width) || 100);
   const h = Math.max(8, Number(height) || 30);
@@ -10177,6 +10194,38 @@ function App({ version = "0.1.0" }) {
     setView("chat");
     setCopyView({ text: body, lines: body.split("\n").length, empty: !text, at: Date.now() });
   }, [copySourceText]);
+  useEffect21(() => {
+    const r = renderer2;
+    if (!r || r.__hkSelectionClamp) return;
+    const original = r.updateSelection;
+    if (typeof original !== "function") return;
+    r.__hkSelectionClamp = true;
+    r.updateSelection = function clampedUpdateSelection(renderable, x, y, options) {
+      const out = original.call(this, renderable, x, y, options);
+      try {
+        clampSelectionContainers(this, transcriptBoxRef.current);
+        clampSelectionContainers(this, copyBoxRef.current);
+      } catch {
+      }
+      return out;
+    };
+  }, [renderer2]);
+  useSelectionHandler((selection) => {
+    if (!selection) return;
+    try {
+      const roots = [transcriptBoxRef.current, copyBoxRef.current].filter(Boolean);
+      const root2 = roots.find((candidate) => selectionTouches(selection, candidate));
+      if (!root2) return;
+      const text = selectionText(selection, root2);
+      if (!text) return;
+      const rows2 = Number(selection.bounds && selection.bounds.height) || 0;
+      const solid = text.replace(/\s+/g, "").length;
+      if (rows2 < 2 && solid < 8) return;
+      const r = copyToClipboard(renderer2, text);
+      showNotice(r.ok ? `\u2714 copied ${text.length} chars${rows2 > 1 ? ` \xB7 ${rows2} lines` : ""} \xB7 drag is enough, no shift` : "\u26A0 the drag selected text but no clipboard is reachable here \xB7 /copy opens the grids alone");
+    } catch {
+    }
+  });
   const startingRef = useRef17(/* @__PURE__ */ new Set());
   const startPortByNumber = useCallback6((n) => {
     const entry = quickStartEntry(n, services, scan);

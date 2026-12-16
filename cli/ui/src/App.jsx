@@ -2,12 +2,12 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import fs from 'node:fs';
 import path from 'node:path';
 import { execFile } from 'node:child_process';
-import { useKeyboard, useRenderer, useTerminalDimensions } from '@opentui/react';
+import { useKeyboard, useRenderer, useSelectionHandler, useTerminalDimensions } from '@opentui/react';
 import { TextAttributes } from '@opentui/core';
 import AdRailSlot from './components/DockAd.jsx';
 import ApprovalPrompt from './components/ApprovalPrompt.jsx';
 import DangerPasswordPrompt from './components/DangerPasswordPrompt.jsx';
-import { selectionText } from './utils/selection.js';
+import { clampSelectionContainers, selectionText, selectionTouches } from './utils/selection.js';
 import { copyToClipboard } from './utils/clipboard.js';
 import { copyTextFromMessages, lastCommandText, lastReplyText } from './utils/copy-text.js';
 import CopyScreen from './components/CopyScreen.jsx';
@@ -745,6 +745,72 @@ export default function App({ version = '0.1.0' }) {
     setView('chat');
     setCopyView({ text: body, lines: body.split('\n').length, empty: !text, at: Date.now() });
   }, [copySourceText]);
+
+  /* ── The drag stays in the grids, and it copies on release ────────────────
+   * Owner, 2026-12-16: "make when i hold shift it stays in lines and grids and
+   * copy's whats hi lighted".
+   *
+   * A terminal's OWN shift+drag never reaches this app. The renderer holds the
+   * mouse (it sends the terminal's mouse-reporting control), so shift is the
+   * terminal's escape hatch and it copies SCREEN CELLS — on a split screen that
+   * is transcript text welded to the sidebar's `│` rails and the activity
+   * panel's `╭──╮` border on the same rows. Text that never travelled through
+   * the TUI cannot be filtered by it, so no change here can clean that path.
+   *
+   * So the plain drag is made to do exactly what shift was wanted for:
+   *
+   *   1. it STAYS in the grids — OpenTUI climbs one container up on every drag
+   *      step that leaves the current one, which is how a side panel entered
+   *      the highlight; the container chain is clamped back to the transcript
+   *      after every step (clampSelectionContainers);
+   *   2. it COPIES on release — exactly the highlighted transcript text, scoped
+   *      and cleaned, with no Ctrl+C and no shift. Ctrl+C still works, and
+   *      `/copy` still paints the grids alone on the screen.
+   */
+  useEffect(() => {
+    const r = renderer;
+    if (!r || r.__hkSelectionClamp) return;
+    const original = r.updateSelection;
+    if (typeof original !== 'function') return;
+    r.__hkSelectionClamp = true;
+    r.updateSelection = function clampedUpdateSelection(renderable, x, y, options) {
+      const out = original.call(this, renderable, x, y, options);
+      try {
+        // Transcript first: a drag that started there can never escape it.
+        // The copy view has no neighbours at all, so its own clamp is a no-op
+        // in practice and costs nothing.
+        clampSelectionContainers(this, transcriptBoxRef.current);
+        clampSelectionContainers(this, copyBoxRef.current);
+      } catch {
+        /* a clamp that throws must never break the drag itself */
+      }
+      return out;
+    };
+  }, [renderer]);
+
+  useSelectionHandler((selection) => {
+    if (!selection) return;
+    try {
+      const roots = [transcriptBoxRef.current, copyBoxRef.current].filter(Boolean);
+      const root = roots.find((candidate) => selectionTouches(selection, candidate));
+      // A drag released over a side panel is that panel's own copy; leave it.
+      if (!root) return;
+      const text = selectionText(selection, root);
+      if (!text) return;
+      // isDragging is true from mouse-DOWN, so a stray click finishes a
+      // selection too. Size is what tells a drag from a click — copying one
+      // character on every click would clobber the clipboard.
+      const rows = Number(selection.bounds && selection.bounds.height) || 0;
+      const solid = text.replace(/\s+/g, '').length;
+      if (rows < 2 && solid < 8) return;
+      const r = copyToClipboard(renderer, text);
+      showNotice(r.ok
+        ? `✔ copied ${text.length} chars${rows > 1 ? ` · ${rows} lines` : ''} · drag is enough, no shift`
+        : '⚠ the drag selected text but no clipboard is reachable here · /copy opens the grids alone');
+    } catch {
+      /* a copy failure never breaks the session */
+    }
+  });
 
   /* Quick start from /menu — the operator presses 1-0 and that numbered port is
    * started (owner, 2026-11-26: "add ports to /menu for quick start ports etc

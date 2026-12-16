@@ -94,6 +94,43 @@ export function joinedSelectionText(renderables) {
     .join('\n');
 }
 
+/** Did a selection reach `root` at all? A drag released over a side panel is
+ *  that panel's own copy and must keep behaving exactly as it did; only a drag
+ *  that touched the transcript is ours to auto-copy. */
+export function selectionTouches(selection, root) {
+  if (!selection || !root) return false;
+  const all = Array.isArray(selection.selectedRenderables) ? selection.selectedRenderables : [];
+  return all.some((r) => isWithin(r, root));
+}
+
+/** Keep a live drag inside the grids.
+ *
+ *  OpenTUI starts a selection on the clicked text's own PARENT box and, on
+ *  every drag step that leaves the current container, pushes that container's
+ *  parent (`updateSelection` → `selectionContainers.push(parentContainer)`).
+ *  That is correct for a generic app and wrong here: one drag past the right
+ *  edge climbs transcript → column → root and the highlight covers whatever
+ *  the side panel drew on those rows. Owner, 2026-12-16: "make when i hold
+ *  shift it stays in lines and grids and copy's whats hi lighted".
+ *
+ *  So once the transcript is in the container chain, everything above it is
+ *  dropped and the walk is re-run — the selection can never cover a panel.
+ *  A drag that never reached the transcript (a sidebar, the result pane) has
+ *  no transcript in its chain and is left byte-for-byte alone.
+ */
+export function clampSelectionContainers(renderer, root) {
+  if (!renderer || !root) return false;
+  const containers = Array.isArray(renderer.selectionContainers) ? renderer.selectionContainers : null;
+  if (!containers || !containers.length) return false;
+  const at = containers.indexOf(root);
+  if (at === -1 || at === containers.length - 1) return false;
+  renderer.selectionContainers = containers.slice(0, at + 1);
+  if (typeof renderer.notifySelectablesOfSelectionChange === 'function') {
+    renderer.notifySelectablesOfSelectionChange();
+  }
+  return true;
+}
+
 /** What Ctrl+C should put on the clipboard.
  *
  * `root` is the transcript box. When the drag touches it, only transcript

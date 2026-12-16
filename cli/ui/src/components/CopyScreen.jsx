@@ -38,7 +38,7 @@ export default function CopyScreen({
   empty = false,
   boxRef = null,
   note = '',
-  footer = 'r refresh · ctrl+c copy all · esc close · drag selects transcript text only',
+  footer = 'r refresh · ctrl+c copy all · esc close · drag selects text only — no shift needed',
 }) {
   const w = Math.max(24, Number(width) || 100);
   const h = Math.max(8, Number(height) || 30);
