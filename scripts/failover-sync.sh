@@ -335,9 +335,18 @@ fi
 # ── 5. install the database into the IDLE slot (nobody is serving from it) ─
 scp -q -o BatchMode=yes "$TMP/hakster.db" "$STANDBY_SSH:$TARGET_DIR/data/hakster.db.new" \
   || { say "failed: copy did not arrive"; exit 1; }
-ssh -n -o BatchMode=yes "$STANDBY_SSH" \
-  "sh ~/hakster-standby-ctl.sh install ~/$TARGET_DIR $WANT" \
-  | sed 's/^/  /' || { say "failed: install refused (checksum?)"; exit 1; }
+# The ctl's exit status is read from the ctl, not from the sed that indents its
+# output: a pipeline reports its LAST command, so `... | sed ... || fail` could
+# never fire. On 2026-12-16 a refused install (the idle slot's database was open
+# by a running process) was printed and then ignored, and the slot was booted on
+# the previous database anyway — code and data out of step, silently (§41, §10).
+inst_out=$(ssh -n -o BatchMode=yes "$STANDBY_SSH" \
+  "sh ~/hakster-standby-ctl.sh install ~/$TARGET_DIR $WANT" 2>&1) && inst_rc=0 || inst_rc=$?
+printf '%s\n' "$inst_out" | sed 's/^/  /'
+if [ "$inst_rc" -ne 0 ]; then
+  say "failed: install refused (ctl exit $inst_rc) - the idle slot keeps its previous database, so it is not booted"
+  exit 1
+fi
 
 # ── 5b. the standby's env files, by hash (owner, 2026-11-25: "go copy") ────
 # Secrets never pass through a log, an argument or a report: the file goes over
