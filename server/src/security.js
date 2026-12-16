@@ -18,7 +18,20 @@ const SEVERITY = { CRITICAL: 'critical', HIGH: 'high', MEDIUM: 'medium', LOW: 'l
 const PERSIST_THRESHOLD = 2; // Risk must appear in N consecutive scans before notifying
 const SCAN_INTERVAL_MS = 5 * 60 * 1000; // 5 minutes
 let _scanTimer = null;
+let _initialAuditTimer = null; // pending pressure-gated first audit
 let _notifCallback = null; // set by index.js to push into WS/notif queue
+
+// I/O gate for the boot audit (2026-12-16). Every failover-sync cycle cold-boots
+// a slot, and that boot ran `npm audit` immediately — a cold read of npm plus the
+// whole dependency graph. On the standby's 5400 rpm disk with no free page cache
+// that landed in the middle of the boot burst: measured io full avg10 27.41% at
+// the boot, 0.15% at t+100s. The existing cpuGuard hold is CPU/memory only, so it
+// never fires on an I/O-stalled box. This holds only while PSI says the disk is
+// saturated, is bounded, and always ends by running the audit — coverage is
+// deferred, never skipped.
+const IO_FULL_AVG60_GATE = 8; // % of the last minute with every task stalled on I/O
+const IO_INITIAL_RETRY_MS = 30 * 1000;
+const IO_INITIAL_MAX_RETRIES = 8; // ≤ 4 min, so it still lands before the first interval
 
 function execAsync(cmd, opts = {}) {
   return new Promise((resolve) => {
@@ -408,11 +421,44 @@ async function runScheduledAudit(serverDir, corsOrigins) {
   }
 }
 
+// Read the kernel's own I/O stall pressure. Returns the percentage of the last
+// 60s in which every task was stalled on I/O (`full avg60`), or 0 when PSI is
+// unavailable — an unreadable file must never hold the audit, so it fails open.
+function ioFullAvg60() {
+  try {
+    const raw = fs.readFileSync('/proc/pressure/io', 'utf8');
+    const line = raw.split('\n').find(l => l.startsWith('full '));
+    if (!line) return 0;
+    const m = line.match(/\bavg60=([\d.]+)/);
+    return m ? parseFloat(m[1]) : 0;
+  } catch {
+    return 0;
+  }
+}
+
+// First audit of a boot, deferred while the disk is saturated (see the gate
+// comment above). Bounded: after IO_INITIAL_MAX_RETRIES it runs regardless, so
+// an already-degraded disk cannot also mean "no security audit ever ran".
+function scheduleInitialAudit(serverDir, corsOrigins, attempt = 0) {
+  if (_initialAuditTimer) { clearTimeout(_initialAuditTimer); _initialAuditTimer = null; }
+  const pressure = ioFullAvg60();
+  if (pressure >= IO_FULL_AVG60_GATE && attempt < IO_INITIAL_MAX_RETRIES) {
+    console.log(`[security] initial audit held — io full avg60 ${pressure}% ≥ ${IO_FULL_AVG60_GATE}% (attempt ${attempt + 1}/${IO_INITIAL_MAX_RETRIES})`);
+    _initialAuditTimer = setTimeout(() => scheduleInitialAudit(serverDir, corsOrigins, attempt + 1), IO_INITIAL_RETRY_MS);
+    if (typeof _initialAuditTimer.unref === 'function') _initialAuditTimer.unref();
+    return;
+  }
+  if (attempt > 0) {
+    console.log(`[security] initial audit running now — io full avg60 ${pressure}% after ${attempt} hold(s)`);
+  }
+  runScheduledAudit(serverDir, corsOrigins);
+}
+
 function startSecurityScanner(serverDir, corsOrigins, notifCb) {
   if (_scanTimer) clearInterval(_scanTimer);
   _notifCallback = notifCb;
-  // Run an initial audit immediately
-  runScheduledAudit(serverDir, corsOrigins);
+  // Run an initial audit as soon as the box is calm (see IO_FULL_AVG60_GATE).
+  scheduleInitialAudit(serverDir, corsOrigins);
   // Then on interval
   _scanTimer = setInterval(() => {
     // CPU guard (owner, 2026-11-30): while the box is hot, hold this scan for
