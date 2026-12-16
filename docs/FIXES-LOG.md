@@ -170,3 +170,54 @@ oldest archived rather than dropped:
 
 Then `node scripts/memory-bank-sync.cjs` unioned both boxes: **881 entries, `equal: true`,
 `drift.differs: false`, 6.1 s** (§53/§54). Nothing was deleted in either direction.
+
+---
+
+## Session 2026-12-16 (later) — the Hack Lab finished, opened to paid and free
+
+Owner: *"finish buikding the hack lab for users to use paid and free … real deal labs lessions added by
+chat tabs that have real challegeges … make look professinal"*. Additive throughout — the twelve
+existing browser labs and every pricing surface are untouched (§49, §56).
+
+### `455bbaf` — ten live Pro targets, each with its own chat tab (12:16)
+
+`server/src/labs.js` (1,207 lines) mounts the whole lab surface on the existing API:
+
+| File | Change |
+|---|---|
+| `server/src/labs.js` | ten Pro labs — IDOR, SQLi, JWT, traversal, command injection, SSRF, mass assignment, race, XXE, SSTI — per-user instance secrets, a flag the API issues only after the real mistake is made, solves recorded server-side; plus the tutor/notes chat per lab |
+| `server/src/index.js` | mounts the lab router; catalogue reports `tier`, `pro`, `plan`, free and Pro labs, solved rows |
+| `src/pages/labs.astro` | Pro band with locked/solved states, chat tabs, lesson panes, Pro score line, 20 px phone gutters |
+| `src/pages/build.astro` | rail entry opened to any signed-in account — `revealLabs()` in `gateOwnerOnlyPanels()`; every other control stays owner-only |
+| `server/__smoke__/labs-probe.mjs` | 45 checks — **45/45 pass** |
+
+Free labs stay free: the ten Pro targets sit behind the existing $20 `CLI_MIN_PRICE_CENTS` paid line
+(`cliEntitlementState`), so no new price, tier or allowance was invented (§19.4, §26).
+
+Two claims were corrected rather than left flattering (§50.1): the hero said *nothing* leaves the
+browser, which is false for the Pro targets (it now says what actually does), and the rail/sidebar
+still read "owner only" after the gate opened.
+
+Measured on the served page — `2026-12-16T03:29:52.644Z`, 0 px page overflow at every viewport:
+
+| Viewport | Overflow | Pro score line | Hero gutter |
+|---|---|---|---|
+| 360×640 | 0 px | `2/10 pro · 120/690 pts` | 20 px |
+| 390×844 | 0 px | same | 20 px |
+| 414×896 | 0 px | same | 20 px |
+| 1440×900 | 0 px | same | — |
+| 1920×1080 | 0 px | same | — |
+
+The Pro UI was measured against a **fixture catalogue**, because the routes below are not live yet.
+
+### Session outcome
+
+| Item | State |
+|---|---|
+| Lab page, Pro band, chat tabs, lessons | **live** on `:3579` (§27 widget build) |
+| `/api/labs/catalog · instance · flag · chat · notes · progress` | **pending the server's next natural restart** — still `404`; `cliAttached: true`, `pending: 3`, server build stale at `2026-12-16T00:46:25.630Z` (§37, §45) |
+| `labs-probe.mjs` | **45/45 pass** on the current tree |
+| Commit and push | `455bbaf`, `HEAD == origin/main`, secret scan clean (§48, §70) |
+
+No model, route, provider order, rate, plan or allowance was changed by this entry
+(§19.3, §22.4, §26).
