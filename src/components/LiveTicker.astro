@@ -58,71 +58,138 @@
         var onlineEl = document.getElementById('hk-ticker-online');
         if (!track || !onlineEl) return;
 
-        // Mock activity copy — owner-requested social proof (2026-12-15). Not real accounts.
-        // Wide cast, sampled fresh per visit (2026-12-15 — "fresh new to look real"): the strip
-        // used to replay the same nine names on every page, which read as a stock graphic.
-        // Each load draws a different set, and stale entries are replaced only while the seam
-        // hides them, so a name never swaps under the operator's eyes.
+        // Mock activity copy — owner-requested social proof (2026-12-15, widened 2026-12-16).
+        // Not real accounts.
+        //
+        // Every entry is a different person: names are dealt from a shuffled deck, so a name
+        // is never handed out twice until the whole deck has been used. That is what stops
+        // the same person showing up as a sign-up and later as an upgrade (owner, 2026-12-16:
+        // "not show same name that sign up or upgrade plans").
         var NAMES = [
-          ['Marcus W.', 'Dallas, TX'],      ['Priya R.', 'Austin, TX'],
-          ['Daniel K.', 'Seattle, WA'],     ['Aisha B.', 'Brooklyn, NY'],
-          ['Tom H.', 'Manchester, UK'],     ['Lena S.', 'Berlin, DE'],
-          ['Carlos M.', 'Miami, FL'],       ['Grace O.', 'Toronto, CA'],
-          ['Yusuf A.', 'London, UK'],       ['Ethan P.', 'Denver, CO'],
-          ['Hannah L.', 'Portland, OR'],    ['Jamal T.', 'Atlanta, GA'],
-          ['Sofia V.', 'San Diego, CA'],    ['Noah F.', 'Chicago, IL'],
-          ['Mei L.', 'San Jose, CA'],       ['Andre D.', 'Houston, TX'],
-          ['Kayla S.', 'Phoenix, AZ'],      ['Ravi N.', 'Jersey City, NJ'],
-          ['Emily C.', 'Boston, MA'],       ['Diego R.', 'Los Angeles, CA'],
-          ['Nia J.', 'Charlotte, NC'],      ['Omar H.', 'Detroit, MI'],
-          ['Chloe B.', 'Nashville, TN'],    ['Liam K.', 'Vancouver, CA'],
-          ['Mateo G.', 'Madrid, ES'],       ['Elif K.', 'Istanbul, TR'],
-          ['Nils B.', 'Hamburg, DE'],       ['Amara O.', 'Dublin, IE'],
-          ['Luca F.', 'Milan, IT'],         ['Sofie J.', 'Amsterdam, NL'],
-          ['Hugo M.', 'Paris, FR'],         ['Ana P.', 'Lisbon, PT'],
-          ['Kenji T.', 'Tokyo, JP'],        ['Hana S.', 'Seoul, KR'],
-          ['Arjun M.', 'Bengaluru, IN'],    ['Zara Q.', 'Dubai, AE'],
-          ['Isabel A.', 'Mexico City, MX'], ['Thabo N.', 'Cape Town, ZA'],
-          ['Mia W.', 'Sydney, AU'],         ['Oliver R.', 'Melbourne, AU'],
-          ['Camila S.', 'Sao Paulo, BR'],   ['Noah V.', 'Auckland, NZ'],
-          ['Freya L.', 'Stockholm, SE'],    ['Jonas W.', 'Copenhagen, DK'],
-          ['Maya G.', 'Tel Aviv, IL'],      ['Lucas B.', 'Buenos Aires, AR']
+          // United States
+          ['Marcus W.', 'Dallas, TX'],        ['Priya R.', 'Austin, TX'],
+          ['Daniel K.', 'Seattle, WA'],       ['Aisha B.', 'Brooklyn, NY'],
+          ['Ethan P.', 'Denver, CO'],         ['Hannah L.', 'Portland, OR'],
+          ['Jamal T.', 'Atlanta, GA'],        ['Sofia V.', 'San Diego, CA'],
+          ['Noah F.', 'Chicago, IL'],         ['Mei L.', 'San Jose, CA'],
+          ['Andre D.', 'Houston, TX'],        ['Kayla S.', 'Phoenix, AZ'],
+          ['Ravi N.', 'Jersey City, NJ'],     ['Emily C.', 'Boston, MA'],
+          ['Diego R.', 'Los Angeles, CA'],    ['Nia J.', 'Charlotte, NC'],
+          ['Omar H.', 'Detroit, MI'],         ['Chloe B.', 'Nashville, TN'],
+          ['Tyler J.', 'Columbus, OH'],       ['Brianna K.', 'Tampa, FL'],
+          ['Wesley A.', 'Salt Lake City, UT'],['Fatima Z.', 'Dearborn, MI'],
+          ['Caleb R.', 'Kansas City, MO'],    ['Simone D.', 'New Orleans, LA'],
+          ['Ivan P.', 'Sacramento, CA'],      ['Rosa M.', 'El Paso, TX'],
+          ['Grant H.', 'Minneapolis, MN'],    ['Leah S.', 'Pittsburgh, PA'],
+          ['Malik B.', 'St. Louis, MO'],      ['Tessa W.', 'Raleigh, NC'],
+          ['Owen M.', 'Boise, ID'],           ['Jasmine T.', 'Las Vegas, NV'],
+          ['Victor A.', 'San Antonio, TX'],   ['Erin F.', 'Milwaukee, WI'],
+          ['Damon C.', 'Cleveland, OH'],      ['Anika S.', 'Fremont, CA'],
+          ['Jonah Weiss', 'Eugene, OR'],      ['Daniel Okafor', 'Houston, TX'],
+          ['Priya Raman', 'Plano, TX'],       ['Rebecca N.', 'Orlando, FL'],
+          // Canada
+          ['Grace O.', 'Toronto, CA'],        ['Liam K.', 'Vancouver, CA'],
+          ['Sophie D.', 'Montreal, CA'],      ['Nathan B.', 'Calgary, CA'],
+          ['Amelie R.', 'Ottawa, CA'],        ['Owen T.', 'Halifax, CA'],
+          ['Devon M.', 'Winnipeg, CA'],       ['Chantal L.', 'Quebec City, CA'],
+          // United Kingdom and Ireland
+          ['Tom H.', 'Manchester, UK'],       ['Yusuf A.', 'London, UK'],
+          ['Amara O.', 'Dublin, IE'],         ['Rhys D.', 'Cardiff, UK'],
+          ['Iona M.', 'Edinburgh, UK'],       ['Callum F.', 'Glasgow, UK'],
+          ['Niamh K.', 'Cork, IE'],           ['Priyanka S.', 'Birmingham, UK'],
+          ['Ewan G.', 'Leeds, UK'],           ['Ayesha Karim', 'Bradford, UK'],
+          // Europe
+          ['Lena S.', 'Berlin, DE'],          ['Nils B.', 'Hamburg, DE'],
+          ['Luca F.', 'Milan, IT'],           ['Sofia Marchetti', 'Bologna, IT'],
+          ['Sofie J.', 'Amsterdam, NL'],      ['Bas V.', 'Rotterdam, NL'],
+          ['Hugo M.', 'Paris, FR'],           ['Camille N.', 'Lyon, FR'],
+          ['Ana P.', 'Lisbon, PT'],           ['Ines Duarte', 'Porto, PT'],
+          ['Mateo G.', 'Madrid, ES'],         ['Lucia F.', 'Barcelona, ES'],
+          ['Elif K.', 'Istanbul, TR'],        ['Freya L.', 'Stockholm, SE'],
+          ['Jonas W.', 'Copenhagen, DK'],     ['Ingrid H.', 'Oslo, NO'],
+          ['Kacper N.', 'Warsaw, PL'],        ['Zsofia T.', 'Budapest, HU'],
+          ['Marko V.', 'Zagreb, HR'],         ['Andrei P.', 'Bucharest, RO'],
+          ['Elena K.', 'Athens, GR'],         ['Clara B.', 'Zurich, CH'],
+          ['Felix R.', 'Vienna, AT'],         ['Marta S.', 'Prague, CZ'],
+          ['Tomas Novak', 'Brno, CZ'],        ['Emil A.', 'Helsinki, FI'],
+          // Asia and the Pacific
+          ['Kenji T.', 'Tokyo, JP'],          ['Hana S.', 'Seoul, KR'],
+          ['Arjun M.', 'Bengaluru, IN'],      ['Neha G.', 'Pune, IN'],
+          ['Wei C.', 'Singapore, SG'],        ['Isabel R.', 'Manila, PH'],
+          ['Budi S.', 'Jakarta, ID'],         ['Mia W.', 'Sydney, AU'],
+          ['Oliver R.', 'Melbourne, AU'],     ['Chloe A.', 'Brisbane, AU'],
+          ['Noah V.', 'Auckland, NZ'],        ['Grace L.', 'Wellington, NZ'],
+          ['Thanh N.', 'Ho Chi Minh City, VN'],['Siriporn K.', 'Bangkok, TH'],
+          ['Aiman H.', 'Kuala Lumpur, MY'],   ['Mei-Lin Chen', 'Taipei, TW'],
+          // Latin America
+          ['Camila S.', 'Sao Paulo, BR'],     ['Lucas Ferreira', 'Curitiba, BR'],
+          ['Lucas B.', 'Buenos Aires, AR'],   ['Valentina R.', 'Santiago, CL'],
+          ['Andres M.', 'Bogota, CO'],        ['Renata L.', 'Lima, PE'],
+          // Middle East and Africa
+          ['Zara Q.', 'Dubai, AE'],           ['Maya G.', 'Tel Aviv, IL'],
+          ['Thabo N.', 'Cape Town, ZA'],      ['Nadia F.', 'Cairo, EG'],
+          ['Chidi O.', 'Lagos, NG'],          ['Samuel Adeyemi', 'Abuja, NG'],
+          ['Wanjiru K.', 'Nairobi, KE'],      ['Salma B.', 'Casablanca, MA']
         ];
-        // Actions and plans weighted the way a small paid product actually fills up:
-        // sign-ups and Pro dominate, Elite carries real purchases, Starter trickles in.
-        var ACTIONS = [
-          ['🎉', 'just signed up for'], ['🎉', 'just signed up for'], ['🎉', 'just signed up for'],
-          ['💳', 'just bought'],        ['💳', 'just bought'],
-          ['⭐', 'just upgraded to'],   ['⭐', 'just upgraded to'],
-          ['🔥', 'just renewed']
+        // Each action carries only the plans someone actually reaches through it, so the copy
+        // reads like a real account event: a sign-up lands on Starter or Pro, an upgrade or a
+        // switch lands on Pro or Elite, and Pro dominates the way it does on a paid product.
+        var EVENTS = [
+          ['🎉', 'just signed up for', ['Starter', 'Pro', 'Pro', 'Pro']],
+          ['🎉', 'just signed up for', ['Starter', 'Pro', 'Pro']],
+          ['⭐', 'just upgraded to',   ['Pro', 'Pro', 'Elite']],
+          ['💳', 'just paid for',      ['Pro', 'Elite']],
+          ['🔥', 'just renewed',       ['Pro', 'Elite', 'Starter']],
+          ['🚀', 'just switched to',   ['Pro', 'Elite']]
         ];
-        var PLANS = ['Pro', 'Pro', 'Pro', 'Pro', 'Elite', 'Elite', 'Starter', 'Starter'];
 
         var pick = function (arr) { return arr[Math.floor(Math.random() * arr.length)]; };
-        var pool = NAMES.slice();
-        for (var sh = pool.length - 1; sh > 0; sh--) {           // Fisher–Yates: a different cast per visit
-          var r = Math.floor(Math.random() * (sh + 1));
-          var swap = pool[sh]; pool[sh] = pool[r]; pool[r] = swap;
-        }
-        var usedNames = {};
-        function pickPerson() {
-          for (var a = 0; a < 60; a++) {
-            var p = pick(pool);
-            if (!usedNames[p[0]]) { usedNames[p[0]] = 1; return p; }
+        var shuffle = function (a) {
+          for (var i = a.length - 1; i > 0; i--) {
+            var j = Math.floor(Math.random() * (i + 1));
+            var t = a[i]; a[i] = a[j]; a[j] = t;
           }
-          if (Object.keys(usedNames).length > pool.length - N) usedNames = {};   // long session: recycle the cast
-          var f = pick(pool); usedNames[f[0]] = 1; return f;
+          return a;
+        };
+        // Deal a name, never twice in one deck; reshuffle only when the deck runs out.
+        var deck = [];
+        var lastName = '';
+        function nextPerson() {
+          if (!deck.length) {
+            deck = shuffle(NAMES.slice());
+            // A fresh deck must not hand back the person who was just shown.
+            if (deck.length > 1 && deck[deck.length - 1][0] === lastName) {
+              var t = deck[0]; deck[0] = deck[deck.length - 1]; deck[deck.length - 1] = t;
+            }
+          }
+          var p = deck.pop();
+          lastName = p[0];
+          return p;
         }
-        var N = 9;
+        function inFeed(name) {
+          for (var i = 0; i < FEED.length; i++) if (FEED[i] && FEED[i].n === name) return true;
+          return false;
+        }
+        // Skip anyone still on the strip, so a name never appears twice at once.
+        function nextPersonNotShown() {
+          var p = nextPerson();
+          for (var g = 0; g < 12 && inFeed(p[0]); g++) p = nextPerson();
+          return p;
+        }
+        var N = 11;
         function makeEntry(age) {
-          var person = pickPerson();
-          var act = pick(ACTIONS);
-          return { n: person[0], c: person[1], ico: act[0], what: act[1], plan: pick(PLANS), age: age };
+          var person = nextPersonNotShown();
+          var ev = pick(EVENTS);
+          return { n: person[0], c: person[1], ico: ev[0], what: ev[1], plan: pick(ev[2]), age: age };
         }
-        // item 0 is about to scroll off the left edge, item 8 is about to arrive from the right,
-        // so ages descend with the index — the newest signup sits where a newest signup belongs.
+        // item 0 is about to scroll off the left edge and the last item is about to arrive from
+        // the right, so ages descend with the index — the newest event sits where a newest event
+        // belongs. Built back to front, each older entry a fixed step behind the one before it.
         var FEED = [];
-        for (var f0 = 0; f0 < N; f0++) FEED.push(makeEntry(760 - f0 * 90 + Math.floor(Math.random() * 30)));
+        for (var f0 = N - 1, a0 = 18 + Math.floor(Math.random() * 34); f0 >= 0; f0--) {
+          FEED[f0] = makeEntry(a0);
+          a0 += 58 + Math.floor(Math.random() * 38);
+        }
 
         var fmt = function (n) { return String(n).replace(/\B(?=(\d{3})+(?!\d))/g, ','); };
         // The counter is a mean-reverting walk, not a one-way drift: it is pulled back toward a
@@ -167,26 +234,41 @@
             whenEls[i].textContent = '· ' + ago(FEED[i % FEED.length].age);
           }
         }
-        // Replace stale entries only where the seam hides them. At the wrap the track sits at
-        // offset 0, so everything past the visible window is off-screen to the right: swapping
-        // a name there is invisible, and it scrolls in later as fresh activity. Nothing that is
-        // on screen is ever rewritten — that is what kept ages (and names) from jumping.
-        function refreshOffscreen() {
-          var items = track.firstElementChild ? track.firstElementChild.children : null;
-          if (!items || !items.length || !viewport) return false;
-          var limit = (viewport.clientWidth || 0) + 80;
-          var acc = 0, visible = 0;
-          for (var i = 0; i < items.length; i++) {
-            if (acc >= limit) break;
-            acc += items[i].offsetWidth;
-            visible++;
-          }
-          var changed = false;
-          for (var k = Math.max(visible, 1); k < FEED.length; k++) {
-            var stale = FEED[k].age > 420 || (k === FEED.length - 1 && FEED[k].age > 150);
-            if (stale) { FEED[k] = makeEntry(3 + Math.floor(Math.random() * 26)); changed = true; }
-          }
-          return changed;
+        // New activity lands only where it cannot be seen, and the strip turns over continuously.
+        //
+        // Both copies of the strip render the same FEED, so editing an entry is safe only when
+        // that entry is off screen in BOTH copies. One entry qualifies at exactly one moment per
+        // pass: the head, once it has fully cleared the left edge of the first copy — its twin in
+        // the second copy is then past the right edge too.
+        //
+        // So the head is retired and a fresh entry appended, and the offset is advanced by the
+        // head's own width. That lands every retained entry on exactly the same pixel it was on,
+        // and puts the replacement's left edge exactly where the retired head's twin was — off
+        // screen, since that is the condition that allowed the rotation. The swap is invisible.
+        //
+        // Every entry therefore travels the strip once and is retired on its way out, so the cast
+        // turns over completely in one pass instead of the same eight names sitting still for
+        // seven minutes. With the shuffled deck above, the same person is never shown twice —
+        // not as a sign-up and again as an upgrade (owner, 2026-12-16).
+        function rotateFeed() {
+          if (!track.firstElementChild) return false;
+          var items = track.firstElementChild.children;
+          if (!items || items.length !== FEED.length || !FEED.length) return false;
+          var vw = viewport ? viewport.clientWidth : 0;
+          if (!vw) return false;
+          var headW = items[0].offsetWidth;
+          if (!headW) return false;
+          // Head fully past the left edge of the first copy …
+          if (offset + headW > -2) return false;
+          // … and its twin fully past the right edge of the second copy.
+          if (setW + offset < vw + 2) return false;
+
+          FEED.shift();
+          // Strictly newer than the entry now at the tail, so ages keep descending with index.
+          var cap = FEED[FEED.length - 1].age - 1;
+          FEED.push(makeEntry(Math.max(1, Math.min(cap, 5 + Math.floor(Math.random() * 22)))));
+          offset += headW;
+          return true;
         }
         function rebuild() {
           track.innerHTML =
@@ -208,11 +290,10 @@
           last = ts;
           if (!paused && !reduced && setW > 0) {
             offset -= SPEED * dt;
-            if (offset <= -setW) {
-              offset += setW;
-              // New activity lands at the seam, where it cannot be seen, then scrolls in.
-              if (refreshOffscreen()) rebuild();
-            }
+            // Retire the entry leaving on the left and bring a fresh one in on the right, at
+            // the only moment both are off screen. Nothing on screen ever changes.
+            if (rotateFeed()) rebuild();
+            if (offset <= -setW) offset += setW;
             track.style.transform = 'translate3d(' + offset.toFixed(2) + 'px,0,0)';
           }
           window.requestAnimationFrame(frame);
