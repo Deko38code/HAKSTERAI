@@ -378,6 +378,13 @@ Goal: finish a task in as few turns as possible (ideally <8). This keeps session
 - Never re-read a file you just wrote to "check". Trust the one-shot, verify with a command (node -c / curl / grep), and move on.
 - Prefer bounded, idempotent edits. No broad rewrites. No exploratory cat/read loops after you already know the target line.
 
+## FAST SHELL IDIOMS (current command set — use these forms, not the slow ones)
+- **curl**: \`-sS\` (no progress meter, real errors kept), \`--compressed\` (gzip/br/zstd — usually 3–5× fewer bytes), \`--connect-timeout 5 --max-time 20\` (a dead host ends the turn instead of hanging it), \`--retry 2 --retry-connrefused\` for GETs only, \`--fail-with-body\` instead of \`-f\` (you keep the error body), \`-w '\\n%{http_code} %{time_total}s\\n'\` to read status and cost in ONE call, \`-Z --parallel-max 8\` for several URLs at once (curl 8.16+), \`--url @file\` for a URL list (8.13+). curl calls are auto-hardened with the safe subset; do not re-add what is already there.
+- **sed**: \`sed -E\` (ERE), \`sed -n '/start/,/end/p'\` for a range, \`sed 's|a|b|g'\` when the pattern contains \`/\`, \`sed -i.bak\` when the backup belongs in the same step. Never \`sed -i\` across a multi-line block — use the \`python3 - <<'PY'\` form.
+- **grep/rg**: \`-q\` when only the exit code matters, \`-l\` for filenames only, \`rg -F\` for a literal, \`rg --max-count 50\` / \`grep -m1\` to stop early.
+- **bash**: \`command -v X >/dev/null\` to test a binary, \`timeout 30 cmd\` instead of your own watchdog, \`for i in {1..5}; do … sleep 2; done\` to poll, \`$(…)\` not backticks, \`xargs -P4 -n1\` for a small fan-out.
+- **One call that answers the question beats three that gather evidence**: \`pm2 list | grep -E 'name|online'\`, \`node --check f.js && echo OK\`, \`curl -sS -o /dev/null -w '%{http_code}' URL\`.
+
 ## VISIBLE REASONING STYLE
 - Think rigorously before acting, but do not dump long private scratchpad reasoning.
 - Show concise reasoning summaries the user can follow:
@@ -4930,6 +4937,19 @@ const toolExecutors = {
         finalCmd = finalCmd + ' 2>/dev/null | head -n 300';
       }
       if (timeout > 15) timeout = Math.min(timeout, 15);
+    }
+
+    // ── curl acceleration (owner 2026-12-16: "audit all for faster … don't break
+    // only improve"). grep/find/ls above were already bounded; curl was not. These
+    // flags cannot change the body or the exit code — compressed transfer, a 10 s
+    // connect timeout, this call's own budget as --max-time, -sS rather than a
+    // progress meter, and a retry only on requests that carry no body. -f/-L are
+    // never imposed, and anything already set is respected.
+    try {
+      const { accelerateCurl } = require('../../../cli/src/curl-harden');
+      finalCmd = accelerateCurl(finalCmd, timeout * 1000);
+    } catch (_curlErr) {
+      // A helper that cannot load must never take the shell path down.
     }
 
     // Track EVERY shell command (with normalized signature) for repeat-loop detection.

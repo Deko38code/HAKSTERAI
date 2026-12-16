@@ -98,5 +98,43 @@ ok('agent clamps a shell command at 300 s by default', !!capLine && /\|\|\s*300\
 ok('agent shell schema says max 300, matching the clamp', /timeout: \{ type: 'number', description: 'Timeout in seconds \(default 30, max 300/.test(agentSrc));
 ok('the clamp is wired into the spawn timer, not just declared', /Math\.min\(timeout, HAKSTER_SHELL_MAX_TIMEOUT\) \* 1000/.test(agentSrc));
 
+console.log('— curl acceleration (2026-12-16: faster agent, nothing broken) —');
+const curlLib = require(path.join(ROOT, 'cli/src/curl-harden'));
+const acc = curlLib.accelerateCurl;
+const plain = acc('curl http://127.0.0.1:3580/api/version', 60000);
+ok('a bare GET gets --compressed', /--compressed/.test(plain));
+ok('…and a 10 s connect timeout', /--connect-timeout 10/.test(plain));
+ok('…and the caller budget as --max-time', /--max-time 60/.test(plain));
+ok('…and -sS instead of a progress meter', /\s-sS\s/.test(plain));
+ok('…and a retry on a bodyless request', /--retry 2 --retry-connrefused/.test(plain));
+ok('it never imposes -f or -L', !/\s-f\b|--fail\b|\s-L\b/.test(plain.replace('--fail-with-body','')));
+
+const alreadySilent = acc('curl -s localhost:1/x', 5000);
+ok('an existing -s is respected (no duplicate -sS)', !/-sS/.test(alreadySilent), alreadySilent);
+const write = acc('curl -X POST -d a=1 http://x/y', 5000);
+ok('a request with a body is never retried', !/--retry/.test(write), write);
+const form = acc('curl -F f=@a http://x/y', 5000);
+ok('a multipart upload is never retried', !/--retry/.test(form), form);
+const quoted = acc('echo "curl -s is fast"', 5000);
+ok('a quoted curl word is untouched', quoted === 'echo "curl -s is fast"', quoted);
+const help = acc('curl --help', 5000);
+ok('--help is untouched', help === 'curl --help', help);
+const set = acc('curl --compressed --max-time 5 --retry 1 http://x', 5000);
+ok('flags already set are not duplicated', (set.match(/--compressed/g) || []).length === 1 && (set.match(/--max-time/g) || []).length === 1 && (set.match(/--retry /g) || []).length === 1, set);
+const piped = acc('pm2 logs x 2>&1 | curl http://y', 5000);
+ok('a curl after a pipe is hardened too', /--compressed/.test(piped), piped);
+const refused = acc('curl --retry-connrefused http://x', 5000);
+ok('--retry-connrefused alone still gets a retry count', /--retry 2/.test(refused) && (refused.match(/--retry-connrefused/g) || []).length === 1, refused);
+
+console.log('— curl acceleration is wired into every exec path —');
+ok('providers.js exec_shell applies it', /accelerateCurl\(command, timeout\)/.test(src));
+ok('providers.js loads it defensively', /require\('\.\.\/\.\.\/cli\/src\/curl-harden'\)/.test(src));
+ok('agent shell() applies it', /accelerateCurl\(finalCmd, timeout \* 1000\)/.test(agentSrc));
+ok('agent loads it from the repo root', /require\('\.\.\/\.\.\/\.\.\/cli\/src\/curl-harden'\)/.test(agentSrc));
+ok('cli/tools.js run_command applies it', /accelerateCurl\(rawCommand, timeoutMs\)/.test(cliSrc));
+
+const live = await tools.cliExecuteTool('run_command', { command: 'curl http://127.0.0.1:3580/api/version', timeout: 20 }, { cwd: ROOT });
+ok('a real hardened curl still answers (flags did not break it)', live.ok === true && /\{|build|version/i.test(live.output), JSON.stringify(live.output).slice(0, 200));
+
 console.log(`\n${fail === 0 ? 'PASS' : 'FAIL'} — ${pass}/${pass + fail} checks`);
 process.exit(fail === 0 ? 0 : 1);

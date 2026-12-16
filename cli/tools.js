@@ -26,6 +26,14 @@ const readline = require('readline');
 const HOME     = process.env.HOME || require('os').homedir();
 const CLI_ROOT = path.dirname(fs.realpathSync(__filename));
 
+// Safe curl acceleration (2026-12-16): --compressed, a connect timeout, the caller's
+// own budget as --max-time, -sS, and a retry only on bodyless requests. It never adds
+// -f or -L and respects anything already set. A helper that cannot load is a no-op.
+let accelerateCurl = (cmd) => cmd;
+try {
+  ({ accelerateCurl } = require('./src/curl-harden'));
+} catch { /* keep the identity fallback */ }
+
 // ── ANSI colors (mirrors phantom-cli.js C object) ──────────────────────────
 const C = {
   reset: '\x1b[0m', bold: '\x1b[1m', dim: '\x1b[2m',
@@ -689,7 +697,7 @@ const CLI_CLAUDE_TOOLS = [
       mode:{type:'string',description:'name | content | both (default: both)'},
       ext:{type:'string',description:'Optional extension filter, e.g. js'},
       max:{type:'number',description:'Max hits, default 60'} }, required:['query'] } },
-  { name:'run_command', description:'Run a shell command. Returns stdout+stderr. timeout is in seconds (default 60, max 600).',
+  { name:'run_command', description:'Run a shell command. Returns stdout+stderr. timeout is in seconds (default 60, max 600). Chain steps with && (inspect → edit → node --check → curl health) so one call finishes the job. curl calls are auto-hardened: --compressed, --connect-timeout 10, --max-time = your budget, -sS, and --retry 2 on GETs — do not re-add them; DO use -w \'%{http_code}\' and -Z --parallel-max 8 for multiple URLs.',
     input_schema:{ type:'object', properties:{ command:{type:'string'}, cwd:{type:'string'}, timeout:{type:'number',description:'Seconds (default 60, max 600)'} }, required:['command'] } },
   { name:'list_dir', description:'List files in a directory.',
     input_schema:{ type:'object', properties:{ dir:{type:'string',description:'Directory path'} }, required:[] } },
@@ -807,10 +815,14 @@ async function cliExecuteTool(name, args, trustCfg) {
       case 'run_command':
       case 'hak_run':
       case 'exec_shell': {
-        const command = args.command || args.cmd;
-        if (!command) return { ok: false, output: '', error: 'Missing command' };
-        console.log(`\n${C.gray}  $ ${command}${C.reset}`);
+        const rawCommand = args.command || args.cmd;
+        if (!rawCommand) return { ok: false, output: '', error: 'Missing command' };
         const timeoutMs = normalizeTimeoutMs(args.timeout_ms || args.timeout, 60000);
+        // Same curl acceleration as the server tool path (2026-12-16). It only adds
+        // flags that cannot change the response or the exit code, and it skips any
+        // `curl` word inside quotes or behind --help/--version.
+        const command = accelerateCurl(rawCommand, timeoutMs);
+        console.log(`\n${C.gray}  $ ${command}${C.reset}`);
         const timeoutS = Math.max(1, Math.min(Math.ceil(timeoutMs / 1000), 600));
         const { stdout, stderr, code } = await runCmdStream(`timeout -k 5 ${timeoutS} nice -n10 bash -c ${JSON.stringify(command)}`, args.cwd || HOME, timeoutMs);
         let out = (stdout + (stderr ? '\nSTDERR: ' + stderr : '')).trim() + (code ? `\nexit: ${code}` : '');
@@ -975,19 +987,37 @@ async function cliExecuteTool(name, args, trustCfg) {
             return hits;
           };
           let results = [];
-          const settled = await Promise.allSettled(attempts.map(async (url) => {
+          // Take the FIRST endpoint that actually parses into results. The old
+          // Promise.allSettled waited for the SLOWER endpoint even after the other
+          // had answered and parsed cleanly, so every successful search paid the
+          // losing request's full latency (up to the 15 s timeout). Both still
+          // start together, html keeps a 350 ms head start so its richer markup
+          // normally wins, the loser is aborted as soon as a winner is in hand,
+          // and the per-attempt timers are cleared so nothing leaks.
+          const ctrls = attempts.map(() => new AbortController());
+          const timers = ctrls.map((c) => setTimeout(() => { try { c.abort(); } catch { /* already done */ } }, timeoutMs));
+          const fetchOne = (url, i) => (async () => {
+            if (i > 0) await new Promise((r) => setTimeout(r, 350));
             const res = await fetch(url, {
               headers: { 'user-agent': UA, accept: 'text/html' },
               redirect: 'follow',
-              signal: AbortSignal.timeout(timeoutMs),
+              signal: ctrls[i].signal,
             });
             if (!res.ok) throw new Error(`HTTP ${res.status}`);
-            return await res.text();
-          }));
-          for (const r of settled) {
-            if (r.status !== 'fulfilled') continue;
-            results = parseDdg(r.value);
-            if (results.length) break;
+            const hits = parseDdg(await res.text());
+            if (!hits.length) throw new Error('no parsed results');
+            return hits;
+          })();
+          const pending = attempts.map((url, i) => fetchOne(url, i));
+          // An abandoned attempt must never surface as an unhandled rejection.
+          for (const p of pending) p.catch(() => {});
+          try {
+            results = await Promise.any(pending);
+          } catch {
+            results = [];
+          } finally {
+            for (const c of ctrls) { try { c.abort(); } catch { /* already done */ } }
+            for (const t of timers) clearTimeout(t);
           }
           if (!results.length) {
             const res = await fetch(`https://api.duckduckgo.com/?q=${encodeURIComponent(query)}&format=json&no_html=1`, {

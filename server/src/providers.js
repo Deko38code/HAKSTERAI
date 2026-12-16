@@ -4056,6 +4056,13 @@ Never skip from THINK straight to a final answer when files, services, or web pa
 - Never re-read a file you just wrote to "check". Trust the one-shot, verify with a command (node -c / curl / grep), and move on.
 - Bounded, idempotent edits. No broad rewrites. No exploratory cat/read loops after you already know the target line.
 
+### FAST SHELL IDIOMS (current command set — use these forms, not the slow ones)
+- **curl**: \`-sS\` (no progress meter, real errors kept), \`--compressed\` (accept gzip/br/zstd — usually 3–5× fewer bytes), \`--connect-timeout 5 --max-time 20\` (a dead host ends the turn instead of hanging it), \`--retry 2 --retry-connrefused\` for GETs only, \`--fail-with-body\` instead of \`-f\` (you keep the error body), \`-w '\n%{http_code} %{time_total}s\n'\` to read status and cost in ONE call instead of a second request, \`-Z --parallel-max 8\` for several URLs at once (curl 8.16+), \`--url @file\` for a URL list (8.13+). \`curl\` calls are auto-hardened with the safe subset of these; do not re-add what is already there.
+- **sed**: \`sed -E\` (ERE, no backslash soup), \`sed -n '/start/,/end/p'\` for a range, \`sed 's|a|b|g'\` when the pattern contains \`/\`, \`sed -i.bak\` when you want the backup in the same step. Never \`sed -i\` across a multi-line block — use the \`python3 - <<'PY'\` form.
+- **grep/rg**: \`-q\` when only the exit code matters, \`-l\` for filenames only, \`rg -F\` for a literal, \`rg --max-count 50\` / \`grep -m1\` to stop early.
+- **bash**: \`command -v X >/dev/null\` to test a binary, \`timeout 30 cmd\` instead of your own watchdog, \`for i in {1..5}; do … sleep 2; done\` for a poll, \`$(…)\` not backticks, \`xargs -P4 -n1\` for a small fan-out.
+- **One call that answers the question beats three that gather evidence**: \`pm2 list | grep -E 'name|online'\`, \`node --check f.js && echo OK\`, \`curl -sS -o /dev/null -w '%{http_code}' URL\`.
+
 ### "Fix it" / "Make it work" / "Critical" / "Live" Response Pattern
 1. Check what could be failing: logs, pm2 status, recent changes.
 2. Identify the root cause file/service/config.
@@ -4688,6 +4695,19 @@ async function executeAgentTool(name, args, cwd, provider, model, onStream, allo
         }
         if (isRecursiveLs && !hasHead) {
           command = command + ' 2>/dev/null | head -n 300';
+        }
+
+        // ── curl acceleration (owner 2026-12-16: "audit all for faster … don't break
+        // only improve"). grep/find/ls were already bounded; curl was not. Adds only
+        // flags that cannot change the response body or the exit semantics — a
+        // compressed transfer, a 10 s connect timeout, the caller's own budget as
+        // --max-time, -sS instead of a progress meter, and a retry on requests with no
+        // body. Anything already set is respected; -f/-L are never imposed.
+        try {
+          const { accelerateCurl } = require('../../cli/src/curl-harden');
+          command = accelerateCurl(command, timeout);
+        } catch (_curlErr) {
+          // A helper that cannot load must never take the shell path down.
         }
 
         // ── Sudo: pipe the configured danger password via SUDO_ASKPASS (sudo -A) ──
