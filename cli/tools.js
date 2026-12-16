@@ -202,6 +202,44 @@ function runCmdStream(cmd, cwd, timeoutMs = 60000) {
 }
 
 // ── Path resolution ────────────────────────────────────────────────────────
+// Read a response body up to a byte cap and STOP reading once the cap is hit.
+// `await res.text()` pulled the ENTIRE body first — a multi-megabyte page was
+// fully downloaded and only then sliced to the default 60 KB, so the tool was
+// as slow as the page rather than as fast as the cap. Cancelling the reader at
+// the cap makes big pages cost what we asked for. The reported total is the
+// real Content-Length when the server sent one, and "N+" when it did not.
+async function readCappedBody(res, capBytes) {
+  const cap = Math.max(1, Number(capBytes) || 60000);
+  // A missing header is `null`, and Number(null) is 0 — which would have
+  // reported "0 bytes" for every chunked response. Read it as a string first.
+  const declaredRaw = res.headers.get('content-length');
+  const declared = declaredRaw === null || declaredRaw === '' ? NaN : Number(declaredRaw);
+  const totalKnown = Number.isFinite(declared) && declared >= 0 ? declared : null;
+  if (!res.body || typeof res.body.getReader !== 'function') {
+    const text = await res.text();
+    return { text: text.slice(0, cap), total: totalKnown === null ? text.length : totalKnown, truncated: text.length > cap };
+  }
+  const reader = res.body.getReader();
+  const dec = new TextDecoder('utf-8', { fatal: false });
+  let text = '';
+  let read = 0;
+  let truncated = false;
+  try {
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      read += value.byteLength;
+      text += dec.decode(value, { stream: true });
+      if (read >= cap) { truncated = true; break; }
+    }
+  } finally {
+    if (truncated) { try { await reader.cancel(); } catch { /* already closed */ } }
+  }
+  text += dec.decode();
+  if (text.length > cap) { text = text.slice(0, cap); truncated = true; }
+  return { text, total: totalKnown === null ? read : totalKnown, truncated };
+}
+
 function resolveTaskPath(inputPath) {
   const raw = String(inputPath || '').trim();
   if (!raw) return raw;
@@ -872,9 +910,11 @@ async function cliExecuteTool(name, args, trustCfg) {
             ...(args.body ? { body: String(args.body) } : {}),
             signal: AbortSignal.timeout(timeoutMs),
           });
-          const body = await res.text();
-          const out = body.length > maxBytes ? body.slice(0, maxBytes) + `\n[... truncated at ${maxBytes} bytes of ${body.length} — pass max_bytes to read more]` : body;
-          const head = `HTTP ${res.status} ${res.statusText || ''} · ${res.headers.get('content-type') || 'unknown type'} · ${body.length} bytes`;
+          const bodyInfo = await readCappedBody(res, maxBytes);
+          const body = bodyInfo.text;
+          const sizeLabel = bodyInfo.truncated ? `${bodyInfo.total}+` : `${bodyInfo.total}`;
+          const out = bodyInfo.truncated ? `${body}\n[... truncated at ${maxBytes} bytes of ${sizeLabel} — pass max_bytes to read more]` : body;
+          const head = `HTTP ${res.status} ${res.statusText || ''} · ${res.headers.get('content-type') || 'unknown type'} · ${sizeLabel} bytes`;
           return { ok: res.ok, output: `${head}\n\n${out}`, error: res.ok ? null : `HTTP ${res.status}` };
         } catch (e) {
           const msg = e && e.name === 'TimeoutError' ? `timed out after ${Math.round(timeoutMs / 1000)}s` : (e && e.message) || 'fetch failed';
@@ -904,36 +944,50 @@ async function cliExecuteTool(name, args, trustCfg) {
             `https://html.duckduckgo.com/html/?q=${encodeURIComponent(query)}`,
             `https://lite.duckduckgo.com/lite/?q=${encodeURIComponent(query)}`,
           ];
-          let results = [];
-          for (const url of attempts) {
-            if (results.length) break;
-            const res = await fetch(url, {
-              headers: { 'user-agent': UA, accept: 'text/html' },
-              redirect: 'follow',
-              signal: AbortSignal.timeout(timeoutMs),
-            });
-            if (!res.ok) continue;
-            const html = await res.text();
+          // Both DuckDuckGo endpoints are fetched AT ONCE. The old sequential
+          // loop waited for html.duckduckgo.com to fail (up to the full 15 s
+          // timeout) before it even tried the lite endpoint, so a slow or
+          // blocked first attempt cost the whole search — worst case ~30 s for
+          // one query. The race keeps the same preference order (HTML results
+          // first, then lite) without paying the first attempt's failure twice.
+          const parseDdg = (html) => {
+            const hits = [];
             const re = /<a[^>]+class="[^"]*result__a[^"]*"[^>]+href="([^"]+)"[^>]*>([\s\S]*?)<\/a>[\s\S]*?(?:class="[^"]*result__snippet[^"]*"[^>]*>([\s\S]*?)<\/a>)?/g;
             let m;
-            while ((m = re.exec(html)) && results.length < maxResults) {
+            while ((m = re.exec(html)) && hits.length < maxResults) {
               let link = m[1] || '';
               const ddg = link.match(/[?&]uddg=([^&]+)/);
               if (ddg) { try { link = decodeURIComponent(ddg[1]); } catch {} }
               if (!/^https?:\/\//i.test(link)) continue;
               const title = decode(m[2]);
               if (!title) continue;
-              results.push({ title, url: link, snippet: decode(m[3] || '') });
+              hits.push({ title, url: link, snippet: decode(m[3] || '') });
             }
-            if (!results.length) {
+            if (!hits.length) {
               // lite endpoint: <a class="result-link" href="...">title</a> + <td class="result-snippet">
               const re2 = /<a[^>]+class="result-link"[^>]+href="([^"]+)"[^>]*>([\s\S]*?)<\/a>[\s\S]*?<td[^>]*class="result-snippet"[^>]*>([\s\S]*?)<\/td>/g;
-              while ((m = re2.exec(html)) && results.length < maxResults) {
+              while ((m = re2.exec(html)) && hits.length < maxResults) {
                 const link = m[1] || '';
                 if (!/^https?:\/\//i.test(link)) continue;
-                results.push({ title: decode(m[2]), url: link, snippet: decode(m[3]) });
+                hits.push({ title: decode(m[2]), url: link, snippet: decode(m[3]) });
               }
             }
+            return hits;
+          };
+          let results = [];
+          const settled = await Promise.allSettled(attempts.map(async (url) => {
+            const res = await fetch(url, {
+              headers: { 'user-agent': UA, accept: 'text/html' },
+              redirect: 'follow',
+              signal: AbortSignal.timeout(timeoutMs),
+            });
+            if (!res.ok) throw new Error(`HTTP ${res.status}`);
+            return await res.text();
+          }));
+          for (const r of settled) {
+            if (r.status !== 'fulfilled') continue;
+            results = parseDdg(r.value);
+            if (results.length) break;
           }
           if (!results.length) {
             const res = await fetch(`https://api.duckduckgo.com/?q=${encodeURIComponent(query)}&format=json&no_html=1`, {

@@ -1406,6 +1406,19 @@ function claudeCliConfigDir() {
 // stay empty so the CLI sends nothing else.
 const CLAUDE_CLI_BASE_URL = 'http://127.0.0.1:11434';
 const CLAUDE_CLI_MODEL = 'deepseek-v4.1-flash:cloud';
+
+// Turn backstop for this lane. The lane's own bash ceiling is 300 s default /
+// 600 s max (BASH_DEFAULT_TIMEOUT_MS / BASH_MAX_TIMEOUT_MS in claudeCliEnv), so
+// a 120 s turn kill silently undercut it: one command that legitimately ran
+// longer took the whole answer with it and the caller saw a bare "exit null" —
+// the same class of defect as the 120 s agent ceiling fixed on 2026-12-16
+// (CLAUDE.md §38.3, §46.1). The backstop now sits ABOVE the lane's own bash
+// budget so a real command can finish. It is NOT the quit path: an operator
+// quitting still kills the whole tree immediately through the abort handler and
+// the lane's finally (§45), and this only fires when nothing else ended the
+// turn. Env can raise it, never lower it — a lower bound would re-create the
+// defect it fixes.
+const CLI_TURN_TIMEOUT_MS = Math.max(Number(process.env.HAKSTER_CLI_TURN_TIMEOUT_MS) || 0, 660000);
 function claudeCliEnv() {
   // PATH word for word: the owner's own login PATH when it can find `claude`,
   // otherwise the same PATH with ~/.local/bin put in front once (a PM2 process
@@ -1528,11 +1541,15 @@ function claudeCliCompleteUnslotted({ model, messages, system }) {
     child.stdout.on('data', (d) => { stdout += d.toString(); });
     child.stderr.on('data', (d) => { stderr += d.toString(); });
     const cleanupSysPromptFile = () => { try { fs.unlinkSync(sysPromptFile); } catch {} };
-    const timer = setTimeout(() => { child.kill('SIGTERM'); }, 120000);
+    let timedOut = false;
+    const timer = setTimeout(() => { timedOut = true; child.kill('SIGTERM'); }, CLI_TURN_TIMEOUT_MS);
     child.on('error', (err) => { clearTimeout(timer); cleanupSysPromptFile(); reject(new Error(`claude CLI failed: ${err.message}`)); });
     child.on('close', (code) => {
       clearTimeout(timer);
       cleanupSysPromptFile();
+      // A turn killed by the backstop is a timeout, never a partial answer
+      // presented as complete (CLAUDE.md §10, §13, §50.1).
+      if (timedOut) return reject(new Error(`claude CLI turn timed out after ${Math.round(CLI_TURN_TIMEOUT_MS / 1000)}s (killed)`));
       if (code !== 0 && !stdout.trim()) return reject(new Error(`claude CLI failed: ${(stderr || `exit ${code}`).slice(0, 500)}`));
       // The CLI prints auth/transport failures to stdout and still exits 0, so
       // without this check the caller would receive "Failed to authenticate.
@@ -1618,7 +1635,8 @@ async function* claudeCliStreamUnslotted({ model, messages, system }) {
     try { process.kill(-child.pid, signal); } catch { try { child.kill(signal); } catch { /* already gone */ } }
   };
   const cleanup = () => { try { fs.unlinkSync(sysPromptFile); } catch {} };
-  const timer = setTimeout(() => { killChildTree('SIGTERM'); }, 120000);
+  let timedOut = false;
+  const timer = setTimeout(() => { timedOut = true; killChildTree('SIGTERM'); }, CLI_TURN_TIMEOUT_MS);
   let stderr = '';
   let spawnErr = null;
   let usage = null;
@@ -1651,6 +1669,7 @@ async function* claudeCliStreamUnslotted({ model, messages, system }) {
     }
     if (child.exitCode === null) await new Promise((res) => child.on('close', res));
     if (spawnErr) throw spawnErr;
+    if (timedOut) throw new Error(`claude CLI turn timed out after ${Math.round(CLI_TURN_TIMEOUT_MS / 1000)}s (killed)`);
     if (cliErrLine) throw new Error(`claude CLI error: ${cliErrLine.slice(0, 300)}`);
     const authLine = String(resultText || stderr).trim().match(/^(Failed to authenticate|API Error: \d{3}|Invalid bearer token|Invalid API key|OAuth token (?:has )?expired)/i);
     if (authLine) throw new Error(`claude CLI error: ${String(resultText || stderr).trim().slice(0, 300)}`);

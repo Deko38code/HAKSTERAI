@@ -72,8 +72,16 @@ check('the claude-cli child is spawned detached, in its own process group', () =
 check('the lane kills the whole group, not just the launcher', () => {
   assert.match(PROV, /const killChildTree = \(signal\) => \{\s*try \{ process\.kill\(-child\.pid, signal\); \}/);
 });
-check('the 120 s timeout kills the group too', () => {
-  assert.match(PROV, /setTimeout\(\(\) => \{ killChildTree\('SIGTERM'\); \}, 120000\)/);
+check('the turn backstop kills the group too, and sits above the lane bash budget', () => {
+  // The backstop used to be a flat 120 s, which killed any turn whose bash
+  // command legitimately ran longer than two minutes (§38.3, §46.1). It now
+  // fires from CLI_TURN_TIMEOUT_MS and must stay ABOVE the lane's own 600 s
+  // bash ceiling, or a long command could never finish.
+  assert.match(PROV, /const CLI_TURN_TIMEOUT_MS = Math\.max\(Number\(process\.env\.HAKSTER_CLI_TURN_TIMEOUT_MS\) \|\| 0, 660000\)/);
+  assert.match(PROV, /setTimeout\(\(\) => \{ timedOut = true; killChildTree\('SIGTERM'\); \}, CLI_TURN_TIMEOUT_MS\)/);
+  assert.match(PROV, /BASH_MAX_TIMEOUT_MS: '600000'/);
+  assert.ok(!/killChildTree\('SIGTERM'\); \}, 120000\)/.test(PROV), 'a flat 120 s turn kill is back');
+  assert.match(PROV, /claude CLI turn timed out after/, 'a timeout is not reported as a timeout');
 });
 
 // ── 2. an early stop reaches the finally and kills the child ─────────────
