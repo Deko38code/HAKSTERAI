@@ -112,7 +112,24 @@ PYFP
 }
 LOCK_DIR="${TMPDIR:-/tmp}/hakster-failover-sync.lock"
 LOCK_PID="$LOCK_DIR/pid"
-cleanup() { rm -rf "$TMP"; rm -f "$LOCK_PID" 2>/dev/null; rmdir "$LOCK_DIR" 2>/dev/null || true; }
+# The lock is only ever released by the run that took it. Until 2026-12-16 this
+# cleanup removed "$LOCK_PID" and rmdir'd "$LOCK_DIR" unconditionally, so a run that
+# was correctly HELD went out through its EXIT trap and deleted the *holder's* lock:
+# the pid file went, the directory was then empty, and the rmdir succeeded. The very
+# next retry 5 s later found no lock and started a second sync on the same idle slot.
+# Measured in logs/failover-sync.log at 02:40: a post-commit attempt was refused at
+# 02:40:14 and ran anyway at 02:40:20, and the two runs pushed the same hakster.db.new
+# into one slot (mv: cannot stat 'hakster.db.new'), one install refused as open, and a
+# slot booted on top of an unfinished switch. LOCK_HELD is set immediately after this
+# run writes its own pid, so a held, retried, aborted or failed run never touches it.
+LOCK_HELD=0
+cleanup() {
+  rm -rf "$TMP"
+  if [ "$LOCK_HELD" = 1 ]; then
+    rm -f "$LOCK_PID" 2>/dev/null
+    rmdir "$LOCK_DIR" 2>/dev/null || true
+  fi
+}
 trap cleanup EXIT INT TERM
 
 # One sync at a time: a slow copy must never overlap the next timer tick.
@@ -147,13 +164,22 @@ if ! mkdir "$LOCK_DIR" 2>/dev/null; then
   if mv "$LOCK_DIR" "$STALE" 2>/dev/null; then
     rm -rf "$STALE"
     mkdir "$LOCK_DIR" 2>/dev/null || { say "held: another sync is still running"; exit 0; }
-    say "clearing a stale sync lock (holder pid ${HOLDER:-unknown} is not running)"
+    # Say which of the two stale cases it actually was: a dead holder, or a live pid
+    # that is not a sync. The old wording claimed "not running" for both, which is
+    # false for the second (§10, §66.4).
+    if [ -n "$HOLDER" ] && kill -0 "$HOLDER" 2>/dev/null; then
+      say "clearing a stale sync lock (holder pid $HOLDER is alive but is not a failover-sync process)"
+    else
+      say "clearing a stale sync lock (holder pid ${HOLDER:-unknown} is not running)"
+    fi
   else
     say "held: another sync is still running"
     exit 0
   fi
 fi
 printf '%s' "$$" > "$LOCK_PID" 2>/dev/null || true
+# From here the lock is ours, so only now may the EXIT trap release it.
+LOCK_HELD=1
 mkdir -p "$TMP"
 
 ctl() { ssh -n -o BatchMode=yes "$STANDBY_SSH" "sh ~/hakster-standby-ctl.sh $*"; }
