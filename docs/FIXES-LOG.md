@@ -152,3 +152,21 @@ took the lock releases it. A held run releases nothing.
 
 No model, route, provider order, rate, plan or allowance was changed by any entry above
 (§19.3, §22.4, §26).
+
+---
+
+### Memory bank — the same five fixes are in `~/.hakster/memories/banks` (11:47)
+
+Every entry above was also written into the TUI memory banks so the next session recalls it instead
+of re-deriving it (owner: "and to our mem bank"). Filed through the canonical writer
+`node scripts/memory-bank-add.cjs` — the same entry shape, 0.6 similarity dedup, 300 cap with the
+oldest archived rather than dropped:
+
+- **Lessons & Anti-patterns ×3** — the admin-dashboard stall (sync 7 MB read on the event loop +
+  one failed poll read as a restart, `37d0985`); the standby boot audit on a saturated spinning disk
+  (`0a0cd19`, `4b2554b`); the failover lock ownership and ctl exit status (`d2d46b3`, `b7f58d1`).
+- **Project Facts ×1** — the 114-name ticker rotation (`215eede`); at the 300 cap the oldest entry
+  was archived, not dropped.
+
+Then `node scripts/memory-bank-sync.cjs` unioned both boxes: **881 entries, `equal: true`,
+`drift.differs: false`, 6.1 s** (§53/§54). Nothing was deleted in either direction.
