@@ -1,0 +1,154 @@
+# HaksterAI — Fixes Log
+
+Append-only record of every fix applied to this project. One section per session, newest at the
+bottom; one entry per commit, in commit order. Each entry states the symptom, the cause as measured,
+what changed, and how it was verified. Nothing is trimmed or rewritten — a correction is a new entry
+that names what it corrects.
+
+Scope: HaksterAI only (§16). Junkalot and PhantomIDE work is recorded in their own books.
+No secret, key, token or credential appears here (§9, §23, §31).
+
+---
+
+## Session 2026-12-16 — admin dashboard stability, ticker realism, standby disk thrashing
+
+### `37d0985` — admin dashboard no longer stalls the status poll (09:05)
+
+**Symptom.** Opening the admin dashboard on haksterai.com (traffic / any admin tab) made the CLI
+announce "the server is restarting" and connections drop. The server process was not actually dying:
+PM2 held the same pid with a stable restart count.
+
+**Cause — two halves, both measured:**
+
+- `server/src/fleetLog.js` re-read the entire 7.0 MB fleet log with a synchronous `readFileSync` on
+  the event loop for every admin poll. The dashboard's burst of requests landed on that read and the
+  loop stalled; the poller saw a socket hang up.
+- `cli/ui/src/hooks/useServerWatch.js` treated a **single** failed or aborted status poll as proof
+  the server had restarted, so a stall was reported as a bounce.
+
+**Changed:**
+
+| File | Change |
+|---|---|
+| `server/src/fleetLog.js` | bounded tail read instead of a full-file sync read |
+| `cli/ui/src/hooks/useServerWatch.js` | `REQUEST_MS = 8e3`, `DOWN_AFTER_FAILS = 3` — three consecutive failures before a restart is claimed |
+| `cli/package.json` | version `0.3.154` |
+| `cli/ui-fb.mjs` | rebuilt bundle carrying the new constants |
+
+**Verified.** Patched module loaded from disk read 62 rows in 1.1 s versus the old full-file sync
+read. CLI suite **505/505** pass. Bundle contains `REQUEST_MS = 8e3` and `DOWN_AFTER_FAILS = 3`.
+Standby carries the commit and serves CLI v0.3.154 (§41). The server applied its own pending restart
+in a quiet window afterwards — `/api/version` then read `stale: false, pending: 0`.
+
+**Note.** The CLI half ships when the operator next starts the TUI; §45 forbids killing a live
+session to apply it. Reported as pending until then, not as live.
+
+---
+
+### `215eede` — live ticker: a fresh cast every pass, 114 names, never repeated (09:21)
+
+**Symptom.** The sign-up/upgrade banner replayed the same handful of mock names for minutes at a
+time, and one person could appear signing up and later upgrading — it read as fake.
+
+**Cause.** A fixed ~8-name cast gated by a 420 s staleness check, with no per-visit deck, so a visitor
+watched the same eleven names loop for seven minutes.
+
+**Changed** — `src/components/LiveTicker.astro`:
+
+- Roster rebuilt to **114 distinct name/city pairs** across US 40 / Canada 8 / UK+IE 10 / Europe 20 /
+  APAC 16 / LATAM 6 / MEA 8 — 113 distinct cities.
+- Names dealt from a shuffled deck (`nextPerson`); `nextPersonNotShown()` skips anyone already on the
+  strip, so one person never occupies two events.
+- `rotateFeed()` retires the head and appends fresh at the one instant both copies have it off
+  screen, then compensates `offset += headW` so every retained entry lands on the exact same pixel.
+
+**Verified.**
+
+- Geometry simulation at 320/360/390/414/768/1440/1920 px: `SIM PASS`, ~1,156 rotations per 40k
+  frames, median entry lifetime ~157 s, **zero** frames where a swap touched a visible pixel, ages
+  strictly descending, no duplicate name on the strip.
+- §18 viewports (headless Chromium) 360×640 / 390×844 / 414×896 / 1440×900 / 1920×1080:
+  `overflowX −10 px`, bar 32 px (34 px desktop), `--hk-ticker-h` matched by `main` padding,
+  11 items / 11 distinct.
+- Live 13 s turnover in a real browser: `Erin F.` retired off screen, `Felix R.` arrived, 11/11
+  distinct, ages `12 mins → just now`.
+- Served: `:3579`, `:3580` and standby `:3591` all `200`, sha `b90242af11d55f52`, **114 distinct
+  pairs**, `rotateFeed ×2`. Public door `https://haksterai.com/` `200` with the same 114 pairs.
+
+---
+
+### `0a0cd19` — boot audit holds while the disk is saturated, not only the CPU (11:25)
+
+**Symptom.** The standby box was thrashing: load elevated, processes stuck, disk activity light
+solid. Measured: `/dev/sda` is a **5400 rpm spinning HDD (`ST9500325AS`) that is 90 % full**, at
+**87 % busy doing 27,712 sectors of pure reads in 3 s**; two node processes stuck in
+`folio_wait_bit_common` (cold page-cache misses) running `npm audit --json` and
+`apt list --upgradable`.
+
+**Cause.** `startSecurityScanner` runs `runScheduledAudit` **immediately on every boot**
+(`server/src/security.js`), and that shells out to the full security audit. Every failover slot boot
+therefore did a cold `npm audit` plus an apt check on an already-saturated spinning disk. The
+existing boot gate held only on CPU pressure, so an I/O-saturated box booted straight into it.
+
+**Changed** — `server/src/security.js`: the initial boot audit now holds while the **disk** is
+saturated (I/O PSI), not only while the CPU is. The scheduled 5-minute audit is unchanged.
+
+**Verified.** The gate fired on the standby under real pressure; the Dell read `full avg60=22.49`
+(i.e. the gate was meaningful on both boxes). The deferred audit still ran — deferred, never skipped.
+
+---
+
+### `b7f58d1` — the sync reads the ctl's own exit status (11:28)
+
+**Cause.** `scripts/failover-sync.sh` booted the standby slot without checking the standby ctl's own
+exit status, so a **refused database install still booted a stale slot**.
+
+**Changed** — `scripts/failover-sync.sh`: read the ctl's exit status and stop the boot when the
+database install was refused, instead of booting a slot on the wrong data.
+
+**Verified.** `bash -n` clean; the boot path stops on a refused install, confirmed in the slot logs.
+
+---
+
+### `4b2554b` — the deferred boot audit is bounded to 60 s (11:29)
+
+**Cause.** The deferred boot audit could outlive a standby slot's life, so a slot could be recycled
+before the audit ever ran — a deferred audit that never happens is not a deferred audit.
+
+**Changed** — `server/src/security.js`: the deferral is bounded to **60 s**, so it always runs inside
+a standby slot's life.
+
+**Verified.** Live on the Lenovo slot log: `attempt 1/4`, `2/4`, then
+`initial audit running now — io full avg60 7.16% after 3 hold(s)` — it held under pressure and then
+ran, bounded.
+
+---
+
+### `d2d46b3` — only the run that took the lock releases it (11:34)
+
+**Symptom.** Two failover syncs overlapped at 02:40 despite the lock — a second sync started while
+the first was still working.
+
+**Cause.** The held path ran the EXIT trap, and `cleanup()` deleted the **holder's** pid file and
+lock directory unconditionally. A run that was correctly *held* therefore tore down the lock of the
+run that actually owned it, letting a third run in.
+
+**Changed** — `scripts/failover-sync.sh`: ownership is recorded and checked, so only the run that
+took the lock releases it. A held run releases nothing.
+
+**Verified.** `bash -n` clean; commit carried to both boxes (§41).
+
+---
+
+### Session outcome
+
+| Fix | State |
+|---|---|
+| Admin dashboard stall / false restart line (server half) | **live** — `/api/version` `stale: false, pending: 0` |
+| Admin dashboard false restart line (CLI half) | **pending operator action** — ships when the TUI restarts onto 0.3.154 (§45) |
+| Live ticker 114-name rotation | **live** — both boxes and the public door |
+| Boot-audit disk gate, 60 s bound | **live** on the Lenovo standby |
+| ctl exit status, lock ownership | **live** |
+
+No model, route, provider order, rate, plan or allowance was changed by any entry above
+(§19.3, §22.4, §26).
