@@ -56,19 +56,34 @@ function bankDir() {
 // label is read from the same ssh config the sync dials with, never a literal
 // that goes stale at the next lease (§71). Display only: the sync itself uses
 // the alias. HAKSTER_DELL_HOST / HAKSTER_MINT_HOST override.
+// The Dell's address lives in ~/.ssh/config.d/dell-host.conf so it can follow
+// the lease, and `Host dell` reaches it with Include. A plain HostName scan
+// stops at the alias and reports the stale literal, so Include is followed
+// here (bounded depth; included lines inherit the block they are pulled into,
+// exactly as ssh reads them).
 function sshAliasHost(alias) {
-  try {
-    let inBlock = false;
-    const cfg = fs.readFileSync(path.join(require('os').homedir(), '.ssh', 'config'), 'utf8');
+  const scan = (file, inBlock, depth) => {
+    if (depth > 4) return null;
+    let cfg;
+    try { cfg = fs.readFileSync(file, 'utf8'); } catch { return null; }
     for (const line of cfg.split(/\r?\n/)) {
       const host = line.match(/^\s*Host\s+(.+?)\s*$/i);
       if (host) { inBlock = host[1].trim().split(/\s+/).includes(alias); continue; }
       if (!inBlock) continue;
+      const inc = line.match(/^\s*Include\s+(.+?)\s*$/i);
+      if (inc) {
+        for (const p of inc[1].split(/\s+/)) {
+          const found = scan(p.replace(/^~(?=\/|$)/, require('os').homedir()), true, depth + 1);
+          if (found) return found;
+        }
+        continue;
+      }
       const hostName = line.match(/^\s*HostName\s+(\S+)/i);
       if (hostName) return hostName[1];
     }
-  } catch { /* no ssh config — fall through to the literal */ }
-  return null;
+    return null;
+  };
+  return scan(path.join(require('os').homedir(), '.ssh', 'config'), false, 0);
 }
 
 // The one peer that must carry the same banks: the other box. Adding a box

@@ -2846,19 +2846,35 @@ program
     // addresses are read from the same ssh config the fleet path dials with,
     // never a literal that goes stale at the next lease (§71: measured, not
     // remembered). HAKSTER_DELL_HOST / HAKSTER_MINT_HOST override.
+    //
+    // The Dell's address now lives in ~/.ssh/config.d/dell-host.conf so it can
+    // follow the lease, and `Host dell` reaches it with Include — a plain
+    // HostName scan would stop at the alias and report the stale literal, so
+    // Include is followed here (bounded depth; the included lines inherit the
+    // block they are pulled into, exactly as ssh reads them).
     const sshAliasHost = (alias) => {
-      try {
-        let inBlock = false;
-        const cfg = fs.readFileSync(path.join(require('os').homedir(), '.ssh', 'config'), 'utf8');
+      const scan = (file, inBlock, depth) => {
+        if (depth > 4) return null;
+        let cfg;
+        try { cfg = fs.readFileSync(file, 'utf8'); } catch { return null; }
         for (const line of cfg.split(/\r?\n/)) {
           const host = line.match(/^\s*Host\s+(.+?)\s*$/i);
           if (host) { inBlock = host[1].trim().split(/\s+/).includes(alias); continue; }
           if (!inBlock) continue;
+          const inc = line.match(/^\s*Include\s+(.+?)\s*$/i);
+          if (inc) {
+            for (const p of inc[1].split(/\s+/)) {
+              const found = scan(p.replace(/^~(?=\/|$)/, require('os').homedir()), true, depth + 1);
+              if (found) return found;
+            }
+            continue;
+          }
           const hostName = line.match(/^\s*HostName\s+(\S+)/i);
           if (hostName) return hostName[1];
         }
-      } catch { /* no ssh config — fall through to the literal */ }
-      return null;
+        return null;
+      };
+      return scan(path.join(require('os').homedir(), '.ssh', 'config'), false, 0);
     };
     // The app binds loopback on 3579; each box's LAN door is 3580 (Dell) / 3581 (Lenovo).
     const dellHost = process.env.HAKSTER_DELL_HOST || sshAliasHost('dell') || '10.0.0.187';
