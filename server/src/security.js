@@ -30,8 +30,14 @@ let _notifCallback = null; // set by index.js to push into WS/notif queue
 // saturated, is bounded, and always ends by running the audit — coverage is
 // deferred, never skipped.
 const IO_FULL_AVG60_GATE = 8; // % of the last minute with every task stalled on I/O
-const IO_INITIAL_RETRY_MS = 30 * 1000;
-const IO_INITIAL_MAX_RETRIES = 8; // ≤ 4 min, so it still lands before the first interval
+// The hold only has to clear the boot burst, and it must land before the slot is
+// replaced: a standby slot lives about 5 minutes. Measured decay on the standby,
+// 2026-12-16: io full avg10 27.41% at the boot, 4.74% at t+50s, 0.15% at t+100s, so
+// 60 s of nominal holding is past the burst. Timers slip on a stalled box, which is
+// why the bound is short - a 4-minute bound could outlive the slot and leave the
+// standby with no audit at all, a setback in coverage (§47.2).
+const IO_INITIAL_RETRY_MS = 15 * 1000;
+const IO_INITIAL_MAX_RETRIES = 4; // ≤ 60 s nominal, so it always lands inside the slot's life
 
 function execAsync(cmd, opts = {}) {
   return new Promise((resolve) => {
