@@ -176,15 +176,15 @@ const haksterBuildId = typeof __HAKSTER_BUILD_ID__ !== 'undefined' ? __HAKSTER_B
       /* ── responsive ── */
       @media (max-width:900px){
         .side .grp{display:none}
-        .shell{grid-template-columns:minmax(0,1fr);padding:8px 12px 30px;gap:12px}
+        .shell{grid-template-columns:minmax(0,1fr);padding:8px 20px 30px;gap:12px}
         .side{position:static;max-height:none;display:flex;gap:8px;overflow-x:auto;padding:8px;scrollbar-width:thin}
         .side h2{display:none}
         .labitem{flex:0 0 auto;white-space:nowrap;border:1px solid var(--line)}
         .labitem .nm{max-width:150px}
         .labitem .df{display:none}
-        #nav{height:auto;flex-wrap:wrap;padding:8px 12px;gap:8px}
+        #nav{height:auto;flex-wrap:wrap;padding:8px 20px;gap:8px}
         #nav .links{gap:12px;width:100%;justify-content:flex-start;padding-bottom:2px}
-        .hero{padding:18px 12px 8px}
+        .hero{padding:18px 20px 8px}
       }
       @media (max-width:420px){
         #nav .brand b{font-size:13px}
@@ -246,6 +246,75 @@ const haksterBuildId = typeof __HAKSTER_BUILD_ID__ !== 'undefined' ? __HAKSTER_B
       .flagwin .nextrow{display:flex;gap:8px;flex-wrap:wrap;margin-top:12px}
       .flagwin .nextrow .btn{font-size:12px;padding:8px 13px}
       @media (max-width:700px){.teach .tgrid{grid-template-columns:minmax(0,1fr)}}
+
+      /* ── Hakster Labs Pro — real, server-verified targets (2026-12-16) ── */
+      .labitem.pro .df{color:var(--green);border-color:#134e2e}
+      .labitem.locked{opacity:.6}
+      .labitem.locked .nm:after{content:' 🔒';font-size:10px}
+      .proband{display:flex;align-items:center;gap:8px;flex-wrap:wrap;justify-content:space-between;margin:18px 0 10px;padding:11px 13px;border:1px solid #134e2e;border-radius:11px;background:linear-gradient(180deg,#08130c,#070a09)}
+      .proband .pt{font-size:12.5px;font-weight:800;color:#b9f6d0;display:flex;align-items:center;gap:7px}
+      .proband .ps{font-size:11px;color:var(--muted);margin-top:2px;line-height:1.5}
+      .proband .tierpill{font-size:9.5px;font-weight:900;letter-spacing:.12em;text-transform:uppercase;padding:3px 9px;border-radius:999px;border:1px solid #1f7a48;color:var(--green);background:#00ff4110;white-space:nowrap}
+      .proband .tierpill.free{border-color:#4a3a10;color:var(--amber);background:#fbbf2410}
+      .tabbar{display:flex;gap:6px;flex-wrap:wrap;margin:16px 0 0;border-bottom:1px solid var(--line);padding-bottom:0}
+      .tabbar .tab{background:transparent;border:0;border-bottom:2px solid transparent;color:var(--muted);font-family:inherit;font-size:12px;font-weight:800;padding:9px 12px;cursor:pointer;border-radius:8px 8px 0 0;white-space:nowrap}
+      .tabbar .tab:hover{color:var(--txt);background:#0e0e18}
+      .tabbar .tab.on{color:var(--green);border-bottom-color:var(--green);background:#0a1710}
+      .tabpane{display:none;padding-top:14px}
+      .tabpane.on{display:block}
+      .objbox{margin-top:12px;border:1px solid #2a2450;border-left:3px solid var(--purple);background:#0b0917;border-radius:9px;padding:11px 13px;font-size:12.5px;line-height:1.6;color:#c6cdda}
+      .objbox b{color:#c4b5fd;display:block;font-size:9.5px;letter-spacing:.14em;text-transform:uppercase;margin-bottom:5px}
+      .console{margin-top:14px;border:1px solid var(--line);border-radius:12px;background:#08080f;overflow:hidden}
+      .console .chead{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;padding:9px 12px;border-bottom:1px solid var(--line);background:#0b0b14}
+      .console .chead .ct{font-size:10px;font-weight:900;letter-spacing:.14em;text-transform:uppercase;color:#8b7fb8}
+      .console .cbody{padding:12px}
+      .console .reqline{display:flex;gap:8px;flex-wrap:wrap;align-items:stretch;min-width:0}
+      .console select.m{flex:0 0 96px;background:#0c0c15;border:1px solid var(--line);border-radius:8px;color:var(--txt);font-family:inherit;font-size:12px;font-weight:800;padding:9px 8px;outline:none}
+      .console input.p{flex:1 1 220px;min-width:0;background:#0c0c15;border:1px solid var(--line);border-radius:8px;color:var(--txt);font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:12px;padding:9px 10px;outline:none}
+      .console textarea.b{width:100%;margin-top:8px;background:#0c0c15;border:1px solid var(--line);border-radius:8px;color:var(--txt);font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:12px;line-height:1.55;padding:9px 10px;outline:none;min-height:70px;resize:vertical}
+      .console select.m:focus,.console input.p:focus,.console textarea.b:focus{border-color:var(--purple);box-shadow:0 0 0 2px #7c3aed33}
+      .console .cfoot{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-top:10px}
+      .console .cfoot .hint{font-size:11px;color:var(--muted);line-height:1.45;flex:1 1 200px;min-width:0}
+      .starter{display:inline-flex;align-items:center;gap:6px;margin:0 6px 6px 0;background:#0e0e1c;border:1px solid #2c2550;color:#cfd6ff;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:11px;padding:5px 9px;border-radius:7px;cursor:pointer;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+      .starter:hover{border-color:#5b46b8;background:#151030;color:#fff}
+      .starter b{color:var(--green);font-weight:900}
+      .resp{margin-top:11px;border:1px solid var(--line);border-radius:9px;background:#050509;overflow:hidden}
+      .resp .rhead{display:flex;gap:9px;align-items:center;flex-wrap:wrap;padding:7px 11px;border-bottom:1px solid #12121d;font-size:11px;font-weight:800;color:var(--muted)}
+      .resp .rhead .code{padding:2px 8px;border-radius:999px;border:1px solid var(--line);font-family:inherit}
+      .resp .rhead .code.ok{color:var(--green);border-color:#134e2e;background:#00ff410d}
+      .resp .rhead .code.err{color:var(--red);border-color:#4a1515;background:#f8717110}
+      .resp .rhead .code.warn{color:var(--amber);border-color:#4a3a10;background:#fbbf2410}
+      .resp pre{margin:0;padding:11px;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:11.5px;line-height:1.55;color:#cdd5e3;white-space:pre-wrap;word-break:break-word;max-height:340px;overflow:auto}
+      .flagbox{margin-top:14px;border:1px solid #134e2e;border-radius:11px;background:#070f0a;padding:12px}
+      .flagbox .ft{font-size:9.5px;font-weight:900;letter-spacing:.14em;text-transform:uppercase;color:#6ee7b7;margin-bottom:8px}
+      .chatwrap{margin-top:12px;border:1px solid var(--line);border-radius:12px;background:#08080f;overflow:hidden}
+      .chatlog{max-height:min(48vh,460px);overflow-y:auto;overscroll-behavior:contain;padding:12px;display:flex;flex-direction:column;gap:9px}
+      .chatlog .msg{max-width:min(92%,640px);border:1px solid var(--line);border-radius:11px;padding:9px 12px;font-size:12.5px;line-height:1.6;white-space:pre-wrap;word-break:break-word}
+      .chatlog .msg.user{align-self:flex-end;background:#141029;border-color:#2c2550;color:#ded9ff}
+      .chatlog .msg.bot{align-self:flex-start;background:#0a0a12;color:#cdd5e3}
+      .chatlog .msg.bot.streaming:after{content:'▍';color:var(--green);animation:blink 1s steps(1) infinite}
+      @keyframes blink{50%{opacity:0}}
+      .chatlog .msg.err{align-self:stretch;max-width:100%;background:#170b0b;border-color:#4a1515;color:#fca5a5}
+      .chatlog .msg .who{display:block;font-size:9px;font-weight:900;letter-spacing:.12em;text-transform:uppercase;color:#6b7191;margin-bottom:4px}
+      .chatin{display:flex;gap:8px;padding:10px 12px;border-top:1px solid var(--line);background:#0b0b14;align-items:flex-end;flex-wrap:wrap}
+      .chatin textarea{flex:1 1 220px;min-width:0;background:#0c0c15;border:1px solid var(--line);border-radius:9px;color:var(--txt);font-family:inherit;font-size:12.5px;line-height:1.5;padding:9px 10px;outline:none;min-height:42px;max-height:130px;resize:vertical}
+      .chatin textarea:focus{border-color:var(--purple);box-shadow:0 0 0 2px #7c3aed33}
+      .chatin .meta{flex:1 1 100%;font-size:10.5px;color:var(--muted)}
+      .lockcard{margin-top:16px;border:1px solid #4a3a10;border-radius:12px;background:linear-gradient(180deg,#151005,#0b0a08);padding:20px 18px;text-align:center}
+      .lockcard .lk{font-size:26px;line-height:1}
+      .lockcard h3{margin-top:10px;font-size:15px}
+      .lockcard p{margin-top:7px;color:var(--muted);font-size:12.5px;line-height:1.6;max-width:520px;margin-left:auto;margin-right:auto}
+      .lockcard .btn{margin-top:14px;text-decoration:none;display:inline-block}
+      .noteadd{display:flex;gap:8px;margin-top:12px;flex-wrap:wrap}
+      .noteadd input{flex:1 1 240px;min-width:0;background:#0c0c15;border:1px solid var(--line);border-radius:8px;color:var(--txt);font-family:inherit;font-size:12px;padding:9px 10px;outline:none}
+      .noteadd input:focus{border-color:var(--purple)}
+      @media (max-width:520px){
+        .console select.m{flex:0 0 78px}
+        .console input.p{flex:1 1 100%}
+        .chatlog .msg{max-width:100%}
+        .proband{flex-direction:column;align-items:flex-start}
+        .tabbar .tab{flex:1 1 auto;text-align:center;padding:9px 8px}
+      }
     </style>
   </head>
   <body>
@@ -266,8 +335,10 @@ const haksterBuildId = typeof __HAKSTER_BUILD_ID__ !== 'undefined' ? __HAKSTER_B
 
     <section class="hero">
       <h1>Hakster <span class="g">Labs</span></h1>
-      <p>Interactive security simulations. Every target below is a fake app that runs entirely in your browser —
-        nothing is sent anywhere and no real system is touched. Break the simulated target, capture the flag, then read
+      <p>Interactive security simulations. The twelve targets in the main list are fake apps that run entirely in your
+        browser — nothing is sent anywhere and no real system is touched. The ten <b style="color:#a78bfa">Pro targets</b>
+        below them are different: real requests to live endpoints on our own API, where the server itself makes the
+        mistake and releases the flag. No third-party or production system is ever involved. Break the simulated target, capture the flag, then read
         <b style="color:#c4b5fd">how the bug works</b>, what it costs in the real world, and the exact code that prevents it.
         Each lab ships a <b style="color:#c4b5fd">payload library</b> — click one to load it, then fire it yourself.
         A <b style="color:#a78bfa">Burp Suite track</b> mirrors Proxy → Repeater → Intruder → Decoder using the payload
@@ -275,6 +346,7 @@ const haksterBuildId = typeof __HAKSTER_BUILD_ID__ !== 'undefined' ? __HAKSTER_B
       <div class="score">
         <div class="bar"><i id="score-bar"></i></div>
         <span class="lbl"><span id="score-done">0</span>/<span id="score-total">12</span> labs · <span class="pts" id="score-pts">0</span> pts</span>
+        <span class="lbl" id="score-pro" hidden></span>
         <button class="btn ghost" id="reset-all" style="padding:6px 10px;font-size:11px">Reset progress</button>
       </div>
     </section>
@@ -317,7 +389,11 @@ const haksterBuildId = typeof __HAKSTER_BUILD_ID__ !== 'undefined' ? __HAKSTER_B
             return res.json().catch(function () { return null; });
           })
           .then(function (data) {
-            if (data && data.user && !data.user.is_owner) window.location.replace('/build');
+            // Open to every signed-in account (2026-12-16). The browser labs are free;
+            // the ten server-verified Pro targets are gated by the same paid-plan line
+            // the CLI uses. A non-owner is no longer bounced to /build.
+            if (data && data.user) window.__labUser = data.user;
+            if (typeof window.__labApplyTier === 'function') window.__labApplyTier();
           })
           .catch(function () {});
       }, 1500);
@@ -1121,6 +1197,26 @@ const haksterBuildId = typeof __HAKSTER_BUILD_ID__ !== 'undefined' ? __HAKSTER_B
         document.getElementById('score-total').textContent = n;
         document.getElementById('score-pts').textContent = totalPoints();
         document.getElementById('score-bar').style.width = pct + '%';
+        // Pro targets carry their own points, so the free-lab figure alone would
+        // read as "nothing happened" after a real solve. Shown only once one of
+        // them is solved and the catalogue is known — never as a zero.
+        var proEl = document.getElementById('score-pro');
+        if (proEl) {
+          var pn = 0, pp = 0, ptot = 0;
+          if (typeof PRO !== 'undefined' && PRO && PRO.loaded && !PRO.failed && PRO.labs) {
+            for (var q = 0; q < PRO.labs.length; q++) {
+              if (PRO.solved[PRO.labs[q].id]) { pn++; pp += PRO.labs[q].points; }
+            }
+            ptot = (PRO.totals && PRO.totals.proPoints) || 0;
+          }
+          if (pn > 0) {
+            proEl.hidden = false;
+            proEl.innerHTML = '<span class="pts" style="color:var(--purple)">' + pn + '</span>/' +
+              PRO.labs.length + ' pro · ' + pp + (ptot ? '/' + ptot : '') + ' pts';
+          } else {
+            proEl.hidden = true;
+          }
+        }
         var side = document.getElementById('side');
         var items = side.querySelectorAll('.labitem');
         for (var i = 0; i < items.length; i++) {
@@ -1145,12 +1241,14 @@ const haksterBuildId = typeof __HAKSTER_BUILD_ID__ !== 'undefined' ? __HAKSTER_B
             '<span class="nm">' + esc(L.title) + '</span>' +
             '<span class="df ' + L.diff + '">' + L.diff + '</span></button>';
         }
+        html += '<div id="side-pro"></div>';
         side.innerHTML = html;
         var acadBtn = side.querySelector('#academy-open');
         if (acadBtn) acadBtn.addEventListener('click', renderAcademy);
         side.querySelectorAll('.labitem').forEach(function (b) {
           b.addEventListener('click', function () { openLab(b.getAttribute('data-id')); });
         });
+        paintSidePro();
         paintScore();
       }
 
@@ -1260,6 +1358,7 @@ const haksterBuildId = typeof __HAKSTER_BUILD_ID__ !== 'undefined' ? __HAKSTER_B
             '</button>';
         }
         html += '</div>';
+        html += '<div id="pro-wrap"></div>';
         main.innerHTML = html;
         main.querySelectorAll('.dcard').forEach(function (b) {
           b.addEventListener('click', function () { openLab(b.getAttribute('data-id')); });
@@ -1268,6 +1367,7 @@ const haksterBuildId = typeof __HAKSTER_BUILD_ID__ !== 'undefined' ? __HAKSTER_B
         if (da) da.addEventListener('click', renderAcademy);
         var dc = main.querySelector('#dash-continue');
         if (dc) dc.addEventListener('click', function () { openLab(nextId); });
+        paintProWrap();
       }
 
       /* ───────────────────────── lab view ───────────────────────── */
@@ -1407,9 +1507,707 @@ const haksterBuildId = typeof __HAKSTER_BUILD_ID__ !== 'undefined' ? __HAKSTER_B
         });
       }
 
+      /* ═══════════════════ Hakster Labs Pro — real, server-verified targets ═══════════════════ */
+      /* Ten genuine vulnerability classes, each running as a live endpoint on our own API
+         server (server/src/labs.js). Nothing is simulated in the browser: the request really
+         leaves, the server really makes the mistake, and only the server releases that
+         account's flag once it has recorded the solve. The free browser labs above are
+         unchanged. Pro is gated by the same paid-plan line the CLI uses — no new price. */
+      var PRO = {
+        labs: [], tier: '', pro: false, plan: '', solved: {},
+        loaded: false, failed: false, why: '', totals: { proPoints: 0 }
+      };
+
+      function pApi() { return window.location.port === '4321' ? 'http://localhost:3579' : ''; }
+
+      function pToken() {
+        try {
+          return localStorage.getItem('hakster_google_token') || localStorage.getItem('hakster_api_key') || '';
+        } catch (e) { return ''; }
+      }
+
+      function pHeaders(json) {
+        var h = { 'x-api-key': pToken() };
+        if (json) h['content-type'] = 'application/json';
+        return h;
+      }
+
+      function pReq(method, path, body, cb, extra) {
+        var h = pHeaders(!!body);
+        if (extra) {
+          for (var k in extra) {
+            if (Object.prototype.hasOwnProperty.call(extra, k)) h[k] = String(extra[k]);
+          }
+        }
+        var opts = { method: method, headers: h };
+        if (body) opts.body = typeof body === 'string' ? body : JSON.stringify(body);
+        fetch(pApi() + path, opts).then(function (r) {
+          return r.text().then(function (t) {
+            var j = null;
+            try { j = JSON.parse(t); } catch (e) { j = null; }
+            cb(null, r.status, j, t);
+          });
+        }).catch(function (e) { cb(e || new Error('network')); });
+      }
+
+      function proFind(id) {
+        for (var i = 0; i < PRO.labs.length; i++) if (PRO.labs[i].id === id) return PRO.labs[i];
+        return null;
+      }
+
+      function proMarkSolved(id, pts, repaintDash) {
+        if (!done[id]) { done[id] = { at: Date.now(), pro: true, points: pts || 0 }; saveProgress(); }
+        PRO.solved[id] = true;
+        paintScore();
+        paintSidePro();
+        if (repaintDash && document.getElementById('pro-wrap')) paintProWrap();
+      }
+
+      /* ── catalogue ── */
+      function loadCatalog(cb) {
+        pReq('GET', '/api/labs/catalog', null, function (err, status, data) {
+          if (err || !data || !data.ok) {
+            PRO.loaded = true;
+            PRO.failed = true;
+            PRO.why = err ? 'network' : (status === 404 ? 'pending' : (status === 401 ? 'signed-out' : 'unavailable'));
+            paintSidePro();
+            if (document.getElementById('pro-wrap')) paintProWrap();
+            if (cb) cb();
+            return;
+          }
+          PRO.labs = data.proLabs || [];
+          PRO.tier = data.tier || '';
+          PRO.pro = !!data.pro;
+          PRO.plan = data.plan || '';
+          PRO.totals = data.totals || { proPoints: 0 };
+          PRO.loaded = true;
+          PRO.failed = false;
+          PRO.why = '';
+          var sv = data.solved || [];
+          for (var i = 0; i < sv.length; i++) {
+            PRO.solved[sv[i].id] = true;
+            if (!done[sv[i].id] && proFind(sv[i].id)) {
+              done[sv[i].id] = { at: Date.parse(sv[i].at) || Date.now(), pro: true };
+            }
+          }
+          saveProgress();
+          paintScore();
+          paintSidePro();
+          if (document.getElementById('pro-wrap')) paintProWrap();
+          if (cb) cb();
+        });
+      }
+
+      /* Called by the auth gate once it knows who is signed in. */
+      window.__labApplyTier = function () { loadCatalog(); };
+
+      /* ── sidebar ── */
+      function paintSidePro() {
+        var host = document.getElementById('side-pro');
+        if (!host) return;
+        var html = '<div class="grp">Pro targets · server-verified</div>';
+        if (!PRO.loaded && !PRO.failed) {
+          html += '<div style="padding:6px 10px;font-size:11px;color:var(--muted)">Loading…</div>';
+        } else if (PRO.failed) {
+          html += '<div style="padding:6px 10px;font-size:11px;color:var(--muted);line-height:1.5">' +
+            (PRO.why === 'signed-out'
+              ? 'Sign in to see the Pro targets.'
+              : 'The Pro targets are staged on the server and appear after its next restart.') + '</div>';
+        } else {
+          for (var i = 0; i < PRO.labs.length; i++) {
+            var L = PRO.labs[i];
+            html += '<button class="labitem pro' + (L.locked ? ' locked' : '') + '" data-id="' + esc(L.id) + '" data-pro="1" type="button">' +
+              '<span class="dot">' + (PRO.solved[L.id] ? '✓' : '') + '</span>' +
+              '<span class="nm">' + esc(L.title) + '</span>' +
+              '<span class="df ' + esc(L.diff) + '">' + esc(L.diff) + '</span></button>';
+          }
+        }
+        host.innerHTML = html;
+        var btns = host.querySelectorAll('[data-pro]');
+        for (var b = 0; b < btns.length; b++) {
+          (function (el) {
+            el.addEventListener('click', function () { openProLab(el.getAttribute('data-id')); });
+          })(btns[b]);
+        }
+      }
+
+      /* ── dashboard band + cards ── */
+      function paintProWrap() {
+        var host = document.getElementById('pro-wrap');
+        if (!host) return;
+        if (!PRO.loaded && !PRO.failed) { host.innerHTML = ''; return; }
+        if (PRO.failed) {
+          host.innerHTML = '<div class="proband"><div><div class="pt">⚡ Pro targets — server-verified</div>' +
+            '<div class="ps">' + (PRO.why === 'signed-out'
+              ? 'Sign in to load the ten live targets.'
+              : 'These ten live targets are staged on the API server and fill in once it has restarted onto the new routes.') +
+            '</div></div><span class="tierpill free">' + (PRO.why === 'signed-out' ? 'signed out' : 'staged') + '</span></div>';
+          return;
+        }
+        var solvedN = 0, pts = 0;
+        for (var i = 0; i < PRO.labs.length; i++) {
+          if (PRO.solved[PRO.labs[i].id]) { solvedN++; pts += PRO.labs[i].points; }
+        }
+        var totalPts = PRO.totals.proPoints || 0;
+        var pill = PRO.pro
+          ? '<span class="tierpill">' + esc(PRO.tier === 'owner' ? 'owner · unlocked' : (PRO.plan || 'pro') + ' · unlocked') + '</span>'
+          : '<a class="btn" href="/plans" style="text-decoration:none;padding:7px 12px;font-size:11.5px">Unlock Pro →</a>';
+        var html = '<div class="proband"><div><div class="pt">⚡ Pro targets — the real things</div>' +
+          '<div class="ps">Ten vulnerability classes running as live endpoints on our own API. The request leaves your browser, the server makes the mistake, and the server releases the flag. ' +
+          solvedN + '/' + PRO.labs.length + ' solved · ' + pts + '/' + totalPts + ' pts</div></div>' + pill + '</div>';
+        html += '<div class="dash-grid">';
+        for (var j = 0; j < PRO.labs.length; j++) {
+          var L = PRO.labs[j];
+          html += '<button class="dcard" data-pro-id="' + esc(L.id) + '" type="button" style="text-align:left;font-family:inherit;color:inherit">' +
+            '<div class="top"><h3>' + esc(L.title) + '</h3>' + (PRO.solved[L.id] ? '<span class="donebadge">✓</span>' : '') + '</div>' +
+            '<div class="chips"><span class="chip ' + esc(L.diff) + '">' + esc(L.diff) + '</span>' +
+            '<span class="chip">' + esc(L.tag) + '</span>' +
+            (L.locked ? '<span class="chip" style="color:var(--amber);border-color:#4a3a10">🔒 pro</span>' : '') + '</div>' +
+            '<div class="sum">' + esc(L.summary) + '</div>' +
+            '<div class="foot"><span style="color:var(--muted)">' + L.points + ' pts · ' + esc(L.cwe) + '</span>' +
+            '<span style="color:var(--purple);font-weight:800">' + (L.locked ? 'Locked →' : 'Open →') + '</span></div>' +
+            '</button>';
+        }
+        html += '</div>';
+        host.innerHTML = html;
+        var cards = host.querySelectorAll('[data-pro-id]');
+        for (var c = 0; c < cards.length; c++) {
+          (function (el) {
+            el.addEventListener('click', function () { openProLab(el.getAttribute('data-pro-id')); });
+          })(cards[c]);
+        }
+      }
+
+      /* ── locked view ── */
+      function renderProLock(lab) {
+        currentId = null;
+        var main = document.getElementById('main');
+        main.innerHTML = '<div class="card">' +
+          '<div class="backbar"><button id="pro-back" type="button">← All labs</button>' +
+            '<span class="pts-badge">' + lab.points + ' pts</span></div>' +
+          '<div class="lab-head"><div><h2>' + esc(lab.title) + '</h2>' +
+            '<div class="chips"><span class="chip ' + esc(lab.diff) + '">' + esc(lab.diff) + '</span>' +
+            '<span class="chip">' + esc(lab.tag) + '</span>' +
+            '<span class="chip" style="color:var(--green);border-color:#134e2e">' + esc(lab.cwe) + '</span></div></div></div>' +
+          '<p class="lab-summary">' + esc(lab.summary) + '</p>' +
+          '<div class="lockcard"><div class="lk">🔒</div>' +
+            '<h3>This target is part of Hakster Labs Pro</h3>' +
+            '<p>Ten live, server-verified targets. A real request goes out, a live endpoint makes the mistake, and the flag is released only when the server records your solve. Every target carries its own lesson tab and its own tutor.</p>' +
+            '<p style="margin-top:8px;color:#a78bfa">Included with any paid plan — the same entitlement the CLI uses.</p>' +
+            '<a class="btn" href="/plans" style="margin-top:14px;text-decoration:none;display:inline-block;padding:9px 16px">See plans →</a>' +
+            '<div style="margin-top:12px"><button id="pro-back2" type="button" style="background:none;border:0;color:var(--muted);font-family:inherit;font-size:11.5px;cursor:pointer">← back to labs</button></div>' +
+          '</div></div>';
+        var b1 = main.querySelector('#pro-back'); if (b1) b1.addEventListener('click', renderDashboard);
+        var b2 = main.querySelector('#pro-back2'); if (b2) b2.addEventListener('click', renderDashboard);
+      }
+
+      /* ── the lab view: Target · Lesson · Tutor ── */
+      function openProLab(id) {
+        if (!PRO.loaded) {
+          if (PRO.failed) { loadCatalog(function () { openProLab(id); }); }
+          return;
+        }
+        var lab = proFind(id);
+        if (!lab) return;
+        if (lab.locked) return renderProLock(lab);
+        if (window.__labActiveCleanup) { try { window.__labActiveCleanup(); } catch (e) {} window.__labActiveCleanup = null; }
+        currentId = lab.id;
+
+        var main = document.getElementById('main');
+        var docs = lab.docs || [];
+        var methods = [];
+        for (var i = 0; i < docs.length; i++) {
+          if (methods.indexOf(docs[i].method) < 0) methods.push(docs[i].method);
+        }
+        if (!methods.length) methods.push('GET');
+        var docOpts = '';
+        for (var m = 0; m < methods.length; m++) {
+          docOpts += '<option value="' + esc(methods[m]) + '">' + esc(methods[m]) + '</option>';
+        }
+        var starters = '';
+        for (var s = 0; s < docs.length; s++) {
+          var lbl = docs[s].path.replace('/api/labs/pro/', '');
+          starters += '<button class="starter" type="button" data-doc="' + s + '"><b>' + esc(docs[s].method) + '</b> ' + esc(lbl) + '</button>';
+        }
+        var hintsHtml = '';
+        for (var h = 0; h < (lab.hints || []).length; h++) hintsHtml += '<li>' + lab.hints[h] + '</li>';
+        var LS = lab.lesson || {};
+
+        main.innerHTML = '<div class="card">' +
+          '<div class="backbar"><button id="pro-back" type="button">← All labs</button>' +
+            '<span class="pts-badge">' + lab.points + ' pts</span></div>' +
+          '<div class="lab-head"><div><h2>' + esc(lab.title) + '</h2>' +
+            '<div class="chips"><span class="chip ' + esc(lab.diff) + '">' + esc(lab.diff) + '</span>' +
+            '<span class="chip">' + esc(lab.tag) + '</span>' +
+            '<span class="chip" style="color:var(--green);border-color:#134e2e">' + esc(lab.cwe) + '</span>' +
+            '<span class="chip" style="color:var(--purple);border-color:#2c2550">live endpoint</span>' +
+            (PRO.solved[lab.id] ? '<span class="chip" style="color:var(--green);border-color:#134e2e">✓ solved</span>' : '') +
+            '</div></div></div>' +
+          '<p class="lab-summary">' + esc(lab.summary) + '</p>' +
+          '<div class="tabbar" id="pro-tabs">' +
+            '<button class="tab on" data-tab="target" type="button">🎯 Target</button>' +
+            '<button class="tab" data-tab="lesson" type="button">📚 Lesson</button>' +
+            '<button class="tab" data-tab="tutor" type="button">💬 Tutor</button>' +
+          '</div>' +
+          '<div class="tabpane on" data-pane="target">' +
+            '<div class="scenario">🧪 ' + (lab.scenario || '') + '</div>' +
+            '<div class="objbox"><b>Objective</b>' + esc(lab.objective || '') + '</div>' +
+            '<div class="console">' +
+              '<div class="chead"><span class="ct">Request console · ' + esc(lab.id) + '</span>' +
+                '<span style="font-size:10.5px;color:var(--muted)">sent to the live endpoint</span></div>' +
+              '<div class="cbody">' +
+                '<div style="margin-bottom:8px">' + starters + '</div>' +
+                '<div class="reqline">' +
+                  '<select class="m" id="pro-method">' + docOpts + '</select>' +
+                  '<input class="p" id="pro-path" spellcheck="false" autocomplete="off" placeholder="/api/labs/pro/…" />' +
+                '</div>' +
+                '<textarea class="b" id="pro-body" spellcheck="false" placeholder="request body (JSON) — leave empty for GET"></textarea>' +
+                '<div class="reqline" style="margin-top:8px">' +
+                  '<input class="p" id="pro-head" spellcheck="false" autocomplete="off" style="flex:1 1 100%" placeholder=\'extra headers (JSON, optional) — e.g. {"authorization":"Bearer …"}\' />' +
+                '</div>' +
+                '<div class="cfoot">' +
+                  '<button class="btn" id="pro-send" type="button">Send request</button>' +
+                  (lab.id === 'pro-race' ? '<button class="btn ghost" id="pro-burst" type="button">Burst ×4 at once</button>' : '') +
+                  '<span class="hint">The server answers with its real state. Nothing is faked in the browser.</span>' +
+                '</div>' +
+                '<div id="pro-resp"></div>' +
+              '</div>' +
+            '</div>' +
+            '<div class="flagbox" id="pro-flagbox"><div class="ft">🚩 Flag</div><div id="pro-flag-inner"></div></div>' +
+          '</div>' +
+          '<div class="tabpane" data-pane="lesson">' +
+            '<div class="teach">' +
+              '<h4>📚 How this bug works</h4>' +
+              '<div class="tgrid">' +
+                '<div class="tcell"><div class="lbl">' + esc(lab.cwe) + '</div><p>' + esc(LS.concept || '') + '</p></div>' +
+                '<div class="tcell"><div class="lbl">Real-world impact</div><p>' + esc(LS.impact || '') + '</p></div>' +
+              '</div>' +
+              '<details class="spoiler"><summary>🛡 How to fix it — the secure pattern</summary>' +
+                '<div class="fixpre">' + esc(LS.fix || '') + '</div></details>' +
+              '<div class="note">' + esc(LS.fixShort || '') + '</div>' +
+            '</div>' +
+            '<div class="hints"><button id="pro-hint-toggle" type="button">💡 Show hints</button>' +
+              '<ol id="pro-hint-list">' + hintsHtml + '</ol></div>' +
+            '<div class="console"><div class="chead"><span class="ct">Lab notebook</span>' +
+              '<span style="font-size:10.5px;color:var(--muted)">private to your account</span></div>' +
+              '<div class="cbody" id="pro-note-body"></div></div>' +
+          '</div>' +
+          '<div class="tabpane" data-pane="tutor">' +
+            '<div class="chatwrap"><div class="chatlog" id="pro-chat-log"></div>' +
+              '<div class="chatin">' +
+                '<textarea id="pro-chat-in" placeholder="Ask the tutor about this target — why the payload worked, how to spot it, how to fix it…"></textarea>' +
+                '<button class="btn" id="pro-chat-send" type="button">Send</button>' +
+                '<div class="meta" id="pro-chat-meta">Answers stream from our own model. Your flag is never sent to it.</div>' +
+              '</div>' +
+            '</div>' +
+          '</div>' +
+        '</div>';
+
+        proWire(lab, main);
+        proFlagArea(lab, main);
+        proNotes(lab, main);
+        proChatOpen(lab, main);
+        proCheckInstance(lab, main, true);
+        try {
+          var card = main.querySelector('.card');
+          if (card && window.innerWidth < 900) window.scrollTo(0, 0);
+          else if (card) card.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        } catch (e) {}
+        var items = document.querySelectorAll('.labitem');
+        for (var q = 0; q < items.length; q++) {
+          items[q].classList.toggle('active', items[q].getAttribute('data-id') === lab.id);
+        }
+      }
+
+      function proWire(lab, main) {
+        var back = main.querySelector('#pro-back');
+        if (back) back.addEventListener('click', renderDashboard);
+
+        var tabs = main.querySelectorAll('#pro-tabs .tab');
+        for (var i = 0; i < tabs.length; i++) {
+          (function (t) {
+            t.addEventListener('click', function () {
+              var name = t.getAttribute('data-tab');
+              for (var k = 0; k < tabs.length; k++) tabs[k].classList.toggle('on', tabs[k] === t);
+              var panes = main.querySelectorAll('.tabpane');
+              for (var p = 0; p < panes.length; p++) {
+                panes[p].classList.toggle('on', panes[p].getAttribute('data-pane') === name);
+              }
+              if (name === 'tutor') {
+                var ci = main.querySelector('#pro-chat-in');
+                if (ci) setTimeout(function () { try { ci.focus(); } catch (e) {} }, 40);
+              }
+            });
+          })(tabs[i]);
+        }
+
+        var starters = main.querySelectorAll('[data-doc]');
+        for (var s = 0; s < starters.length; s++) {
+          (function (el) {
+            el.addEventListener('click', function () {
+              var d = (lab.docs || [])[Number(el.getAttribute('data-doc'))];
+              if (!d) return;
+              var mEl = main.querySelector('#pro-method');
+              var pEl = main.querySelector('#pro-path');
+              var bEl = main.querySelector('#pro-body');
+              if (mEl) mEl.value = d.method;
+              if (pEl) pEl.value = d.path;
+              if (bEl) bEl.value = d.body || '';
+              if (pEl) { try { pEl.focus(); } catch (e) {} }
+            });
+          })(starters[s]);
+        }
+
+        var first = (lab.docs || [])[0];
+        if (first) {
+          var fm = main.querySelector('#pro-method'); if (fm) fm.value = first.method;
+          var fp = main.querySelector('#pro-path'); if (fp) fp.value = first.path;
+          var fb = main.querySelector('#pro-body'); if (fb) fb.value = first.body || '';
+        }
+
+        var send = main.querySelector('#pro-send');
+        if (send) send.addEventListener('click', function () { proFire(lab, main, false); });
+        var burst = main.querySelector('#pro-burst');
+        if (burst) burst.addEventListener('click', function () { proFire(lab, main, true); });
+
+        var ht = main.querySelector('#pro-hint-toggle');
+        if (ht) {
+          ht.addEventListener('click', function () {
+            var hl = main.querySelector('#pro-hint-list');
+            var on = hl.classList.toggle('show');
+            ht.textContent = on ? '🙈 Hide hints' : '💡 Show hints';
+          });
+        }
+      }
+
+      function proFire(lab, main, burst) {
+        var mEl = main.querySelector('#pro-method');
+        var pEl = main.querySelector('#pro-path');
+        var bEl = main.querySelector('#pro-body');
+        var hEl = main.querySelector('#pro-head');
+        var out = main.querySelector('#pro-resp');
+        if (!out) return;
+        var path = String(pEl ? pEl.value : '').trim();
+        if (!path) path = ((lab.docs || [])[0] || {}).path || '';
+        if (path.charAt(0) !== '/') path = '/' + path;
+        if (pEl) pEl.value = path;
+        var method = String(mEl ? mEl.value : 'GET').toUpperCase();
+        var body = String(bEl ? bEl.value : '').trim();
+        if (method === 'GET' || method === 'HEAD') body = '';
+        var extra = null;
+        var rawH = String(hEl ? hEl.value : '').trim();
+        if (rawH) {
+          try { extra = JSON.parse(rawH); } catch (e) { extra = null; }
+          if (!extra || typeof extra !== 'object') {
+            out.innerHTML = '<div class="resp"><div class="rhead"><span class="code err">headers</span>' +
+              '<span>Extra headers must be a JSON object.</span></div></div>';
+            return;
+          }
+        }
+        if (burst) return proBurst(lab, main, method, path, body, extra);
+        out.innerHTML = '<div class="resp"><div class="rhead"><span class="code warn">…</span>' +
+          '<span>' + esc(method) + ' ' + esc(path) + '</span></div>' +
+          '<pre>sending…</pre></div>';
+        pReq(method, path, body || null, function (err, status, data, text) {
+          proRenderResp(out, err, status, data, text);
+          proCheckInstance(lab, main, false);
+        }, extra);
+      }
+
+      function proBurst(lab, main, method, path, body, extra) {
+        var out = main.querySelector('#pro-resp');
+        var n = 4, left = n, rows = [];
+        out.innerHTML = '<div class="resp"><div class="rhead"><span class="code warn">burst</span>' +
+          '<span>' + n + ' requests in flight at once</span></div><pre id="pro-burst-pre">…</pre></div>';
+        for (var i = 0; i < n; i++) {
+          (function (k) {
+            pReq(method, path, body || null, function (err, status, data, text) {
+              rows[k] = err ? ('network error: ' + (err.message || '')) : (status + '  ' + String(text || '').replace(/\s+/g, ' ').slice(0, 170));
+              left--;
+              if (left === 0) {
+                var pre = out.querySelector('#pro-burst-pre');
+                if (pre) {
+                  var s = '';
+                  for (var j = 0; j < rows.length; j++) s += '#' + (j + 1) + '  ' + rows[j] + '\n';
+                  pre.textContent = s;
+                }
+                proCheckInstance(lab, main, false);
+              }
+            }, extra);
+          })(i);
+        }
+      }
+
+      function proRenderResp(out, err, status, data, text) {
+        if (err) {
+          out.innerHTML = '<div class="resp"><div class="rhead"><span class="code err">network</span>' +
+            '<span>' + esc(err.message || 'request failed') + '</span></div>' +
+            '<pre>The browser could not reach the API server. On the live site this always works; on a local preview it needs the server on :3579.</pre></div>';
+          return;
+        }
+        var pretty = text || '';
+        try { if (data) pretty = JSON.stringify(data, null, 2); } catch (e) {}
+        if (pretty.length > 6000) pretty = pretty.slice(0, 6000) + '\n… (truncated)';
+        var flagged = /HKS\{[^}\n]{1,120}\}/.test(pretty);
+        var cls = (status >= 200 && status < 300) ? 'ok' : (status >= 400 && status < 500 ? 'warn' : 'err');
+        out.innerHTML = '<div class="resp"><div class="rhead"><span class="code ' + cls + '">' + status + '</span>' +
+          '<span>' + (flagged ? '🚩 a flag is in this response' : 'response') + '</span></div>' +
+          '<pre>' + esc(pretty) + '</pre></div>';
+      }
+
+      /* Ask the server whether this account has solved the target yet. The flag only
+         comes back once the server itself recorded the solve — never before. */
+      function proCheckInstance(lab, main, quiet) {
+        pReq('GET', '/api/labs/instance/' + encodeURIComponent(lab.id), null, function (err, status, data) {
+          if (err || !data || !data.ok) return;
+          if (data.solved) {
+            proMarkSolved(lab.id, lab.points, false);
+            proRevealFlag(main, data.flag);
+          } else if (quiet) {
+            proFlagArea(lab, main);
+          }
+        });
+      }
+
+      function proRevealFlag(main, flag) {
+        var inner = main.querySelector('#pro-flag-inner');
+        if (!inner) return;
+        inner.innerHTML = '<div style="font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:13px;color:var(--green);word-break:break-all">' +
+          (flag ? esc(flag) : 'solved — recorded on your account') + '</div>' +
+          '<div style="margin-top:6px;font-size:11px;color:var(--muted)">Recorded server-side against your account, so it counts even if you reload or switch device.</div>';
+      }
+
+      function proFlagArea(lab, main) {
+        var inner = main.querySelector('#pro-flag-inner');
+        if (!inner) return;
+        if (PRO.solved[lab.id]) return proCheckInstance(lab, main, false);
+        inner.innerHTML = '<div class="noteadd">' +
+          '<input id="pro-flag-input" placeholder="HKS{…}" spellcheck="false" autocomplete="off" />' +
+          '<button class="btn" id="pro-flag-send" type="button">Verify flag</button></div>' +
+          '<div id="pro-flag-msg" style="margin-top:8px;font-size:11px;color:var(--muted)">The target scores the solve the moment you pull it off. You can also paste the flag you captured.</div>';
+        var btn = main.querySelector('#pro-flag-send');
+        var inp = main.querySelector('#pro-flag-input');
+        if (btn) btn.addEventListener('click', function () { proSubmitFlag(lab, main); });
+        if (inp) inp.addEventListener('keydown', function (e) { if (e.key === 'Enter') { e.preventDefault(); proSubmitFlag(lab, main); } });
+      }
+
+      function proSubmitFlag(lab, main) {
+        var inp = main.querySelector('#pro-flag-input');
+        var msg = main.querySelector('#pro-flag-msg');
+        if (!inp) return;
+        var v = String(inp.value || '').trim();
+        if (!v) {
+          if (msg) { msg.textContent = 'Paste the flag first.'; msg.style.color = 'var(--amber)'; }
+          return;
+        }
+        if (msg) { msg.textContent = 'Checking…'; msg.style.color = 'var(--muted)'; }
+        pReq('POST', '/api/labs/flag', { labId: lab.id, flag: v }, function (err, status, data) {
+          if (err) {
+            if (msg) { msg.textContent = 'Network error — try again.'; msg.style.color = 'var(--red)'; }
+            return;
+          }
+          if (status === 402) {
+            if (msg) { msg.textContent = (data && data.error) || 'Hakster Labs Pro is required.'; msg.style.color = 'var(--amber)'; }
+            return;
+          }
+          if (data && data.correct) {
+            proMarkSolved(lab.id, data.points || lab.points, false);
+            proRevealFlag(main, v);
+            return;
+          }
+          if (msg) { msg.textContent = 'That flag is not right for this target.'; msg.style.color = 'var(--red)'; }
+        });
+      }
+
+      /* ── tutor chat (SSE) ── */
+      function proChatOpen(lab, main) {
+        var log = main.querySelector('#pro-chat-log');
+        var meta = main.querySelector('#pro-chat-meta');
+        var input = main.querySelector('#pro-chat-in');
+        var send = main.querySelector('#pro-chat-send');
+        if (!log || !input || !send) return;
+        var busy = false;
+
+        function bubble(role, text) {
+          var d = document.createElement('div');
+          d.className = 'msg ' + role;
+          var who = document.createElement('span');
+          who.className = 'who';
+          who.textContent = role === 'user' ? 'you' : 'tutor';
+          d.appendChild(who);
+          var body = document.createElement('span');
+          body.textContent = text || '';
+          d.appendChild(body);
+          log.appendChild(d);
+          log.scrollTop = log.scrollHeight;
+          return body;
+        }
+
+        function finish(body, already) {
+          var d = body.parentNode;
+          d.classList.remove('streaming');
+          if (!already && !d.classList.contains('err') && !String(body.textContent || '').trim()) {
+            d.classList.add('err');
+            body.textContent = 'The tutor returned nothing. Try again.';
+          }
+          busy = false;
+          send.disabled = false;
+          if (meta) meta.textContent = 'Answers stream from our own model. Your flag is never sent to it.';
+        }
+
+        function doSend() {
+          var text = String(input.value || '').trim();
+          if (!text || busy) return;
+          input.value = '';
+          bubble('user', text);
+          var body = bubble('bot', '');
+          body.parentNode.classList.add('streaming');
+          busy = true;
+          send.disabled = true;
+          if (meta) meta.textContent = 'Thinking…';
+
+          fetch(pApi() + '/api/labs/chat', {
+            method: 'POST',
+            headers: pHeaders(true),
+            body: JSON.stringify({ labId: lab.id, message: text })
+          }).then(function (res) {
+            if (!res.ok) {
+              return res.text().then(function (t) {
+                var j = null;
+                try { j = JSON.parse(t); } catch (e) {}
+                var d = body.parentNode;
+                d.classList.remove('streaming');
+                d.className = 'msg err';
+                if (res.status === 402) {
+                  body.textContent = ((j && j.error) || 'Hakster Labs Pro is required for the tutor on this target.') + ' Upgrade at /plans.';
+                  if (meta) meta.textContent = 'Tutor locked on the free tier';
+                } else if (res.status === 429) {
+                  body.textContent = ((j && j.note) || 'Your tutor limit is used up for today.') +
+                    (j && j.limit ? '  (' + j.used + '/' + j.limit + ')' : '');
+                  if (meta) meta.textContent = 'Daily tutor limit reached';
+                } else {
+                  body.textContent = (j && j.error) || ('Tutor error ' + res.status);
+                  if (meta) meta.textContent = 'Tutor unavailable';
+                }
+                busy = false;
+                send.disabled = false;
+              });
+            }
+            if (!res.body || !res.body.getReader) {
+              return res.text().then(function (t) { body.textContent = t; finish(body, false); });
+            }
+            var reader = res.body.getReader();
+            var dec = new TextDecoder();
+            var buf = '';
+            function pump() {
+              return reader.read().then(function (r) {
+                if (r.done) { finish(body, false); return; }
+                buf += dec.decode(r.value, { stream: true });
+                var parts = buf.split('\n\n');
+                buf = parts.pop();
+                for (var i = 0; i < parts.length; i++) {
+                  var lines = parts[i].split('\n');
+                  for (var k = 0; k < lines.length; k++) {
+                    var ln = lines[k];
+                    if (ln.indexOf('data:') !== 0) continue;
+                    var raw = ln.slice(5).trim();
+                    if (!raw || raw === '[DONE]') continue;
+                    var ev = null;
+                    try { ev = JSON.parse(raw); } catch (e) { continue; }
+                    if (ev.type === 'delta' && typeof ev.content === 'string') {
+                      body.textContent += ev.content;
+                      log.scrollTop = log.scrollHeight;
+                    } else if (ev.type === 'error') {
+                      body.parentNode.classList.remove('streaming');
+                      body.parentNode.className = 'msg err';
+                      body.textContent = ev.error || 'Tutor error';
+                    }
+                  }
+                }
+                return pump();
+              });
+            }
+            return pump();
+          }).catch(function (e) {
+            var d = body.parentNode;
+            d.classList.remove('streaming');
+            d.className = 'msg err';
+            body.textContent = 'Tutor request failed: ' + (e && e.message ? e.message : 'network');
+            finish(body, true);
+          });
+        }
+
+        send.addEventListener('click', doSend);
+        input.addEventListener('keydown', function (e) {
+          if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); doSend(); }
+        });
+
+        pReq('GET', '/api/labs/chat?labId=' + encodeURIComponent(lab.id), null, function (err, status, data) {
+          if (err || !data || !data.ok) {
+            bubble('bot', 'Hi — I know this target and its lesson, but I will never hand you the flag. Ask me what the endpoint trusts, or what a payload is doing.');
+            return;
+          }
+          var msgs = data.messages || [];
+          for (var i = 0; i < msgs.length; i++) {
+            bubble(msgs[i].role === 'user' ? 'user' : 'bot', msgs[i].body);
+          }
+          if (!msgs.length) {
+            bubble('bot', 'Hi — I know this target and its lesson, but I will never hand you the flag. Ask me what the endpoint trusts, or what a payload is doing.');
+          }
+          log.scrollTop = log.scrollHeight;
+        });
+      }
+
+      /* ── notebook ── */
+      function proNotes(lab, main) {
+        var host = main.querySelector('#pro-note-body');
+        if (!host) return;
+        host.innerHTML = '<div style="padding-bottom:8px;font-size:11.5px;color:var(--muted)">Private notes for this target — saved to your account.</div>' +
+          '<div class="noteadd"><input id="pro-note-in" placeholder="What did you learn here?" autocomplete="off" />' +
+          '<button class="btn ghost" id="pro-note-save" type="button">Save note</button></div>' +
+          '<div id="pro-note-list" style="margin-top:10px;display:flex;flex-direction:column;gap:6px"></div>';
+        var list = host.querySelector('#pro-note-list');
+        var inp = host.querySelector('#pro-note-in');
+        var btn = host.querySelector('#pro-note-save');
+        function row(text) {
+          var d = document.createElement('div');
+          d.style.cssText = 'border:1px solid var(--line);border-radius:8px;padding:8px 10px;font-size:11.5px;color:#c6cdda;background:#0b0b14;word-break:break-word';
+          d.textContent = text;
+          return d;
+        }
+        function render(notes) {
+          list.innerHTML = '';
+          if (!notes.length) {
+            var e = document.createElement('div');
+            e.style.cssText = 'font-size:11px;color:var(--muted)';
+            e.textContent = 'No notes yet.';
+            list.appendChild(e);
+            return;
+          }
+          for (var i = 0; i < notes.length; i++) list.appendChild(row(notes[i].body));
+        }
+        pReq('GET', '/api/labs/notes', null, function (err, status, data) {
+          if (err || !data || !data.ok) { render([]); return; }
+          var mine = (data.notes || []).filter(function (n) { return n.lab_id === lab.id; });
+          render(mine);
+        });
+        if (btn) btn.addEventListener('click', function () {
+          var v = String(inp.value || '').trim();
+          if (!v) return;
+          pReq('POST', '/api/labs/note', { labId: lab.id, body: v }, function (err, status, data) {
+            if (err || !data || !data.ok) return;
+            inp.value = '';
+            if (list.firstChild && list.firstChild.style && list.firstChild.style.color) list.innerHTML = '';
+            list.insertBefore(row(v), list.firstChild);
+          });
+        });
+      }
+
+
       /* ───────────────────────── boot ───────────────────────── */
       buildSidebar();
       renderDashboard();
+      loadCatalog();
       document.getElementById('reset-all').addEventListener('click', function () {
         done = {}; saveProgress(); paintScore();
         if (currentId) openLab(currentId); else renderDashboard();

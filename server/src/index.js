@@ -5361,6 +5361,29 @@ try { metaAgent.mountMetaAgent(app, { requireOwner, catalog: () => PRICING_CATAL
 // Memecoin terminal routes — owner-only (requireOwnerForbidden: 403 to every
 // stranger, §34). DexScreener reads, Jupiter quotes, local watch/positions book.
 try { memecoins.mount(app, { requireOwnerForbidden }); } catch (e) { console.warn('  ⚠ memecoins routes failed to mount:', e.message); }
+// ── Hakster Labs — the real, server-verified training targets (2026-12-16:
+// "finish building the hack lab for users to use paid and free but want real
+// deal labs lessons added by chat tabs that have real challenges").
+// Free accounts keep the 11 browser simulations plus a short daily tutor
+// preview; a paid plan opens the pro targets. Every pro lab is a genuine
+// vulnerability class solved by exploiting the server, implemented entirely in
+// process: a virtual filesystem, a four-command virtual shell, a simulated
+// metadata service and a lab-only SQL table. Nothing execs on the host, nothing
+// reaches the network, and no flag ever leaves this module before the server
+// has recorded the solve. Recording only — nothing here bills, charges or moves
+// a model, route, rate or plan (§19, §22, §26).
+try {
+  const labs = require('./labs');
+  const mountInfo = labs.mount(app, {
+    requireSignedIn,
+    isOwnerUser,
+    cliEntitlementState,
+    getDb,
+    providers: { chatStream },
+    getHaksterModelConfig,
+  });
+  console.log('  ✓ labs routes mounted (' + mountInfo.PRO_LABS.length + ' pro targets, ' + mountInfo.FREE_LABS.length + ' free labs)');
+} catch (e) { console.warn('  ⚠ labs routes failed to mount:', e.message); }
 // ── Wallet — read-only EVM balances for the owner's MetaMask (2026-12-05:
 // "we need it wired to my meta mask wallet"). Owner-only (§34). The browser
 // holds the wallet and does the signing; this box only asks a public RPC what

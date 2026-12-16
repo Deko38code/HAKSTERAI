@@ -2877,10 +2877,12 @@ const haksterBuildId = typeof __HAKSTER_BUILD_ID__ !== 'undefined' ? __HAKSTER_B
             })
             .catch(() => { window.location.href = '/'; });
         }
-        // Owner-only pages: Terminal, Hack Lab, Command Center. Signed-in
-        // non-owners land in the chat UI; anonymous users are already
-        // redirected above.
-        const ownerPaths = ['/terminal', '/hack', '/commands', '/cockpit', '/dashboard', '/labs', '/portal', '/hakterm'];
+        // Owner-only pages: Terminal, Command Center. Signed-in non-owners
+        // land in the chat UI; anonymous users are already redirected above.
+        // /labs is open to every signed-in account as of 2026-12-16 — the
+        // browser labs are free and the ten server-verified Pro targets are
+        // gated by the paid-plan line inside the page itself, not here.
+        const ownerPaths = ['/terminal', '/hack', '/commands', '/cockpit', '/dashboard', '/portal', '/hakterm'];
         const normPath = path.replace(/\/+$/, '') || '/';
         if (ownerPaths.includes(normPath)) {
           if (!token) return; // auth gate above handled it

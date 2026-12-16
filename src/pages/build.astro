@@ -26,13 +26,17 @@ import Layout from '../layouts/Layout.astro';
       <button type="button" id="hakster-rail-plugins" class="hakster-rail-btn" title="Plugins" aria-label="Plugins" aria-expanded="false">
         <svg class="h-[18px] w-[18px]" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M9 3v5M15 3v5M7 8h10v3a5 5 0 0 1-10 0V8Z"/><path stroke-linecap="round" d="M12 16v5"/></svg>
       </button>
-      <!-- Labs (owner only, added 2026-12-13). The chat page gets its own entry
-           to the HaksterAI Labs / Security Center. It is hidden by default and
-           revealed only after /api/auth/me confirms the owner inside
-           gateOwnerOnlyPanels() below — a normal user, or a failed lookup,
-           never sees it (fail-closed). -->
+      <!-- Labs (added 2026-12-13; opened to every signed-in account
+           2026-12-16 at the owner's direction: "for users to use paid and
+           free"). The chat page gets its own entry to the HaksterAI Labs /
+           Security Center. The wrap is hidden until /api/auth/me confirms a
+           signed-in user, and revealLabs() inside gateOwnerOnlyPanels() below
+           re-reveals these two ids only — every other shell control stays
+           owner-only and a failed lookup shows nothing (fail-closed). The
+           twelve browser labs are free; the ten live Pro targets are gated
+           inside /labs by the paid-plan line. -->
       <div id="hakster-rail-labs-wrap" class="hidden" data-owner-only data-owner-strict>
-        <button type="button" id="hakster-rail-labs" class="hakster-rail-btn" title="Labs — owner only" aria-label="Labs">
+        <button type="button" id="hakster-rail-labs" class="hakster-rail-btn" title="Labs — free labs + Pro targets" aria-label="Labs">
           <svg class="h-[18px] w-[18px]" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M9 3h6M10 3v5.5L5.2 17a2 2 0 0 0 1.8 3h10a2 2 0 0 0 1.8-3L14 8.5V3"/><path stroke-linecap="round" d="M7.5 14h9"/></svg>
         </button>
       </div>
@@ -194,12 +198,13 @@ import Layout from '../layouts/Layout.astro';
           <span id="sidebar-google-name" class="text-xs text-white/70 truncate">—</span>
           <button id="sidebar-google-logout" class="ml-auto text-[10px] text-white/30 hover:text-[#ef4444] transition">Logout</button>
         </div>
-        <!-- Labs (owner only, added 2026-12-13) — the phone-reachable twin of the
-             rail entry, behind the same fail-closed owner gate. -->
+        <!-- Labs (added 2026-12-13, opened to signed-in accounts 2026-12-16) —
+             the phone-reachable twin of the rail entry, revealed by the same
+             revealLabs() call; every other control here stays owner-only. -->
         <div id="sidebar-labs-wrap" class="hidden mb-2" data-owner-only data-owner-strict>
           <a href="/labs" class="flex items-center justify-center gap-2 rounded-lg border border-[#7c3aed]/40 bg-[#7c3aed]/10 px-3 py-2 text-xs font-semibold text-[#c4b5fd] hover:bg-[#7c3aed]/20 hover:border-[#7c3aed]/60 transition">
             🧪 Labs
-            <span class="rounded bg-[#7c3aed]/25 px-1.5 py-0.5 text-[9px] font-bold uppercase tracking-wider text-[#a78bfa]">owner</span>
+            <span class="rounded bg-[#7c3aed]/25 px-1.5 py-0.5 text-[9px] font-bold uppercase tracking-wider text-[#a78bfa]">free + pro</span>
           </a>
         </div>
         <div class="flex items-center justify-between">
@@ -5686,13 +5691,22 @@ import Layout from '../layouts/Layout.astro';
         .then((res) => res.ok ? res.json() : null)
         .then((data) => {
           const isOwner = Boolean(data?.user?.is_owner) || data?.user?.role === 'admin';
-          // The Labs entries are the owner's alone: is_owner only, never a
-          // broader admin role (§34 — nothing points a non-owner at the lab).
-          const strictOwner = Boolean(data?.user?.is_owner);
-          if (!isOwner) { hideAll(); return; }
+          // The Labs entries are open to every signed-in account as of
+          // 2026-12-16 (owner: "for users to use paid and free"). The browser
+          // labs are free and the ten server-verified Pro targets are gated
+          // inside /labs by the paid-plan line, so pointing a signed-in user
+          // at /labs is no longer an admin clue (§34 covers the shell, not a
+          // public learning surface). Every other control stays fail-closed.
+          const revealLabs = () => {
+            if (!data?.user) return;
+            ['hakster-rail-labs-wrap', 'sidebar-labs-wrap'].forEach((id) => {
+              document.getElementById(id)?.classList.remove('hidden');
+            });
+          };
+          if (!isOwner) { hideAll(); revealLabs(); return; }
           OWNER_ONLY_IDS.forEach((id) => document.getElementById(id)?.classList.remove('hidden'));
           document.querySelectorAll('[data-owner-only]').forEach((el) => el.classList.remove('hidden'));
-          document.querySelectorAll('[data-owner-strict]').forEach((el) => el.classList.toggle('hidden', !strictOwner));
+          document.querySelectorAll('[data-owner-strict]').forEach((el) => el.classList.toggle('hidden', !data?.user?.is_owner));
         })
         .catch(() => { hideAll(); /* fail-closed: keep every shell control hidden */ });
     })();
@@ -5762,8 +5776,10 @@ import Layout from '../layouts/Layout.astro';
         setDrawer(false);
       });
 
-      // Labs entry (owner only, added 2026-12-13) — navigates to the Labs page.
-      // The wrapper is shown by gateOwnerOnlyPanels() only for the owner.
+      // Labs entry (added 2026-12-13, opened to signed-in accounts 2026-12-16)
+      // — navigates to the Labs page. The wrapper is shown by
+      // gateOwnerOnlyPanels() for any signed-in user; the Pro targets inside
+      // enforce the paid-plan line themselves.
       rail.querySelector('#hakster-rail-labs')?.addEventListener('click', () => { window.location.href = '/labs'; });
 
       rail.querySelector('#hakster-rail-more')?.addEventListener('click', () => {
