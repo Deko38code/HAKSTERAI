@@ -88,3 +88,8 @@ CRUSH.md
 
 # Abel roleplay session transcripts (scripts/abel.mjs --save)
 outputs/abel-sessions/
+
+# winner-watch daily briefs — rewritten every pass by the server's scheduler
+# (server/src/winnerWatchScheduler.js, 30 min), so they are state, not source.
+# The append-only record is data/winner-watch/ (covered by `data/`).
+outputs/winner-watch-*.md
