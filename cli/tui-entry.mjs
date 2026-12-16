@@ -46,6 +46,18 @@ if (!process.env.HAKSTER_API_KEY || !process.env.HAKSTER_API_URL) {
   }
 }
 
+// The vault's keys (~/.secrets.env) are env the TUI's own lanes read. Loaded
+// before the bundle is imported, so a key saved in an earlier session is
+// available from the first turn without relying on the operator's shell. A
+// value is never printed — the loader answers counts and names only (§9, §23).
+try {
+  const secretsMod = await import('./src/secret-env.js');
+  const loader = secretsMod && typeof secretsMod.loadSecretsIntoEnv === 'function'
+    ? secretsMod
+    : secretsMod && secretsMod.default;
+  if (loader && typeof loader.loadSecretsIntoEnv === 'function') loader.loadSecretsIntoEnv();
+} catch { /* no secrets file, or an unreadable one — run as before */ }
+
 // Update on launch: if an earlier session downloaded and verified a newer CLI,
 // swap it in before the bundle is imported, so this session runs the new code
 // (the Claude Code model: update in-session, apply on restart). The import is

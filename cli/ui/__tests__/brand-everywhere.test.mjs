@@ -28,6 +28,7 @@ const read = (...p) => fs.readFileSync(path.join(here, '..', ...p), 'utf8');
 const OPENED_SURFACES = [
   ['components/ApprovalPrompt.jsx', 'the dangerous-command / sudo gate'],
   ['components/DangerPasswordPrompt.jsx', 'the approval-password window'],
+  ['components/VaultScreen.jsx', 'the /vault full-screen overlay'],
   ['components/CatalogPopout.jsx', 'the /menu popout'],
   ['components/MenuPalette.jsx', 'the menu palette'],
   ['components/McpView.jsx', '/mcp'],

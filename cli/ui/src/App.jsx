@@ -10,7 +10,9 @@ import DangerPasswordPrompt from './components/DangerPasswordPrompt.jsx';
 import { selectionText } from './utils/selection.js';
 import { clearDangerPassword, dangerPasswordState, setDangerPassword } from './utils/danger-password.js';
 import SecretPrompt from './components/SecretPrompt.jsx';
-import { secretsState, setSecret } from './utils/secrets.js';
+import VaultScreen from './components/VaultScreen.jsx';
+import { secretsState, secretSlots, setSecret } from './utils/secrets.js';
+import { applySecretToEnv } from '../../src/secret-env.js';
 import Composer from './components/Composer.jsx';
 import GridLayout from './components/GridLayout.jsx';
 import GridPanel, { Cell, Meter, Spark } from './components/GridPanel.jsx';
@@ -335,6 +337,11 @@ export default function App({ version = '0.1.0' }) {
   // the same format `~/bin/secret-add` uses. `null` closed, `{ name }` open
   // (an empty name starts at the field, a name skips straight to the value).
   const [secretSetup, setSecretSetup] = useState(null);
+  // `/vault` — the full-screen overlay: one menu for the approval password and
+  // every API key on this box. `null` closed; `{ idx }` open at that row. It is
+  // what makes entering a key work in a Guake drop-down, where the old inline
+  // boxes were pushed off the bottom of a short terminal (owner, 2026-12-16).
+  const [vaultMenu, setVaultMenu] = useState(null);
   // The Lab views: our live scripts (with the OMP snapshot compare window) and
   // the sub-agent squad. Both are read from real state — the checkout and the
   // server's own /api/agent/mcp-status.
@@ -1141,6 +1148,15 @@ export default function App({ version = '0.1.0' }) {
         showNotice(`◆ password set · ${s.length} chars · from ${s.source === 'env' ? 'HAKSTER_DANGER_PASSWORD' : '~/.hakster/config.json'} · /danger to change · /danger clear to remove · /danger status`);
         return;
       }
+      case '/vault': {
+        // The full-screen vault (owner, 2026-12-16): passwords and API keys
+        // entered over the whole terminal instead of in a box under the
+        // transcript. It is the same intake as `~/bin/secret-add` — same file,
+        // same format, mode 600 — and it never shows a value.
+        setView('chat');
+        setVaultMenu({ idx: 0 });
+        return;
+      }
       case '/secret': {
         // Pasting an API key from inside the CLI instead of a second terminal.
         // `~/bin/secret-add` prompts with hidden input through a real TTY, so it
@@ -1176,7 +1192,7 @@ export default function App({ version = '0.1.0' }) {
         showNotice('transcript cleared · steer queue emptied');
         return;
       case '/help':
-        showNotice('keys: tab focus · shift+tab auto mode · pgup/pgdn scroll · ^P catalog · h handoff · d dashboard · v monitor · m models · s scripts · g squad · u usage · c clear · q quit · esc stop — commands: /menu /model /auto /graphics /mcp /handoff /ports /attach /dashboard /monitor /scripts /squad /usage /debug /status /update /settings /danger /secret /recap /quickskill /abel /clear /quit · abel (bare) starts Abel');
+        showNotice('keys: tab focus · shift+tab auto mode · pgup/pgdn scroll · ^P catalog · h handoff · d dashboard · v monitor · m models · s scripts · g squad · u usage · c clear · q quit · esc stop — commands: /menu /model /auto /graphics /mcp /handoff /ports /attach /dashboard /monitor /scripts /squad /usage /debug /status /update /settings /danger /secret /vault /recap /quickskill /abel /clear /quit · abel (bare) starts Abel');
         return;
       case '/recap': {
         // The idle recap row carries an id (`#a3f9k2`) because every run's
@@ -1570,8 +1586,60 @@ export default function App({ version = '0.1.0' }) {
           : `◆ not saved — ${r.detail || r.reason}`);
       return;
     }
-    showNotice(`◆ ${r.replaced ? 'replaced' : 'saved'} ${name} → ${r.file}  ${r.mask}  mode 600`);
+    // Make the key usable in this session now, not at the next start. The file
+    // is the durable copy; the env is what a lane reading process.env sees.
+    const live = applySecretToEnv(name, value);
+    showNotice(`◆ ${r.replaced ? 'replaced' : 'saved'} ${name} → ${r.file}  ${r.mask}  mode 600${live.ok ? ' · loaded in this session' : ''}`);
   }, [showNotice]);
+
+  // The vault's menu rows. Every state shown here is read from the box — the
+  // approval-password state and the names actually present in ~/.secrets.env —
+  // and no row ever carries a value (§9, §23). Header rows are not selectable;
+  // `selectable` is the index list the keyboard and the view both walk.
+  const buildVault = useCallback(() => {
+    const s = secretsState();
+    const pw = dangerPasswordState();
+    const rows = [];
+    rows.push({ header: 'PASSWORDS · agents, sudo and dangerous commands' });
+    rows.push({
+      kind: 'password',
+      label: 'Approval password',
+      set: pw.set,
+      state: pw.set
+        ? `${pw.length} chars · ${pw.source === 'env' ? 'HAKSTER_DANGER_PASSWORD' : 'config.json'}`
+        : 'not set — enter to set it',
+      stateFg: pw.set ? 'green' : 'yellow',
+    });
+    rows.push({ header: `API KEYS · ${s.file} · ${s.count} name(s)` });
+    rows.push({
+      kind: 'secret',
+      name: '',
+      label: 'new key…',
+      set: false,
+      state: 'type a name, paste the value hidden',
+      stateFg: 'cyan',
+    });
+    for (const slot of secretSlots(s.file)) {
+      rows.push({
+        kind: 'secret',
+        name: slot.name,
+        label: slot.name,
+        set: slot.set,
+        state: slot.set ? 'set — enter replaces' : slot.purpose,
+        stateFg: slot.set ? 'green' : 'gray',
+      });
+    }
+    const selectable = rows.map((r, i) => (r && r.header ? -1 : i)).filter((i) => i >= 0);
+    return { rows, selectable };
+  }, []);
+
+  // Esc inside a masked prompt: back to the vault menu when the vault opened
+  // it, otherwise back to the session. Nothing typed is written on cancel.
+  const cancelVaultPrompt = useCallback(() => {
+    setDangerSetup(false);
+    setSecretSetup(null);
+    if (!vaultMenu) showNotice('◆ cancelled — nothing changed');
+  }, [vaultMenu, showNotice]);
 
   const cycleFocus = useCallback(() => {
     setFocus((f) => (f === 'composer' ? 'ad' : 'composer'));
@@ -1625,6 +1693,25 @@ export default function App({ version = '0.1.0' }) {
     // the approval gate does. The field is masked because DangerPasswordPrompt
     // reads the keys itself; nothing here ever sees the value.
     if (dangerSetup || secretSetup) return;
+
+    // The vault menu owns the keyboard while it is open. The masked prompt it
+    // opens owns it in the stage above, so reaching here means the menu itself
+    // is on screen.
+    if (vaultMenu) {
+      const { rows: vRows, selectable: vPick } = buildVault();
+      const n = vPick.length || 1;
+      if (key.name === 'escape') { setVaultMenu(null); showNotice('◆ vault closed — nothing changed'); return; }
+      if (key.name === 'up') { setVaultMenu({ idx: (vaultMenu.idx - 1 + n) % n }); return; }
+      if (key.name === 'down') { setVaultMenu({ idx: (vaultMenu.idx + 1) % n }); return; }
+      if (key.name === 'return') {
+        const row = vRows[vPick[Math.min(Math.max(0, vaultMenu.idx), vPick.length - 1)]];
+        if (row && row.kind === 'password') { setDangerSetup(true); return; }
+        if (row && row.kind === 'secret') { setSecretSetup({ name: row.name || '' }); return; }
+        return;
+      }
+      if (key.ctrl || key.meta || key.name === 'space') return;
+      return;
+    }
 
     // The /menu popout owns the keyboard while it is open; esc closes it
     // without running anything, enter runs the highlighted command.
@@ -2644,6 +2731,36 @@ export default function App({ version = '0.1.0' }) {
     );
   }
 
+  // The vault replaces the body while it is open — a full-terminal frame, not
+  // a box squeezed under the transcript. OpenTUI has no z-index, so owning the
+  // screen is what "pop out over the screen" means here; closing it returns to
+  // the session with every piece of state intact (only the JSX branch changed).
+  if (vaultMenu || dangerSetup || secretSetup) {
+    const vault = buildVault();
+    const secretState = secretsState();
+    const inPrompt = dangerSetup || secretSetup;
+    const promptW = Math.max(26, Math.min(84, (cols || 100) - 8));
+    return (
+      <VaultScreen
+        width={cols || 100}
+        height={rows || 30}
+        title={dangerSetup ? 'approval password · hidden' : secretSetup ? 'api key · hidden' : 'vault · this box'}
+        file={secretState.file}
+        mode={secretState.mode}
+        rows={inPrompt ? null : vault.rows}
+        selectable={vault.selectable}
+        selected={vaultMenu ? vaultMenu.idx : 0}
+        footer={inPrompt ? 'enter continues / saves · esc back · typed hidden, never echoed' : '↑↓ move · enter open · esc close · values are never shown'}
+      >
+        {dangerSetup ? (
+          <DangerPasswordPrompt width={promptW} onSave={saveDangerPassword} onCancel={cancelVaultPrompt} />
+        ) : secretSetup ? (
+          <SecretPrompt width={promptW} initialName={secretSetup.name || ''} onSave={saveSecret} onCancel={cancelVaultPrompt} />
+        ) : null}
+      </VaultScreen>
+    );
+  }
+
   return (
     <box style={{ flexDirection: 'column', width: cols || 100, height: rows || 30, overflow: 'hidden' }}>
       {/* header — one row at every terminal width. The right-hand variants are
@@ -3000,27 +3117,6 @@ export default function App({ version = '0.1.0' }) {
                   width={mainW}
                   request={agent.pendingConfirm}
                   onAnswer={answerApproval}
-                />
-              </box>
-            ) : null}
-
-            {dangerSetup ? (
-              <box style={{ flexShrink: 0 }}>
-                <DangerPasswordPrompt
-                  width={mainW}
-                  onSave={saveDangerPassword}
-                  onCancel={() => { setDangerSetup(false); showNotice('◆ cancelled — nothing changed'); }}
-                />
-              </box>
-            ) : null}
-
-            {secretSetup ? (
-              <box style={{ flexShrink: 0 }}>
-                <SecretPrompt
-                  width={mainW}
-                  initialName={secretSetup.name || ''}
-                  onSave={saveSecret}
-                  onCancel={() => { setSecretSetup(null); showNotice('◆ cancelled — nothing changed'); }}
                 />
               </box>
             ) : null}

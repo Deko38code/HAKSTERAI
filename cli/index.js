@@ -25,6 +25,16 @@ const hostSnapshot = require('./src/host-snapshot');
 // child process agrees on it. Owner, 2026-11-26: "windows flow … we need to ace
 // this" (§16: this is the shipped CLI's own path, never another project's).
 if (!process.env.HOME || process.env.HAKSTER_HOME) process.env.HOME = resolveHomeRoot();
+
+// Keys and passwords stored on this box by the CLI's vault (/vault) or
+// `~/bin/secret-add` live in ~/.secrets.env, and a lane reads them from
+// process.env. Load them once, here, before anything resolves a key. The file
+// is the fallback, not the authority: a variable already set in this shell is
+// never overwritten. The loader returns counts and names only — no value is
+// ever printed, logged or put in argv (§9, §23, §31).
+try {
+  require('./src/secret-env').loadSecretsIntoEnv();
+} catch { /* no secrets file yet, or unreadable — run with the shell's own env */ }
 const os = require('os');
 const http = require('http');
 const https = require('https');

@@ -466,6 +466,88 @@ var require_home_dir = __commonJS({
   }
 });
 
+// ../src/secret-env.js
+var require_secret_env = __commonJS({
+  "../src/secret-env.js"(exports, module) {
+    "use strict";
+    var fs13 = __require("fs");
+    var path11 = __require("path");
+    var { homeDir: homeDir2 } = require_home_dir();
+    var NAME_RE2 = /^[A-Za-z_][A-Za-z0-9_]*$/;
+    var LINE_RE2 = /^[ \t]*(?:export[ \t]+)?([A-Za-z_][A-Za-z0-9_]*)=(.*)$/;
+    function secretsFile(env = process.env) {
+      const override = String(env && env.SECRETS_FILE || "").trim();
+      if (override) return override;
+      return path11.join(homeDir2(env), ".secrets.env");
+    }
+    function parseSecretsText(text) {
+      const pairs = [];
+      for (const raw of String(text || "").split(/\r?\n/)) {
+        const line = raw.trim();
+        if (!line || line.startsWith("#")) continue;
+        const m = LINE_RE2.exec(line);
+        if (!m) continue;
+        const name = m[1];
+        if (!NAME_RE2.test(name)) continue;
+        let value = m[2];
+        const q = value[0];
+        if ((q === '"' || q === "'") && value.length >= 2 && value[value.length - 1] === q) {
+          value = value.slice(1, -1);
+        } else {
+          const hash2 = value.search(/[ \t]#/);
+          if (hash2 >= 0) value = value.slice(0, hash2);
+        }
+        if (!value) continue;
+        pairs.push([name, value]);
+      }
+      return pairs;
+    }
+    function loadSecretsIntoEnv(opts = {}) {
+      const env = opts.env || process.env;
+      const file = opts.file || secretsFile(env);
+      let text;
+      let mode = null;
+      try {
+        text = fs13.readFileSync(file, "utf8");
+        mode = (fs13.statSync(file).mode & 511).toString(8);
+      } catch {
+        return { file, ok: false, found: 0, loaded: 0, kept: 0, names: [], mode: null };
+      }
+      const pairs = parseSecretsText(text);
+      const names = [];
+      let loaded = 0;
+      let kept = 0;
+      for (const [name, value] of pairs) {
+        names.push(name);
+        const present = env[name] != null && env[name] !== "";
+        if (present && opts.overwrite !== true) {
+          kept++;
+          continue;
+        }
+        env[name] = value;
+        loaded++;
+      }
+      return { file, ok: true, found: pairs.length, loaded, kept, names, mode };
+    }
+    function applySecretToEnv2(name, value, env = process.env) {
+      const n = String(name == null ? "" : name).trim();
+      if (!NAME_RE2.test(n)) return { ok: false, reason: "invalid-name" };
+      const v = String(value == null ? "" : value).replace(/[\r\n]+$/, "");
+      if (!v) return { ok: false, reason: "empty" };
+      const replaced = env[n] != null && env[n] !== "";
+      env[n] = v;
+      return { ok: true, replaced };
+    }
+    module.exports = {
+      NAME_RE: NAME_RE2,
+      secretsFile,
+      parseSecretsText,
+      loadSecretsIntoEnv,
+      applySecretToEnv: applySecretToEnv2
+    };
+  }
+});
+
 // ../src/kitty-graphics.js
 var require_kitty_graphics = __commonJS({
   "../src/kitty-graphics.js"(exports, module) {
@@ -2409,17 +2491,17 @@ var require_catalog = __commonJS({
 });
 
 // src/index.jsx
-import React34 from "react";
+import React35 from "react";
 import { createCliRenderer } from "@opentui/core";
 import { createRoot } from "@opentui/react";
 
 // src/App.jsx
-import React33, { useCallback as useCallback6, useEffect as useEffect21, useRef as useRef17, useState as useState22 } from "react";
+import React34, { useCallback as useCallback6, useEffect as useEffect21, useRef as useRef17, useState as useState22 } from "react";
 import fs12 from "node:fs";
 import path10 from "node:path";
 import { execFile } from "node:child_process";
 import { useKeyboard as useKeyboard9, useRenderer as useRenderer3, useTerminalDimensions } from "@opentui/react";
-import { TextAttributes as TextAttributes24 } from "@opentui/core";
+import { TextAttributes as TextAttributes25 } from "@opentui/core";
 
 // src/components/DockAd.jsx
 var import_ad_client = __toESM(require_ad_client());
@@ -2991,6 +3073,33 @@ function setSecret(name, value, opts = {}) {
     style
   };
 }
+var KNOWN_SECRET_SLOTS = [
+  { name: "ANTHROPIC_API_KEY", purpose: "claude / anthropic lanes" },
+  { name: "OPENAI_API_KEY", purpose: "openai lanes" },
+  { name: "CODEX_API_KEY", purpose: "codex lanes" },
+  { name: "OPENROUTER_API_KEY", purpose: "openrouter lanes" },
+  { name: "NOUS_API_KEY", purpose: "nous lanes" },
+  { name: "GEMINI_API_KEY", purpose: "gemini lanes" },
+  { name: "FIRECRAWL_API_KEY", purpose: "firecrawl scrape" },
+  { name: "HERMES_API_KEY", purpose: "hermes" },
+  { name: "NVIDIA_NIM_API_KEY", purpose: "nvidia nim" },
+  { name: "MISTRAL_API_KEY", purpose: "mistral" },
+  { name: "CODEBUFF_API_KEY", purpose: "codebuff" },
+  { name: "CLOUDFLARE_API_TOKEN", purpose: "cloudflare api" },
+  { name: "OLLAMA_CLOUD_KEY_2", purpose: "ollama cloud key 2" }
+];
+function secretSlots(file = secretsFilePath()) {
+  const present = new Set(listSecretNames(file));
+  const known = KNOWN_SECRET_SLOTS.map((slot) => ({
+    name: slot.name,
+    label: slot.name,
+    purpose: slot.purpose,
+    set: present.has(slot.name)
+  }));
+  const knownNames = new Set(KNOWN_SECRET_SLOTS.map((slot) => slot.name));
+  const extras = [...present].filter((n) => !knownNames.has(n)).map((n) => ({ name: n, label: n, purpose: "in the file", set: true }));
+  return [...known, ...extras];
+}
 function secretsState(file = secretsFilePath()) {
   const names = listSecretNames(file);
   let mode = null;
@@ -3128,326 +3237,9 @@ function SecretPrompt({ width = 60, initialName = "", onSave, onCancel }) {
   );
 }
 
-// src/components/Composer.jsx
-import React6, { useEffect as useEffect3, useRef } from "react";
+// src/components/VaultScreen.jsx
+import React6 from "react";
 import { TextAttributes as TextAttributes6 } from "@opentui/core";
-import { usePaste } from "@opentui/react";
-
-// src/utils/wrap.js
-function wordRowsForLine(line, cols) {
-  const words = String(line).split(" ");
-  let rows = 1;
-  let used = 0;
-  for (const word of words) {
-    const len = word.length;
-    if (used === 0) {
-      let rest = len;
-      while (rest > cols) {
-        rows += 1;
-        rest -= cols;
-      }
-      used = rest;
-    } else if (used + 1 + len <= cols) {
-      used += 1 + len;
-    } else {
-      rows += 1;
-      let rest = len;
-      while (rest > cols) {
-        rows += 1;
-        rest -= cols;
-      }
-      used = rest;
-    }
-  }
-  return rows;
-}
-function visualRows(text, columns, maxRows = 6) {
-  const cols = Math.max(1, Math.floor(Number(columns) || 1) - 1);
-  const cap = Math.max(1, Math.floor(Number(maxRows) || 1));
-  const lines = String(text == null ? "" : text).split("\n");
-  let rows = 0;
-  for (const line of lines) {
-    const byWord = wordRowsForLine(line, cols);
-    const byChar = Math.max(1, Math.ceil(line.length / cols));
-    rows += Math.max(byWord, byChar);
-    if (rows >= cap) return cap;
-  }
-  return Math.max(1, rows);
-}
-function composerRows(text, columns, maxRows = 6) {
-  return 4 + visualRows(text, columns, maxRows);
-}
-
-// src/utils/paste.js
-var ANSI2 = /\x1b(?:\[[0-9;?]*[ -/]*[@-~]|\][^\x07\x1b]*(?:\x07|\x1b\\)|[@-Z\\-_])/g;
-function pasteText(event) {
-  const raw = typeof event === "string" ? event : typeof event?.text === "string" ? event.text : Buffer.from(event?.bytes || []).toString("utf8");
-  return String(raw || "").replace(ANSI2, "").replace(/\r\n?/g, "\n");
-}
-
-// src/components/Composer.jsx
-import { jsx as jsx6, jsxs as jsxs6 } from "react/jsx-runtime";
-var clipHint = (s, n) => {
-  const t = String(s == null ? "" : s);
-  return t.length <= n ? t : `${t.slice(0, Math.max(0, n - 1))}\u2026`;
-};
-var KEY_BINDINGS = [
-  { name: "return", action: "submit" },
-  { name: "kpenter", action: "submit" },
-  { name: "return", shift: true, action: "newline" },
-  { name: "kpenter", shift: true, action: "newline" },
-  { name: "return", meta: true, action: "newline" },
-  { name: "kpenter", meta: true, action: "newline" },
-  { name: "linefeed", action: "newline" }
-];
-function Composer({
-  width,
-  value = "",
-  onChange,
-  onSubmit,
-  focused = true,
-  disabled = false,
-  placeholder = "describe a task\u2026",
-  hint,
-  adSlot,
-  focusTag = "composer",
-  maxInputRows = 6
-}) {
-  const inner = Math.max(8, (width || 80) - 4);
-  const inputWidth = Math.max(1, inner - 2);
-  const inputRows = visualRows(value, inputWidth, maxInputRows);
-  const ref = useRef(null);
-  useEffect3(() => {
-    const el = ref.current;
-    if (!el || disabled) return;
-    if (el.plainText === String(value ?? "")) return;
-    el.setText(String(value ?? ""));
-    el.cursorOffset = String(value ?? "").length;
-  }, [value, disabled]);
-  usePaste((event) => {
-    if (!focused || disabled) return;
-    const text = pasteText(event);
-    if (!text) return;
-    if (typeof event?.preventDefault === "function") event.preventDefault();
-    const el = ref.current;
-    if (el) {
-      el.insertText(text);
-      if (typeof onChange === "function") onChange(el.plainText);
-    } else if (typeof onChange === "function") {
-      onChange(`${value || ""}${text}`);
-    }
-  });
-  return /* @__PURE__ */ jsxs6(
-    "box",
-    {
-      style: {
-        width,
-        flexDirection: "column",
-        flexShrink: 0,
-        border: true,
-        borderStyle: "rounded",
-        borderColor: focused ? "cyan" : "gray",
-        paddingLeft: 1,
-        paddingRight: 1
-      },
-      children: [
-        /* @__PURE__ */ jsxs6("box", { style: { width: inner, flexDirection: "row" }, children: [
-          /* @__PURE__ */ jsx6("text", { fg: disabled ? "gray" : "cyan", attributes: TextAttributes6.BOLD, children: disabled ? "\u2026 " : "\u203A " }),
-          focused && !disabled ? /* @__PURE__ */ jsx6(
-            "textarea",
-            {
-              ref,
-              style: { width: inputWidth, height: inputRows, flexGrow: 0, flexShrink: 0 },
-              initialValue: String(value ?? ""),
-              placeholder,
-              wrapMode: "word",
-              focused,
-              keyBindings: KEY_BINDINGS,
-              onContentChange: () => {
-                const el = ref.current;
-                if (el && typeof onChange === "function") onChange(el.plainText);
-              },
-              onSubmit: () => {
-                const el = ref.current;
-                const text = el ? el.plainText : String(value ?? "");
-                if (typeof onSubmit === "function") onSubmit(text);
-              }
-            }
-          ) : /* @__PURE__ */ jsx6("text", { fg: "gray", children: (value || (disabled ? "working\u2026" : placeholder)).split("\n")[0] })
-        ] }),
-        adSlot,
-        /* @__PURE__ */ jsx6("box", { style: { width: inner }, children: /* @__PURE__ */ jsxs6("text", { children: [
-          /* @__PURE__ */ jsx6("span", { fg: focused ? "cyan" : "gray", children: `\u27EA${focusTag}\u27EB ` }),
-          /* @__PURE__ */ jsx6("span", { fg: "gray", children: clipHint(hint || "enter send \xB7 alt+enter newline \xB7 ctrl+c copies", Math.max(4, inner - focusTag.length - 4)) })
-        ] }) })
-      ]
-    }
-  );
-}
-
-// src/components/GridLayout.jsx
-import React7 from "react";
-
-// src/hooks/useGridLayout.js
-import { useMemo as useMemo2 } from "react";
-
-// src/utils/layout-helpers.js
-var MIN_COLUMN_WIDTH = 10;
-function computeSmartColumns(itemCount, maxColumns) {
-  if (itemCount === 0) return 1;
-  if (itemCount <= maxColumns) return itemCount;
-  if (itemCount % maxColumns === 0) return maxColumns;
-  if (itemCount === 4 && maxColumns === 3) return 2;
-  for (let c = maxColumns; c >= 2; c--) {
-    if (itemCount % c === 0) return c;
-  }
-  return maxColumns;
-}
-
-// src/hooks/useGridLayout.js
-var WIDTH_MD_THRESHOLD = 100;
-var WIDTH_LG_THRESHOLD = 150;
-var WIDTH_XL_THRESHOLD = 200;
-var WIDTH_THRESHOLDS = [WIDTH_MD_THRESHOLD, WIDTH_LG_THRESHOLD, WIDTH_XL_THRESHOLD];
-var COLUMN_GAP = 1;
-function computeGridLayout(items, availableWidth) {
-  const minWidthForTwoColumns = MIN_COLUMN_WIDTH * 2 + COLUMN_GAP;
-  if (availableWidth < minWidthForTwoColumns) {
-    return {
-      columns: 1,
-      columnWidth: Math.max(1, availableWidth),
-      columnWidths: [Math.max(1, availableWidth)],
-      columnGroups: [items]
-    };
-  }
-  const maxColumns = WIDTH_THRESHOLDS.filter((t) => availableWidth >= t).length + 1;
-  const columns = computeSmartColumns(items.length, maxColumns);
-  const totalGap = columns - 1;
-  const usable = Math.max(1, availableWidth - totalGap);
-  const base = Math.max(1, Math.floor(usable / columns));
-  const remainder = usable - base * columns;
-  const columnWidths = Array.from(
-    { length: columns },
-    (_, i) => Math.max(MIN_COLUMN_WIDTH, base + (i < remainder ? 1 : 0))
-  );
-  const columnWidth = Math.max(...columnWidths);
-  const columnGroups = Array.from({ length: columns }, () => []);
-  items.forEach((item, idx) => {
-    columnGroups[idx % columns].push(item);
-  });
-  return { columns, columnWidth, columnWidths, columnGroups };
-}
-function useGridLayout(items, availableWidth) {
-  return useMemo2(
-    () => computeGridLayout(items, availableWidth),
-    [items, availableWidth]
-  );
-}
-
-// src/components/GridLayout.jsx
-import { jsx as jsx7, jsxs as jsxs7 } from "react/jsx-runtime";
-function GridLayout({ items, availableWidth, getItemKey, renderItem, footer, marginTop = 0 }) {
-  const { columns, columnWidths, columnGroups } = useGridLayout(items, availableWidth);
-  if (items.length === 0) return null;
-  const isMultiColumn = columns > 1;
-  return /* @__PURE__ */ jsxs7("box", { style: { flexDirection: "column", gap: isMultiColumn ? 1 : 0, width: availableWidth, marginTop }, children: [
-    /* @__PURE__ */ jsx7(
-      "box",
-      {
-        style: {
-          flexDirection: "row",
-          gap: isMultiColumn ? 1 : 0,
-          width: availableWidth,
-          alignItems: "flex-start"
-        },
-        children: columnGroups.map((columnItems, colIdx) => {
-          const columnKey = columnItems[0] ? getItemKey(columnItems[0]) : `col-${colIdx}`;
-          const colWidth = columnWidths[colIdx] ?? availableWidth;
-          return /* @__PURE__ */ jsx7(
-            "box",
-            {
-              style: {
-                flexDirection: "column",
-                gap: 0,
-                width: colWidth,
-                flexShrink: 0,
-                minWidth: MIN_COLUMN_WIDTH
-              },
-              children: columnItems.map((item, idx) => /* @__PURE__ */ jsx7("box", { style: { width: colWidth }, children: renderItem(item, idx, colWidth) }, getItemKey(item)))
-            },
-            columnKey
-          );
-        })
-      }
-    ),
-    footer
-  ] });
-}
-var GridLayout_default = GridLayout;
-
-// src/components/GridPanel.jsx
-import React8 from "react";
-import { TextAttributes as TextAttributes7 } from "@opentui/core";
-import { jsx as jsx8, jsxs as jsxs8 } from "react/jsx-runtime";
-function GridPanel({ title, cols = 4, width, children, borderColor = "gray", hint, dense = false }) {
-  const inner = Math.max(1, (width || 80) - 4);
-  const titleText = String(title || "");
-  const hintText = String(hint || "");
-  const hintWidth = Math.max(0, inner - titleText.length - 1);
-  const clippedHint = hintText.length <= hintWidth ? hintText : hintWidth > 1 ? `${hintText.slice(0, hintWidth - 1)}\u2026` : "";
-  const body = dense ? React8.Children.map(children, (child) => React8.isValidElement(child) && child.type === Cell ? React8.cloneElement(child, { dense: true }) : child) : children;
-  return /* @__PURE__ */ jsxs8("box", { style: { width, flexDirection: "column", border: true, borderStyle: "rounded", borderColor, paddingLeft: 1, paddingRight: 1 }, children: [
-    /* @__PURE__ */ jsxs8("box", { style: { width: inner, flexDirection: "row", justifyContent: "space-between" }, children: [
-      /* @__PURE__ */ jsx8("text", { fg: "cyan", attributes: TextAttributes7.BOLD, children: titleText.slice(0, inner) }),
-      clippedHint ? /* @__PURE__ */ jsx8("text", { fg: "gray", children: clippedHint }) : null
-    ] }),
-    /* @__PURE__ */ jsx8("box", { style: { width: inner, flexDirection: "row", flexWrap: "wrap" }, children: body })
-  ] });
-}
-function Cell({ label, value, w = 18, color = "white", dense = false }) {
-  const clip9 = (s, n) => {
-    const t = String(s == null ? "\u2014" : s);
-    return t.length <= n ? t : t.slice(0, Math.max(0, n - 1)) + "\u2026";
-  };
-  if (dense) {
-    const lw = Math.max(3, Math.min(Math.floor(w / 2), 8, String(label == null ? "" : label).length));
-    return /* @__PURE__ */ jsxs8("box", { style: { width: Math.max(1, w), flexDirection: "row", flexShrink: 0, marginRight: 1 }, children: [
-      /* @__PURE__ */ jsx8("text", { fg: "gray", children: clip9(label, lw) }),
-      /* @__PURE__ */ jsx8("text", { fg: color, attributes: TextAttributes7.BOLD, children: ` ${clip9(value, Math.max(1, w - lw - 1))}` })
-    ] });
-  }
-  return /* @__PURE__ */ jsxs8("box", { style: { width: Math.max(1, w), flexDirection: "column", flexShrink: 0, marginRight: 1 }, children: [
-    /* @__PURE__ */ jsx8("text", { fg: "gray", children: clip9(label, w) }),
-    /* @__PURE__ */ jsx8("text", { fg: color, attributes: TextAttributes7.BOLD, children: clip9(value, w) })
-  ] });
-}
-function Meter({ value, max = 100, w = 16, color = "green" }) {
-  const pct = max > 0 ? Math.max(0, Math.min(1, value / max)) : 0;
-  const filled = Math.round(pct * w);
-  return /* @__PURE__ */ jsxs8("text", { children: [
-    /* @__PURE__ */ jsx8("span", { fg: color, children: "\u2588".repeat(filled) }),
-    /* @__PURE__ */ jsx8("span", { fg: "gray", children: "\u2591".repeat(Math.max(0, w - filled)) }),
-    /* @__PURE__ */ jsx8("span", { fg: "gray", children: ` ${String(Math.round(pct * 100)).padStart(3)}%` })
-  ] });
-}
-function Spark({ data = [], w = 24 }) {
-  const blocks = "\u2581\u2582\u2583\u2584\u2585\u2586\u2587\u2588";
-  if (!data.length) return /* @__PURE__ */ jsx8("text", { fg: "gray", children: "\u2581".repeat(w) });
-  const window = data.slice(-w);
-  const max = Math.max(...window, 1);
-  const min = Math.min(...window, 0);
-  const span = max - min || 1;
-  return /* @__PURE__ */ jsx8("text", { fg: "cyan", children: window.map((v, i) => {
-    const idx = Math.round((v - min) / span * (blocks.length - 1));
-    return blocks[Math.max(0, Math.min(blocks.length - 1, idx))];
-  }).join("") });
-}
-var GridPanel_default = GridPanel;
-
-// src/components/LiveSidebar.jsx
-import React10, { useEffect as useEffect5, useRef as useRef3, useState as useState6 } from "react";
-import { TextAttributes as TextAttributes8 } from "@opentui/core";
-import { useKeyboard as useKeyboard5 } from "@opentui/react";
 
 // src/utils/panel-scroll.js
 var maxStartOf = (total, rows) => {
@@ -3506,13 +3298,422 @@ var keyMatches = (key, name, mod = "none") => {
   return !!key.shift === !!want.shift && !!key.meta === !!want.meta && !!key.ctrl === !!want.ctrl;
 };
 
+// src/components/VaultScreen.jsx
+import { jsx as jsx6, jsxs as jsxs6 } from "react/jsx-runtime";
+var clip = (s, n) => {
+  const t = String(s == null ? "" : s);
+  if (n <= 0) return "";
+  return t.length <= n ? t : `${t.slice(0, Math.max(0, n - 1))}\u2026`;
+};
+function VaultScreen({
+  width = 100,
+  height = 30,
+  title = "vault \xB7 this box",
+  file = "",
+  mode = null,
+  rows = null,
+  selectable = null,
+  selected = 0,
+  children = null,
+  footer = ""
+}) {
+  const w = Math.max(28, Number(width) || 100);
+  const h = Math.max(12, Number(height) || 30);
+  const inner = Math.max(10, w - 4);
+  const bodyRows = Math.max(4, h - 6);
+  const list = Array.isArray(rows) ? rows : null;
+  const pick = Array.isArray(selectable) && selectable.length ? selectable : list ? list.map((_, i) => i).filter((i) => !list[i] || !list[i].header) : [];
+  const selRow = pick.length ? pick[Math.min(Math.max(0, selected), pick.length - 1)] : 0;
+  const start2 = list ? Math.max(0, Math.min(selRow - Math.floor(bodyRows / 2), Math.max(0, list.length - bodyRows))) : 0;
+  const shown2 = list ? list.slice(start2, start2 + bodyRows) : [];
+  const gutterOn = list ? overflows(list.length, bodyRows) : false;
+  const bodyW = Math.max(8, inner - (gutterOn ? 1 : 0));
+  const compact = bodyW < 56;
+  return /* @__PURE__ */ jsxs6(
+    "box",
+    {
+      style: {
+        width: w,
+        height: h,
+        flexDirection: "column",
+        border: true,
+        borderStyle: "rounded",
+        borderColor: "#00ff41",
+        paddingLeft: 1,
+        paddingRight: 1,
+        overflow: "hidden"
+      },
+      children: [
+        /* @__PURE__ */ jsx6(BrandLine, { width: inner, subtitle: title }),
+        /* @__PURE__ */ jsx6("text", { fg: "gray", children: clip(
+          file ? `${file}${mode ? ` \xB7 mode ${mode}` : ""} \xB7 values never shown` : "values never shown \xB7 written mode 600",
+          inner
+        ) }),
+        list ? /* @__PURE__ */ jsx6("box", { style: { width: inner, flexDirection: "column", flexGrow: 1, overflow: "hidden" }, children: shown2.map((row, i) => {
+          const index = start2 + i;
+          if (row && row.header) {
+            return /* @__PURE__ */ jsx6("text", { fg: "cyan", attributes: TextAttributes6.BOLD, children: clip(row.header, bodyW) }, `h${index}`);
+          }
+          const active = index === selRow;
+          const stateText = row && row.state ? String(row.state) : "";
+          const stateFg = row && row.stateFg ? row.stateFg : "gray";
+          const labelW = compact ? bodyW : Math.max(10, bodyW - 30);
+          return /* @__PURE__ */ jsxs6("box", { style: { width: bodyW, flexDirection: "row", flexShrink: 0 }, children: [
+            gutterOn ? /* @__PURE__ */ jsx6("text", { fg: "gray", children: gutterChar(index, bodyRows, list.length, start2) }) : null,
+            /* @__PURE__ */ jsx6("text", { fg: active ? "yellow" : row && row.set ? "white" : "gray", attributes: active ? TextAttributes6.BOLD : 0, children: clip(`${active ? "\u25B8 " : "  "}${row ? row.label : ""}`, labelW) }),
+            compact || !stateText ? null : /* @__PURE__ */ jsx6("text", { fg: stateFg, children: clip(`  ${stateText}`, Math.max(0, bodyW - labelW - 1)) })
+          ] }, `r${index}`);
+        }) }) : /* @__PURE__ */ jsx6(
+          "box",
+          {
+            style: {
+              width: inner,
+              flexGrow: 1,
+              flexDirection: "column",
+              alignItems: "center",
+              justifyContent: "center",
+              overflow: "hidden"
+            },
+            children
+          }
+        ),
+        /* @__PURE__ */ jsx6("text", { fg: "gray", children: clip(footer || "\u2191\u2193 move \xB7 enter select \xB7 esc close", inner) })
+      ]
+    }
+  );
+}
+
+// src/App.jsx
+var import_secret_env = __toESM(require_secret_env());
+
+// src/components/Composer.jsx
+import React7, { useEffect as useEffect3, useRef } from "react";
+import { TextAttributes as TextAttributes7 } from "@opentui/core";
+import { usePaste } from "@opentui/react";
+
+// src/utils/wrap.js
+function wordRowsForLine(line, cols) {
+  const words = String(line).split(" ");
+  let rows = 1;
+  let used = 0;
+  for (const word of words) {
+    const len = word.length;
+    if (used === 0) {
+      let rest = len;
+      while (rest > cols) {
+        rows += 1;
+        rest -= cols;
+      }
+      used = rest;
+    } else if (used + 1 + len <= cols) {
+      used += 1 + len;
+    } else {
+      rows += 1;
+      let rest = len;
+      while (rest > cols) {
+        rows += 1;
+        rest -= cols;
+      }
+      used = rest;
+    }
+  }
+  return rows;
+}
+function visualRows(text, columns, maxRows = 6) {
+  const cols = Math.max(1, Math.floor(Number(columns) || 1) - 1);
+  const cap = Math.max(1, Math.floor(Number(maxRows) || 1));
+  const lines = String(text == null ? "" : text).split("\n");
+  let rows = 0;
+  for (const line of lines) {
+    const byWord = wordRowsForLine(line, cols);
+    const byChar = Math.max(1, Math.ceil(line.length / cols));
+    rows += Math.max(byWord, byChar);
+    if (rows >= cap) return cap;
+  }
+  return Math.max(1, rows);
+}
+function composerRows(text, columns, maxRows = 6) {
+  return 4 + visualRows(text, columns, maxRows);
+}
+
+// src/utils/paste.js
+var ANSI2 = /\x1b(?:\[[0-9;?]*[ -/]*[@-~]|\][^\x07\x1b]*(?:\x07|\x1b\\)|[@-Z\\-_])/g;
+function pasteText(event) {
+  const raw = typeof event === "string" ? event : typeof event?.text === "string" ? event.text : Buffer.from(event?.bytes || []).toString("utf8");
+  return String(raw || "").replace(ANSI2, "").replace(/\r\n?/g, "\n");
+}
+
+// src/components/Composer.jsx
+import { jsx as jsx7, jsxs as jsxs7 } from "react/jsx-runtime";
+var clipHint = (s, n) => {
+  const t = String(s == null ? "" : s);
+  return t.length <= n ? t : `${t.slice(0, Math.max(0, n - 1))}\u2026`;
+};
+var KEY_BINDINGS = [
+  { name: "return", action: "submit" },
+  { name: "kpenter", action: "submit" },
+  { name: "return", shift: true, action: "newline" },
+  { name: "kpenter", shift: true, action: "newline" },
+  { name: "return", meta: true, action: "newline" },
+  { name: "kpenter", meta: true, action: "newline" },
+  { name: "linefeed", action: "newline" }
+];
+function Composer({
+  width,
+  value = "",
+  onChange,
+  onSubmit,
+  focused = true,
+  disabled = false,
+  placeholder = "describe a task\u2026",
+  hint,
+  adSlot,
+  focusTag = "composer",
+  maxInputRows = 6
+}) {
+  const inner = Math.max(8, (width || 80) - 4);
+  const inputWidth = Math.max(1, inner - 2);
+  const inputRows = visualRows(value, inputWidth, maxInputRows);
+  const ref = useRef(null);
+  useEffect3(() => {
+    const el = ref.current;
+    if (!el || disabled) return;
+    if (el.plainText === String(value ?? "")) return;
+    el.setText(String(value ?? ""));
+    el.cursorOffset = String(value ?? "").length;
+  }, [value, disabled]);
+  usePaste((event) => {
+    if (!focused || disabled) return;
+    const text = pasteText(event);
+    if (!text) return;
+    if (typeof event?.preventDefault === "function") event.preventDefault();
+    const el = ref.current;
+    if (el) {
+      el.insertText(text);
+      if (typeof onChange === "function") onChange(el.plainText);
+    } else if (typeof onChange === "function") {
+      onChange(`${value || ""}${text}`);
+    }
+  });
+  return /* @__PURE__ */ jsxs7(
+    "box",
+    {
+      style: {
+        width,
+        flexDirection: "column",
+        flexShrink: 0,
+        border: true,
+        borderStyle: "rounded",
+        borderColor: focused ? "cyan" : "gray",
+        paddingLeft: 1,
+        paddingRight: 1
+      },
+      children: [
+        /* @__PURE__ */ jsxs7("box", { style: { width: inner, flexDirection: "row" }, children: [
+          /* @__PURE__ */ jsx7("text", { fg: disabled ? "gray" : "cyan", attributes: TextAttributes7.BOLD, children: disabled ? "\u2026 " : "\u203A " }),
+          focused && !disabled ? /* @__PURE__ */ jsx7(
+            "textarea",
+            {
+              ref,
+              style: { width: inputWidth, height: inputRows, flexGrow: 0, flexShrink: 0 },
+              initialValue: String(value ?? ""),
+              placeholder,
+              wrapMode: "word",
+              focused,
+              keyBindings: KEY_BINDINGS,
+              onContentChange: () => {
+                const el = ref.current;
+                if (el && typeof onChange === "function") onChange(el.plainText);
+              },
+              onSubmit: () => {
+                const el = ref.current;
+                const text = el ? el.plainText : String(value ?? "");
+                if (typeof onSubmit === "function") onSubmit(text);
+              }
+            }
+          ) : /* @__PURE__ */ jsx7("text", { fg: "gray", children: (value || (disabled ? "working\u2026" : placeholder)).split("\n")[0] })
+        ] }),
+        adSlot,
+        /* @__PURE__ */ jsx7("box", { style: { width: inner }, children: /* @__PURE__ */ jsxs7("text", { children: [
+          /* @__PURE__ */ jsx7("span", { fg: focused ? "cyan" : "gray", children: `\u27EA${focusTag}\u27EB ` }),
+          /* @__PURE__ */ jsx7("span", { fg: "gray", children: clipHint(hint || "enter send \xB7 alt+enter newline \xB7 ctrl+c copies", Math.max(4, inner - focusTag.length - 4)) })
+        ] }) })
+      ]
+    }
+  );
+}
+
+// src/components/GridLayout.jsx
+import React8 from "react";
+
+// src/hooks/useGridLayout.js
+import { useMemo as useMemo2 } from "react";
+
+// src/utils/layout-helpers.js
+var MIN_COLUMN_WIDTH = 10;
+function computeSmartColumns(itemCount, maxColumns) {
+  if (itemCount === 0) return 1;
+  if (itemCount <= maxColumns) return itemCount;
+  if (itemCount % maxColumns === 0) return maxColumns;
+  if (itemCount === 4 && maxColumns === 3) return 2;
+  for (let c = maxColumns; c >= 2; c--) {
+    if (itemCount % c === 0) return c;
+  }
+  return maxColumns;
+}
+
+// src/hooks/useGridLayout.js
+var WIDTH_MD_THRESHOLD = 100;
+var WIDTH_LG_THRESHOLD = 150;
+var WIDTH_XL_THRESHOLD = 200;
+var WIDTH_THRESHOLDS = [WIDTH_MD_THRESHOLD, WIDTH_LG_THRESHOLD, WIDTH_XL_THRESHOLD];
+var COLUMN_GAP = 1;
+function computeGridLayout(items, availableWidth) {
+  const minWidthForTwoColumns = MIN_COLUMN_WIDTH * 2 + COLUMN_GAP;
+  if (availableWidth < minWidthForTwoColumns) {
+    return {
+      columns: 1,
+      columnWidth: Math.max(1, availableWidth),
+      columnWidths: [Math.max(1, availableWidth)],
+      columnGroups: [items]
+    };
+  }
+  const maxColumns = WIDTH_THRESHOLDS.filter((t) => availableWidth >= t).length + 1;
+  const columns = computeSmartColumns(items.length, maxColumns);
+  const totalGap = columns - 1;
+  const usable = Math.max(1, availableWidth - totalGap);
+  const base = Math.max(1, Math.floor(usable / columns));
+  const remainder = usable - base * columns;
+  const columnWidths = Array.from(
+    { length: columns },
+    (_, i) => Math.max(MIN_COLUMN_WIDTH, base + (i < remainder ? 1 : 0))
+  );
+  const columnWidth = Math.max(...columnWidths);
+  const columnGroups = Array.from({ length: columns }, () => []);
+  items.forEach((item, idx) => {
+    columnGroups[idx % columns].push(item);
+  });
+  return { columns, columnWidth, columnWidths, columnGroups };
+}
+function useGridLayout(items, availableWidth) {
+  return useMemo2(
+    () => computeGridLayout(items, availableWidth),
+    [items, availableWidth]
+  );
+}
+
+// src/components/GridLayout.jsx
+import { jsx as jsx8, jsxs as jsxs8 } from "react/jsx-runtime";
+function GridLayout({ items, availableWidth, getItemKey, renderItem, footer, marginTop = 0 }) {
+  const { columns, columnWidths, columnGroups } = useGridLayout(items, availableWidth);
+  if (items.length === 0) return null;
+  const isMultiColumn = columns > 1;
+  return /* @__PURE__ */ jsxs8("box", { style: { flexDirection: "column", gap: isMultiColumn ? 1 : 0, width: availableWidth, marginTop }, children: [
+    /* @__PURE__ */ jsx8(
+      "box",
+      {
+        style: {
+          flexDirection: "row",
+          gap: isMultiColumn ? 1 : 0,
+          width: availableWidth,
+          alignItems: "flex-start"
+        },
+        children: columnGroups.map((columnItems, colIdx) => {
+          const columnKey = columnItems[0] ? getItemKey(columnItems[0]) : `col-${colIdx}`;
+          const colWidth = columnWidths[colIdx] ?? availableWidth;
+          return /* @__PURE__ */ jsx8(
+            "box",
+            {
+              style: {
+                flexDirection: "column",
+                gap: 0,
+                width: colWidth,
+                flexShrink: 0,
+                minWidth: MIN_COLUMN_WIDTH
+              },
+              children: columnItems.map((item, idx) => /* @__PURE__ */ jsx8("box", { style: { width: colWidth }, children: renderItem(item, idx, colWidth) }, getItemKey(item)))
+            },
+            columnKey
+          );
+        })
+      }
+    ),
+    footer
+  ] });
+}
+var GridLayout_default = GridLayout;
+
+// src/components/GridPanel.jsx
+import React9 from "react";
+import { TextAttributes as TextAttributes8 } from "@opentui/core";
+import { jsx as jsx9, jsxs as jsxs9 } from "react/jsx-runtime";
+function GridPanel({ title, cols = 4, width, children, borderColor = "gray", hint, dense = false }) {
+  const inner = Math.max(1, (width || 80) - 4);
+  const titleText = String(title || "");
+  const hintText = String(hint || "");
+  const hintWidth = Math.max(0, inner - titleText.length - 1);
+  const clippedHint = hintText.length <= hintWidth ? hintText : hintWidth > 1 ? `${hintText.slice(0, hintWidth - 1)}\u2026` : "";
+  const body = dense ? React9.Children.map(children, (child) => React9.isValidElement(child) && child.type === Cell ? React9.cloneElement(child, { dense: true }) : child) : children;
+  return /* @__PURE__ */ jsxs9("box", { style: { width, flexDirection: "column", border: true, borderStyle: "rounded", borderColor, paddingLeft: 1, paddingRight: 1 }, children: [
+    /* @__PURE__ */ jsxs9("box", { style: { width: inner, flexDirection: "row", justifyContent: "space-between" }, children: [
+      /* @__PURE__ */ jsx9("text", { fg: "cyan", attributes: TextAttributes8.BOLD, children: titleText.slice(0, inner) }),
+      clippedHint ? /* @__PURE__ */ jsx9("text", { fg: "gray", children: clippedHint }) : null
+    ] }),
+    /* @__PURE__ */ jsx9("box", { style: { width: inner, flexDirection: "row", flexWrap: "wrap" }, children: body })
+  ] });
+}
+function Cell({ label, value, w = 18, color = "white", dense = false }) {
+  const clip10 = (s, n) => {
+    const t = String(s == null ? "\u2014" : s);
+    return t.length <= n ? t : t.slice(0, Math.max(0, n - 1)) + "\u2026";
+  };
+  if (dense) {
+    const lw = Math.max(3, Math.min(Math.floor(w / 2), 8, String(label == null ? "" : label).length));
+    return /* @__PURE__ */ jsxs9("box", { style: { width: Math.max(1, w), flexDirection: "row", flexShrink: 0, marginRight: 1 }, children: [
+      /* @__PURE__ */ jsx9("text", { fg: "gray", children: clip10(label, lw) }),
+      /* @__PURE__ */ jsx9("text", { fg: color, attributes: TextAttributes8.BOLD, children: ` ${clip10(value, Math.max(1, w - lw - 1))}` })
+    ] });
+  }
+  return /* @__PURE__ */ jsxs9("box", { style: { width: Math.max(1, w), flexDirection: "column", flexShrink: 0, marginRight: 1 }, children: [
+    /* @__PURE__ */ jsx9("text", { fg: "gray", children: clip10(label, w) }),
+    /* @__PURE__ */ jsx9("text", { fg: color, attributes: TextAttributes8.BOLD, children: clip10(value, w) })
+  ] });
+}
+function Meter({ value, max = 100, w = 16, color = "green" }) {
+  const pct = max > 0 ? Math.max(0, Math.min(1, value / max)) : 0;
+  const filled = Math.round(pct * w);
+  return /* @__PURE__ */ jsxs9("text", { children: [
+    /* @__PURE__ */ jsx9("span", { fg: color, children: "\u2588".repeat(filled) }),
+    /* @__PURE__ */ jsx9("span", { fg: "gray", children: "\u2591".repeat(Math.max(0, w - filled)) }),
+    /* @__PURE__ */ jsx9("span", { fg: "gray", children: ` ${String(Math.round(pct * 100)).padStart(3)}%` })
+  ] });
+}
+function Spark({ data = [], w = 24 }) {
+  const blocks = "\u2581\u2582\u2583\u2584\u2585\u2586\u2587\u2588";
+  if (!data.length) return /* @__PURE__ */ jsx9("text", { fg: "gray", children: "\u2581".repeat(w) });
+  const window = data.slice(-w);
+  const max = Math.max(...window, 1);
+  const min = Math.min(...window, 0);
+  const span = max - min || 1;
+  return /* @__PURE__ */ jsx9("text", { fg: "cyan", children: window.map((v, i) => {
+    const idx = Math.round((v - min) / span * (blocks.length - 1));
+    return blocks[Math.max(0, Math.min(blocks.length - 1, idx))];
+  }).join("") });
+}
+var GridPanel_default = GridPanel;
+
+// src/components/LiveSidebar.jsx
+import React11, { useEffect as useEffect5, useRef as useRef3, useState as useState6 } from "react";
+import { TextAttributes as TextAttributes9 } from "@opentui/core";
+import { useKeyboard as useKeyboard5 } from "@opentui/react";
+
 // src/components/LiveImageViewer.jsx
 var import_kitty_graphics = __toESM(require_kitty_graphics());
 var import_live_image = __toESM(require_live_image());
-import React9, { useEffect as useEffect4, useRef as useRef2, useState as useState5 } from "react";
+import React10, { useEffect as useEffect4, useRef as useRef2, useState as useState5 } from "react";
 import fs3 from "node:fs";
 import { useRenderer } from "@opentui/react";
-import { Fragment as Fragment2, jsx as jsx9, jsxs as jsxs9 } from "react/jsx-runtime";
+import { Fragment as Fragment2, jsx as jsx10, jsxs as jsxs10 } from "react/jsx-runtime";
 function LiveImageViewer({
   width = 40,
   height = 6,
@@ -3630,10 +3831,10 @@ function LiveImageViewer({
       if (placed) withPaused(() => (0, import_kitty_graphics.deleteImage)(placed.id));
     };
   }, [ready, state.file, w, h, renderer2]);
-  const line = (text, fg) => /* @__PURE__ */ jsx9("box", { style: { width: w, flexShrink: 0 }, children: /* @__PURE__ */ jsx9("text", { fg, children: clip(text, w) }) });
-  const pad = (n) => Array.from({ length: Math.max(0, n) }, (_, i) => /* @__PURE__ */ jsx9("box", { style: { width: w, flexShrink: 0 }, children: /* @__PURE__ */ jsx9("text", { children: " " }) }, `pad:${i}`));
+  const line = (text, fg) => /* @__PURE__ */ jsx10("box", { style: { width: w, flexShrink: 0 }, children: /* @__PURE__ */ jsx10("text", { fg, children: clip2(text, w) }) });
+  const pad = (n) => Array.from({ length: Math.max(0, n) }, (_, i) => /* @__PURE__ */ jsx10("box", { style: { width: w, flexShrink: 0 }, children: /* @__PURE__ */ jsx10("text", { children: " " }) }, `pad:${i}`));
   if (ready) {
-    return /* @__PURE__ */ jsx9("box", { ref: boxRef, style: { width: w, height: h, flexShrink: 0 } });
+    return /* @__PURE__ */ jsx10("box", { ref: boxRef, style: { width: w, height: h, flexShrink: 0 } });
   }
   const head = state.status === "error" ? `\u25A6 ${state.reason}` : state.status === "loading" ? "\u25A6 loading\u2026" : "\u25A6 image";
   const name = label || source && source.name || "";
@@ -3644,21 +3845,21 @@ function LiveImageViewer({
     [where ? supported ? "in terminal: kitty graphics" : "no graphics here \u2014 open this link:" : "", "gray"],
     [where, "cyan"]
   ];
-  return /* @__PURE__ */ jsxs9(Fragment2, { children: [
+  return /* @__PURE__ */ jsxs10(Fragment2, { children: [
     rows.slice(0, h).map(([text, fg], i) => line(text, i === 0 ? fg : fg)),
     pad(h - rows.length)
   ] });
 }
 
 // src/components/LiveSidebar.jsx
-import { Fragment as Fragment3, jsx as jsx10, jsxs as jsxs10 } from "react/jsx-runtime";
+import { Fragment as Fragment3, jsx as jsx11, jsxs as jsxs11 } from "react/jsx-runtime";
 var isWide = (cp) => cp >= 4352 && cp <= 4447 || cp === 9001 || cp === 9002 || cp >= 9728 && cp <= 10175 || cp >= 11008 && cp <= 11263 || cp >= 11904 && cp <= 42191 || cp >= 44032 && cp <= 55203 || cp >= 63744 && cp <= 64255 || cp >= 65072 && cp <= 65135 || cp >= 65280 && cp <= 65376 || cp >= 65504 && cp <= 65510 || cp >= 126976 && cp <= 129791;
 var cellWidth = (ch) => {
   const cp = ch.codePointAt(0);
   if (cp === 65039 || cp === 8205) return 0;
   return isWide(cp) ? 2 : 1;
 };
-var clip = (s, n) => {
+var clip2 = (s, n) => {
   const t = String(s == null ? "\u2014" : s);
   let w = 0;
   for (const ch of t) w += cellWidth(ch);
@@ -3675,9 +3876,9 @@ var clip = (s, n) => {
 };
 function Row({ width, k, v, color = "white" }) {
   const kw = Math.min(10, Math.max(4, Math.floor(width / 3)));
-  return /* @__PURE__ */ jsxs10("box", { style: { width, flexDirection: "row", justifyContent: "space-between", flexShrink: 0 }, children: [
-    /* @__PURE__ */ jsx10("text", { fg: "gray", children: clip(k, kw) }),
-    /* @__PURE__ */ jsx10("text", { fg: color, attributes: TextAttributes8.BOLD, children: clip(v, Math.max(1, width - kw - 1)) })
+  return /* @__PURE__ */ jsxs11("box", { style: { width, flexDirection: "row", justifyContent: "space-between", flexShrink: 0 }, children: [
+    /* @__PURE__ */ jsx11("text", { fg: "gray", children: clip2(k, kw) }),
+    /* @__PURE__ */ jsx11("text", { fg: color, attributes: TextAttributes9.BOLD, children: clip2(v, Math.max(1, width - kw - 1)) })
   ] });
 }
 var EVENT_COLOR = {
@@ -3712,26 +3913,26 @@ var clock = (ts) => {
   return `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
 };
 function EventLine({ width, line, compact = false }) {
-  return /* @__PURE__ */ jsx10("box", { style: { width, flexShrink: 0 }, children: /* @__PURE__ */ jsxs10("text", { children: [
-    compact ? null : /* @__PURE__ */ jsx10("span", { fg: "gray", children: `${clock(line.ts)} ` }),
-    /* @__PURE__ */ jsx10("span", { fg: EVENT_COLOR[line.kind] || "white", children: `${EVENT_GLYPH[line.kind] || "\u2022"} ` }),
-    /* @__PURE__ */ jsx10("span", { fg: line.kind === "err" ? "red" : "white", children: clip(line.text, Math.max(1, width - (compact ? 2 : 8))) })
+  return /* @__PURE__ */ jsx11("box", { style: { width, flexShrink: 0 }, children: /* @__PURE__ */ jsxs11("text", { children: [
+    compact ? null : /* @__PURE__ */ jsx11("span", { fg: "gray", children: `${clock(line.ts)} ` }),
+    /* @__PURE__ */ jsx11("span", { fg: EVENT_COLOR[line.kind] || "white", children: `${EVENT_GLYPH[line.kind] || "\u2022"} ` }),
+    /* @__PURE__ */ jsx11("span", { fg: line.kind === "err" ? "red" : "white", children: clip2(line.text, Math.max(1, width - (compact ? 2 : 8))) })
   ] }) });
 }
 function ScrollRow({ width, children, gutter }) {
-  return /* @__PURE__ */ jsxs10("box", { style: { width, flexDirection: "row", flexShrink: 0 }, children: [
+  return /* @__PURE__ */ jsxs11("box", { style: { width, flexDirection: "row", flexShrink: 0 }, children: [
     children,
-    gutter ? /* @__PURE__ */ jsx10("text", { fg: "gray", children: gutter }) : null
+    gutter ? /* @__PURE__ */ jsx11("text", { fg: "gray", children: gutter }) : null
   ] });
 }
 function Panel({ width, title, hint, children, borderColor = "gray" }) {
   const inner = Math.max(1, width - 4);
-  return /* @__PURE__ */ jsxs10("box", { style: { width, flexDirection: "column", border: true, borderStyle: "rounded", borderColor, paddingLeft: 1, paddingRight: 1, flexShrink: 0 }, children: [
-    /* @__PURE__ */ jsxs10("box", { style: { width: inner, flexDirection: "row", justifyContent: "space-between" }, children: [
-      /* @__PURE__ */ jsx10("text", { fg: "cyan", attributes: TextAttributes8.BOLD, children: clip(title, inner) }),
-      hint ? /* @__PURE__ */ jsx10("text", { fg: "gray", children: clip(hint, Math.max(0, inner - title.length - 1)) }) : null
+  return /* @__PURE__ */ jsxs11("box", { style: { width, flexDirection: "column", border: true, borderStyle: "rounded", borderColor, paddingLeft: 1, paddingRight: 1, flexShrink: 0 }, children: [
+    /* @__PURE__ */ jsxs11("box", { style: { width: inner, flexDirection: "row", justifyContent: "space-between" }, children: [
+      /* @__PURE__ */ jsx11("text", { fg: "cyan", attributes: TextAttributes9.BOLD, children: clip2(title, inner) }),
+      hint ? /* @__PURE__ */ jsx11("text", { fg: "gray", children: clip2(hint, Math.max(0, inner - title.length - 1)) }) : null
     ] }),
-    /* @__PURE__ */ jsx10("box", { style: { width: inner, flexDirection: "column" }, children })
+    /* @__PURE__ */ jsx11("box", { style: { width: inner, flexDirection: "column" }, children })
   ] });
 }
 function LiveSidebar({
@@ -3864,10 +4065,10 @@ function LiveSidebar({
   const outBody = Math.max(1, inner - (outGutter ? 1 : 0));
   const actHint = !activity.length ? busy ? "waiting" : "0" : scrollHint(activity.length, activityRows, actStart, actOffset == null);
   const outHint = !liveLines.length ? busy ? "live" : "last" : scrollHint(liveLines.length, outputRows, outStart, outOffset == null);
-  return /* @__PURE__ */ jsxs10("box", { style: { width, flexDirection: "column", flexShrink: 0 }, children: [
-    /* @__PURE__ */ jsxs10(Panel, { width, title: "\u25C8 Live", hint: liveHint, children: [
-      liveRows >= 1 ? /* @__PURE__ */ jsx10(Row, { width: inner, k: "tool", v: tool || "\u2014" }) : null,
-      liveRows >= 2 ? /* @__PURE__ */ jsx10(
+  return /* @__PURE__ */ jsxs11("box", { style: { width, flexDirection: "column", flexShrink: 0 }, children: [
+    /* @__PURE__ */ jsxs11(Panel, { width, title: "\u25C8 Live", hint: liveHint, children: [
+      liveRows >= 1 ? /* @__PURE__ */ jsx11(Row, { width: inner, k: "tool", v: tool || "\u2014" }) : null,
+      liveRows >= 2 ? /* @__PURE__ */ jsx11(
         Row,
         {
           width: inner,
@@ -3877,10 +4078,10 @@ function LiveSidebar({
         }
       ) : null
     ] }),
-    showUsage ? /* @__PURE__ */ jsxs10(Panel, { width, title: "\u25D4 Usage", hint: busy ? "live" : "session", children: [
-      /* @__PURE__ */ jsx10(Row, { width: inner, k: "tools", v: compact ? String(Number(usage && usage.tools) || 0) : `${Number(usage && usage.tools) || 0} calls`, color: "cyan" }),
-      /* @__PURE__ */ jsx10(Row, { width: inner, k: "web", v: compact ? String(Number(usage && usage.web) || 0) : `${Number(usage && usage.web) || 0} calls`, color: "blue" }),
-      /* @__PURE__ */ jsx10(
+    showUsage ? /* @__PURE__ */ jsxs11(Panel, { width, title: "\u25D4 Usage", hint: busy ? "live" : "session", children: [
+      /* @__PURE__ */ jsx11(Row, { width: inner, k: "tools", v: compact ? String(Number(usage && usage.tools) || 0) : `${Number(usage && usage.tools) || 0} calls`, color: "cyan" }),
+      /* @__PURE__ */ jsx11(Row, { width: inner, k: "web", v: compact ? String(Number(usage && usage.web) || 0) : `${Number(usage && usage.web) || 0} calls`, color: "blue" }),
+      /* @__PURE__ */ jsx11(
         Row,
         {
           width: inner,
@@ -3889,10 +4090,10 @@ function LiveSidebar({
           color: Number(usage && usage.fail) > 0 ? "yellow" : "green"
         }
       ),
-      /* @__PURE__ */ jsx10(Row, { width: inner, k: "requests", v: Number(usage && usage.requests) || 0 }),
-      /* @__PURE__ */ jsx10(Row, { width: inner, k: "turns", v: Number(usage && usage.turns) || 0 }),
-      /* @__PURE__ */ jsx10(Row, { width: inner, k: "tokens", v: usage && usage.tokensKnown ? `${fmtTok(usage.inTok)} / ${fmtTok(usage.outTok)}` : "\u2014", color: "white" }),
-      /* @__PURE__ */ jsx10(
+      /* @__PURE__ */ jsx11(Row, { width: inner, k: "requests", v: Number(usage && usage.requests) || 0 }),
+      /* @__PURE__ */ jsx11(Row, { width: inner, k: "turns", v: Number(usage && usage.turns) || 0 }),
+      /* @__PURE__ */ jsx11(Row, { width: inner, k: "tokens", v: usage && usage.tokensKnown ? `${fmtTok(usage.inTok)} / ${fmtTok(usage.outTok)}` : "\u2014", color: "white" }),
+      /* @__PURE__ */ jsx11(
         Row,
         {
           width: inner,
@@ -3902,8 +4103,8 @@ function LiveSidebar({
         }
       )
     ] }) : null,
-    showMemory ? /* @__PURE__ */ jsx10(Panel, { width, title: "\u25C8 Memory", hint: memory ? `${memory.total} entries` : "\u2026", children: !memory ? /* @__PURE__ */ jsx10("box", { style: { width: inner }, children: /* @__PURE__ */ jsx10("text", { fg: "gray", children: clip("\u2014", inner) }) }) : memory.banks.length === 0 ? /* @__PURE__ */ jsx10("box", { style: { width: inner }, children: /* @__PURE__ */ jsx10("text", { fg: "gray", children: clip("empty", inner) }) }) : /* @__PURE__ */ jsxs10(Fragment3, { children: [
-      (memory.banks.length > 4 ? memory.banks.slice(0, 4) : memory.banks).map((b) => /* @__PURE__ */ jsx10(
+    showMemory ? /* @__PURE__ */ jsx11(Panel, { width, title: "\u25C8 Memory", hint: memory ? `${memory.total} entries` : "\u2026", children: !memory ? /* @__PURE__ */ jsx11("box", { style: { width: inner }, children: /* @__PURE__ */ jsx11("text", { fg: "gray", children: clip2("\u2014", inner) }) }) : memory.banks.length === 0 ? /* @__PURE__ */ jsx11("box", { style: { width: inner }, children: /* @__PURE__ */ jsx11("text", { fg: "gray", children: clip2("empty", inner) }) }) : /* @__PURE__ */ jsxs11(Fragment3, { children: [
+      (memory.banks.length > 4 ? memory.banks.slice(0, 4) : memory.banks).map((b) => /* @__PURE__ */ jsx11(
         Row,
         {
           width: inner,
@@ -3913,8 +4114,8 @@ function LiveSidebar({
         },
         b.slug
       )),
-      memory.banks.length < 4 && memory.newest ? /* @__PURE__ */ jsx10(Row, { width: inner, k: "newest", v: `${memory.newest.slug} ${clock(memory.newest.last)}`, color: "gray" }) : null,
-      /* @__PURE__ */ jsx10(
+      memory.banks.length < 4 && memory.newest ? /* @__PURE__ */ jsx11(Row, { width: inner, k: "newest", v: `${memory.newest.slug} ${clock(memory.newest.last)}`, color: "gray" }) : null,
+      /* @__PURE__ */ jsx11(
         Row,
         {
           width: inner,
@@ -3924,9 +4125,9 @@ function LiveSidebar({
         }
       )
     ] }) }) : null,
-    activityRows ? /* @__PURE__ */ jsx10(Panel, { width, title: "\u26A1 Activity", hint: actHint, children: activity.length === 0 ? /* @__PURE__ */ jsxs10(Fragment3, { children: [
-      /* @__PURE__ */ jsx10("box", { style: { width: inner }, children: /* @__PURE__ */ jsx10("text", { fg: "gray", children: clip(busy ? "waiting for events\u2026" : "\u2014", inner) }) }),
-      Array.from({ length: Math.max(0, activityRows - 1) }, (_, i) => /* @__PURE__ */ jsx10("box", { style: { width: inner, flexShrink: 0 }, children: /* @__PURE__ */ jsx10("text", { children: " " }) }, `apad:${i}`))
+    activityRows ? /* @__PURE__ */ jsx11(Panel, { width, title: "\u26A1 Activity", hint: actHint, children: activity.length === 0 ? /* @__PURE__ */ jsxs11(Fragment3, { children: [
+      /* @__PURE__ */ jsx11("box", { style: { width: inner }, children: /* @__PURE__ */ jsx11("text", { fg: "gray", children: clip2(busy ? "waiting for events\u2026" : "\u2014", inner) }) }),
+      Array.from({ length: Math.max(0, activityRows - 1) }, (_, i) => /* @__PURE__ */ jsx11("box", { style: { width: inner, flexShrink: 0 }, children: /* @__PURE__ */ jsx11("text", { children: " " }) }, `apad:${i}`))
     ] }) : (
       // Exactly `activityRows` rows whether two events or twenty have
       // arrived: the panel (and the bar's track) keeps its height while a
@@ -3934,22 +4135,22 @@ function LiveSidebar({
       // pace with the newest line.
       Array.from({ length: activityRows }, (_, i) => {
         const line = activity[actStart + i];
-        return /* @__PURE__ */ jsx10(
+        return /* @__PURE__ */ jsx11(
           ScrollRow,
           {
             width: inner,
             gutter: actGutter ? gutterChar(i, activityRows, activity.length, actStart) : null,
-            children: line ? /* @__PURE__ */ jsx10(EventLine, { width: actBody, line, compact }) : /* @__PURE__ */ jsx10("box", { style: { width: actBody }, children: /* @__PURE__ */ jsx10("text", { children: " " }) })
+            children: line ? /* @__PURE__ */ jsx11(EventLine, { width: actBody, line, compact }) : /* @__PURE__ */ jsx11("box", { style: { width: actBody }, children: /* @__PURE__ */ jsx11("text", { children: " " }) })
           },
           `e:${actStart + i}:${i}`
         );
       })
     ) }) : null,
-    outputRows ? /* @__PURE__ */ jsxs10(Panel, { width, title: "\u25B6 Output", hint: outHint, children: [
-      /* @__PURE__ */ jsx10(Row, { width: inner, k: "call", v: liveTool ? clip(liveTool, Math.max(1, inner - 5)) : "\u2014", color: liveTool ? "cyan" : "gray" }),
-      liveImage && outputRows >= 3 ? /* @__PURE__ */ jsx10(LiveImageViewer, { width: inner, height: outputRows, source: liveImage, graphics }) : liveLines.length === 0 ? /* @__PURE__ */ jsxs10(Fragment3, { children: [
-        /* @__PURE__ */ jsx10("box", { style: { width: inner }, children: /* @__PURE__ */ jsx10("text", { fg: "gray", children: clip(busy ? "waiting for output\u2026" : "\u2014", inner) }) }),
-        Array.from({ length: Math.max(0, outputRows - 1) }, (_, i) => /* @__PURE__ */ jsx10("box", { style: { width: inner, flexShrink: 0 }, children: /* @__PURE__ */ jsx10("text", { children: " " }) }, `opad:${i}`))
+    outputRows ? /* @__PURE__ */ jsxs11(Panel, { width, title: "\u25B6 Output", hint: outHint, children: [
+      /* @__PURE__ */ jsx11(Row, { width: inner, k: "call", v: liveTool ? clip2(liveTool, Math.max(1, inner - 5)) : "\u2014", color: liveTool ? "cyan" : "gray" }),
+      liveImage && outputRows >= 3 ? /* @__PURE__ */ jsx11(LiveImageViewer, { width: inner, height: outputRows, source: liveImage, graphics }) : liveLines.length === 0 ? /* @__PURE__ */ jsxs11(Fragment3, { children: [
+        /* @__PURE__ */ jsx11("box", { style: { width: inner }, children: /* @__PURE__ */ jsx11("text", { fg: "gray", children: clip2(busy ? "waiting for output\u2026" : "\u2014", inner) }) }),
+        Array.from({ length: Math.max(0, outputRows - 1) }, (_, i) => /* @__PURE__ */ jsx11("box", { style: { width: inner, flexShrink: 0 }, children: /* @__PURE__ */ jsx11("text", { children: " " }) }, `opad:${i}`))
       ] }) : (
         // Same contract as Activity: the tail is drawn in a fixed-height
         // window, padded to `outputRows`, with the ▲/█/▼ bar on every row —
@@ -3957,24 +4158,24 @@ function LiveSidebar({
         // appearing late on a panel that grew to meet it.
         Array.from({ length: outputRows }, (_, i) => {
           const index = outStart + i;
-          return /* @__PURE__ */ jsx10(
+          return /* @__PURE__ */ jsx11(
             ScrollRow,
             {
               width: inner,
               gutter: outGutter ? gutterChar(i, outputRows, liveLines.length, outStart) : null,
-              children: index < liveLines.length ? /* @__PURE__ */ jsx10("box", { style: { width: outBody }, children: /* @__PURE__ */ jsx10("text", { fg: index === liveLines.length - 1 ? "white" : "gray", children: clip(liveLines[index], outBody) }) }) : /* @__PURE__ */ jsx10("box", { style: { width: outBody }, children: /* @__PURE__ */ jsx10("text", { children: " " }) })
+              children: index < liveLines.length ? /* @__PURE__ */ jsx11("box", { style: { width: outBody }, children: /* @__PURE__ */ jsx11("text", { fg: index === liveLines.length - 1 ? "white" : "gray", children: clip2(liveLines[index], outBody) }) }) : /* @__PURE__ */ jsx11("box", { style: { width: outBody }, children: /* @__PURE__ */ jsx11("text", { children: " " }) })
             },
             `o:${index}:${i}`
           );
         })
       )
     ] }) : null,
-    maxServers > 0 ? /* @__PURE__ */ jsxs10(Panel, { width, title: "\u25CE MCP servers", hint: servers.length ? `${live}/${servers.length}` : "\u2026", children: [
+    maxServers > 0 ? /* @__PURE__ */ jsxs11(Panel, { width, title: "\u25CE MCP servers", hint: servers.length ? `${live}/${servers.length}` : "\u2026", children: [
       shownServers.map((s, i) => {
         const up = !!s.initialized || (s.toolCount || 0) > 0;
         const lazy = !!s.lazy && !up;
         const bar = mcpOverflow ? gutterChar(i, mcpVisible, ordered.length, mcpStart) : null;
-        return /* @__PURE__ */ jsx10(ScrollRow, { width: inner, gutter: bar, children: /* @__PURE__ */ jsx10(
+        return /* @__PURE__ */ jsx11(ScrollRow, { width: inner, gutter: bar, children: /* @__PURE__ */ jsx11(
           Row,
           {
             width: Math.max(1, inner - (bar ? 1 : 0)),
@@ -3984,7 +4185,7 @@ function LiveSidebar({
           }
         ) }, s.name);
       }),
-      moreAbove || moreBelow ? /* @__PURE__ */ jsx10(
+      moreAbove || moreBelow ? /* @__PURE__ */ jsx11(
         Row,
         {
           width: inner,
@@ -3998,7 +4199,7 @@ function LiveSidebar({
 }
 
 // src/components/LiveOutputPanel.jsx
-import React11 from "react";
+import React12 from "react";
 
 // src/hooks/usePanelScroll.js
 import { useCallback, useEffect as useEffect6, useRef as useRef4, useState as useState7 } from "react";
@@ -4074,7 +4275,7 @@ function durSuffix(ms) {
 }
 
 // src/components/LiveOutputPanel.jsx
-import { Fragment as Fragment4, jsx as jsx11, jsxs as jsxs11 } from "react/jsx-runtime";
+import { Fragment as Fragment4, jsx as jsx12, jsxs as jsxs12 } from "react/jsx-runtime";
 function LiveOutputPanel({
   width = 80,
   rows = 3,
@@ -4104,24 +4305,24 @@ function LiveOutputPanel({
   const gutterOn = overflows(list.length, r);
   const bodyW = Math.max(1, inner - (gutterOn ? 1 : 0));
   const emptyHint = phase === "thinking" ? "reasoning above \u2014 the answer lands here" : phase === "running" ? "tool running\u2026" : "waiting for the first token\u2026";
-  const hint = image ? `image${call && compact ? ` \xB7 ${clip(call, Math.max(6, inner - 12))}` : ""}` : list.length ? `${state.hint("")}${call && compact ? ` \xB7 ${clip(call, Math.max(6, inner - 12))}` : ""}` : busy ? "" : "last";
-  return /* @__PURE__ */ jsxs11(Panel, { width: w, title: `${busy ? "\u25B6 Live" : "\u25B6 Result"} \xB7 ${name}${durSuffix(ms)}`, hint, children: [
-    callRow ? /* @__PURE__ */ jsx11("box", { style: { width: inner, flexShrink: 0 }, children: /* @__PURE__ */ jsx11("text", { fg: call ? "cyan" : "gray", children: clip(call || "\u2014", inner) }) }) : null,
-    image && r >= 3 ? /* @__PURE__ */ jsx11(LiveImageViewer, { width: bodyW, height: r, source: image, graphics }) : list.length === 0 ? /* @__PURE__ */ jsxs11(Fragment4, { children: [
-      /* @__PURE__ */ jsx11("box", { style: { width: inner, flexShrink: 0 }, children: /* @__PURE__ */ jsx11("text", { fg: "gray", children: busy ? clip(emptyHint, inner) : " " }) }),
-      Array.from({ length: Math.max(0, r - 1) }, (_, i) => /* @__PURE__ */ jsx11("box", { style: { width: inner, flexShrink: 0 }, children: /* @__PURE__ */ jsx11("text", { children: " " }) }, `pad:${i}`))
+  const hint = image ? `image${call && compact ? ` \xB7 ${clip2(call, Math.max(6, inner - 12))}` : ""}` : list.length ? `${state.hint("")}${call && compact ? ` \xB7 ${clip2(call, Math.max(6, inner - 12))}` : ""}` : busy ? "" : "last";
+  return /* @__PURE__ */ jsxs12(Panel, { width: w, title: `${busy ? "\u25B6 Live" : "\u25B6 Result"} \xB7 ${name}${durSuffix(ms)}`, hint, children: [
+    callRow ? /* @__PURE__ */ jsx12("box", { style: { width: inner, flexShrink: 0 }, children: /* @__PURE__ */ jsx12("text", { fg: call ? "cyan" : "gray", children: clip2(call || "\u2014", inner) }) }) : null,
+    image && r >= 3 ? /* @__PURE__ */ jsx12(LiveImageViewer, { width: bodyW, height: r, source: image, graphics }) : list.length === 0 ? /* @__PURE__ */ jsxs12(Fragment4, { children: [
+      /* @__PURE__ */ jsx12("box", { style: { width: inner, flexShrink: 0 }, children: /* @__PURE__ */ jsx12("text", { fg: "gray", children: busy ? clip2(emptyHint, inner) : " " }) }),
+      Array.from({ length: Math.max(0, r - 1) }, (_, i) => /* @__PURE__ */ jsx12("box", { style: { width: inner, flexShrink: 0 }, children: /* @__PURE__ */ jsx12("text", { children: " " }) }, `pad:${i}`))
     ] }) : Array.from({ length: r }, (_, i) => {
       const index = state.start + i;
-      return /* @__PURE__ */ jsx11(ScrollRow, { width: inner, gutter: gutterOn ? state.gutter(i) : null, children: index < list.length ? /* @__PURE__ */ jsx11("box", { style: { width: bodyW }, children: /* @__PURE__ */ jsx11("text", { fg: index === list.length - 1 ? "white" : "gray", children: clip(list[index], bodyW) }) }) : /* @__PURE__ */ jsx11("box", { style: { width: bodyW }, children: /* @__PURE__ */ jsx11("text", { children: " " }) }) }, `o:${i}`);
+      return /* @__PURE__ */ jsx12(ScrollRow, { width: inner, gutter: gutterOn ? state.gutter(i) : null, children: index < list.length ? /* @__PURE__ */ jsx12("box", { style: { width: bodyW }, children: /* @__PURE__ */ jsx12("text", { fg: index === list.length - 1 ? "white" : "gray", children: clip2(list[index], bodyW) }) }) : /* @__PURE__ */ jsx12("box", { style: { width: bodyW }, children: /* @__PURE__ */ jsx12("text", { children: " " }) }) }, `o:${i}`);
     })
   ] });
 }
 
 // src/components/UsageView.jsx
-import React12 from "react";
-import { TextAttributes as TextAttributes9 } from "@opentui/core";
+import React13 from "react";
+import { TextAttributes as TextAttributes10 } from "@opentui/core";
 var import_usage_ids = __toESM(require_usage_ids());
-import { Fragment as Fragment5, jsx as jsx12, jsxs as jsxs12 } from "react/jsx-runtime";
+import { Fragment as Fragment5, jsx as jsx13, jsxs as jsxs13 } from "react/jsx-runtime";
 var BLOCKS = ["\u2581", "\u2582", "\u2583", "\u2584", "\u2585", "\u2586", "\u2587", "\u2588"];
 function fmtNum(n) {
   const v = Number(n) || 0;
@@ -4154,12 +4355,12 @@ function since(ts) {
 function Bar({ w, pct, color = "green" }) {
   const width = Math.max(4, w);
   if (pct == null) {
-    return /* @__PURE__ */ jsx12("text", { fg: "gray", children: "\u2591".repeat(width) });
+    return /* @__PURE__ */ jsx13("text", { fg: "gray", children: "\u2591".repeat(width) });
   }
   const filled = Math.max(0, Math.min(width, Math.round(width * pct / 100)));
-  return /* @__PURE__ */ jsxs12("box", { style: { width, flexDirection: "row", flexShrink: 0 }, children: [
-    /* @__PURE__ */ jsx12("text", { fg: color, children: "\u2588".repeat(filled) }),
-    /* @__PURE__ */ jsx12("text", { fg: "gray", children: "\u2591".repeat(width - filled) })
+  return /* @__PURE__ */ jsxs13("box", { style: { width, flexDirection: "row", flexShrink: 0 }, children: [
+    /* @__PURE__ */ jsx13("text", { fg: color, children: "\u2588".repeat(filled) }),
+    /* @__PURE__ */ jsx13("text", { fg: "gray", children: "\u2591".repeat(width - filled) })
   ] });
 }
 function sparkline(series, width) {
@@ -4178,7 +4379,7 @@ function sparkline(series, width) {
   const text = shown2.map((d) => max === 0 ? BLOCKS[0] : BLOCKS[Math.min(BLOCKS.length - 1, Math.round(d.calls / max * (BLOCKS.length - 1)))]).join("");
   return { text, max, shown: shown2 };
 }
-var Row2 = ({ children, w }) => /* @__PURE__ */ jsx12("box", { style: { width: w, flexShrink: 0 }, children });
+var Row2 = ({ children, w }) => /* @__PURE__ */ jsx13("box", { style: { width: w, flexShrink: 0 }, children });
 function UsageView({ width = 80, height = 24, usage = null, refreshSeconds = 15, account = "" }) {
   const w = Math.max(30, Number(width) || 80);
   const inner = w - 2;
@@ -4186,12 +4387,12 @@ function UsageView({ width = 80, height = 24, usage = null, refreshSeconds = 15,
   const err = usage && usage.error ? usage.error : "";
   const updated = usage && usage.updatedAt ? since(usage.updatedAt) : "\u2014";
   const rate = refreshSeconds > 0 ? `every ${refreshSeconds}s` : "paused";
-  const line = (text, fg = "white", bold = false) => /* @__PURE__ */ jsx12(Row2, { w: inner, children: /* @__PURE__ */ jsx12("text", { fg, attributes: bold ? TextAttributes9.BOLD : 0, children: clip(text, inner) }) });
+  const line = (text, fg = "white", bold = false) => /* @__PURE__ */ jsx13(Row2, { w: inner, children: /* @__PURE__ */ jsx13("text", { fg, attributes: bold ? TextAttributes10.BOLD : 0, children: clip2(text, inner) }) });
   if (!data) {
-    return /* @__PURE__ */ jsxs12("box", { style: { width: w, border: true, borderStyle: "rounded", borderColor: "green", flexDirection: "column", flexShrink: 0 }, children: [
-      /* @__PURE__ */ jsx12(BrandLine, { width: inner, subtitle: "usage" }),
+    return /* @__PURE__ */ jsxs13("box", { style: { width: w, border: true, borderStyle: "rounded", borderColor: "green", flexDirection: "column", flexShrink: 0 }, children: [
+      /* @__PURE__ */ jsx13(BrandLine, { width: inner, subtitle: "usage" }),
       line("\u25D4 Usage", "green", true),
-      /* @__PURE__ */ jsx12(Row2, { w: inner, children: /* @__PURE__ */ jsx12("text", { children: " " }) }),
+      /* @__PURE__ */ jsx13(Row2, { w: inner, children: /* @__PURE__ */ jsx13("text", { children: " " }) }),
       line(err || (usage && usage.loading ? "loading usage\u2026" : "no usage data yet"), err ? "yellow" : "gray"),
       line(err ? "fix: hakster login \xB7 then r to retry \xB7 esc to go back" : "r refresh \xB7 esc back", "gray")
     ] });
@@ -4216,36 +4417,36 @@ function UsageView({ width = 80, height = 24, usage = null, refreshSeconds = 15,
     { label: "This month", w: month, until: resets.monthlyAt }
   ];
   const biggest = Math.max(used, 1);
-  return /* @__PURE__ */ jsxs12("box", { style: { width: w, border: true, borderStyle: "rounded", borderColor: "green", flexDirection: "column", flexShrink: 0 }, children: [
-    /* @__PURE__ */ jsx12(BrandLine, { width: inner, subtitle: "usage" }),
+  return /* @__PURE__ */ jsxs13("box", { style: { width: w, border: true, borderStyle: "rounded", borderColor: "green", flexDirection: "column", flexShrink: 0 }, children: [
+    /* @__PURE__ */ jsx13(BrandLine, { width: inner, subtitle: "usage" }),
     line(`\u25D4 Usage \xB7 ${account || "this account"} \xB7 plan ${plan}`, "green", true),
     line(
       capped ? `Plan allowance ${fmtNum(used)} / ${fmtNum(limit)} calls \xB7 ${pct}% \xB7 resets in ${until(resets.planResetAt)}` : `Plan allowance ${fmtNum(used)} calls \xB7 no call cap on this plan${resets.planWindow ? ` \xB7 window ${resets.planWindow}` : ""}`,
       capped ? "white" : "gray"
     ),
-    /* @__PURE__ */ jsx12(Row2, { w: inner, children: /* @__PURE__ */ jsx12(Bar, { w: Math.max(10, Math.min(inner, 48)), pct, color: pct != null && pct >= 90 ? "red" : pct != null && pct >= 70 ? "yellow" : "green" }) }),
-    /* @__PURE__ */ jsx12(Row2, { w: inner, children: /* @__PURE__ */ jsx12("text", { children: " " }) }),
+    /* @__PURE__ */ jsx13(Row2, { w: inner, children: /* @__PURE__ */ jsx13(Bar, { w: Math.max(10, Math.min(inner, 48)), pct, color: pct != null && pct >= 90 ? "red" : pct != null && pct >= 70 ? "yellow" : "green" }) }),
+    /* @__PURE__ */ jsx13(Row2, { w: inner, children: /* @__PURE__ */ jsx13("text", { children: " " }) }),
     windowRows.map(({ label, w: win, until: resetAt }) => {
       const calls = Number(win.calls) || 0;
       const share = biggest > 0 ? Math.min(100, Math.round(calls / biggest * 100)) : 0;
       const tokens = `in ${fmtNum(win.inputTokens)} \xB7 out ${fmtNum(win.outputTokens)}`;
-      return /* @__PURE__ */ jsxs12("box", { style: { width: inner, flexDirection: "column", flexShrink: 0 }, children: [
+      return /* @__PURE__ */ jsxs13("box", { style: { width: inner, flexDirection: "column", flexShrink: 0 }, children: [
         line(`${label.padEnd(10)} ${fmtNum(calls).padStart(6)} calls \xB7 ${tokens} \xB7 ${win.agentCalls || 0} agent / ${win.chatCalls || 0} chat`, "white"),
-        /* @__PURE__ */ jsxs12("box", { style: { width: inner, flexDirection: "row", flexShrink: 0 }, children: [
-          /* @__PURE__ */ jsx12("text", { fg: "gray", children: " ".repeat(11) }),
-          /* @__PURE__ */ jsx12(Bar, { w: Math.max(8, Math.min(40, inner - 26)), pct: share, color: "cyan" }),
-          /* @__PURE__ */ jsx12("text", { fg: "gray", children: ` resets in ${until(resetAt)}` })
+        /* @__PURE__ */ jsxs13("box", { style: { width: inner, flexDirection: "row", flexShrink: 0 }, children: [
+          /* @__PURE__ */ jsx13("text", { fg: "gray", children: " ".repeat(11) }),
+          /* @__PURE__ */ jsx13(Bar, { w: Math.max(8, Math.min(40, inner - 26)), pct: share, color: "cyan" }),
+          /* @__PURE__ */ jsx13("text", { fg: "gray", children: ` resets in ${until(resetAt)}` })
         ] })
       ] }, label);
     }),
-    /* @__PURE__ */ jsx12(Row2, { w: inner, children: /* @__PURE__ */ jsx12("text", { children: " " }) }),
+    /* @__PURE__ */ jsx13(Row2, { w: inner, children: /* @__PURE__ */ jsx13("text", { children: " " }) }),
     line(`14-day calls  ${spark.text}  peak ${fmtNum(spark.max)}/day`, "white"),
     line(`   ${spark.shown.length ? `${spark.shown[0].key.slice(5)} \u2192 ${spark.shown[spark.shown.length - 1].key.slice(5)}` : ""}`, "gray"),
-    /* @__PURE__ */ jsx12(Row2, { w: inner, children: /* @__PURE__ */ jsx12("text", { children: " " }) }),
+    /* @__PURE__ */ jsx13(Row2, { w: inner, children: /* @__PURE__ */ jsx13("text", { children: " " }) }),
     line(webPct != null ? `Web research ${webUsed} / ${webLimit} \xB7 ${webPct}%` : `Web research ${data.webResearchLimit === -1 ? "unlimited on this plan" : `${webUsed} used`}`, "white"),
     line(`Tokens all time  in ${fmtNum(data.tokenUsage && data.tokenUsage.inputTokens)} \xB7 out ${fmtNum(data.tokenUsage && data.tokenUsage.outputTokens)} \xB7 tool calls ${fmtNum(data.tokenUsage && data.tokenUsage.toolCalls)} \xB7 last ${since(data.tokenUsage && data.tokenUsage.lastUsedAt)}`, "gray"),
     line(`Token balance ${fmtNum(data.tokenBalance)} \xB7 live: ${rate} \xB7 updated ${updated}`, "gray"),
-    /* @__PURE__ */ jsx12(Row2, { w: inner, children: /* @__PURE__ */ jsx12("text", { children: " " }) }),
+    /* @__PURE__ */ jsx13(Row2, { w: inner, children: /* @__PURE__ */ jsx13("text", { children: " " }) }),
     (() => {
       const keys = Array.isArray(data.keyLedger && data.keyLedger.keys) ? data.keyLedger.keys : [];
       const jk = data.keyLedger && data.keyLedger.junkalotKey || null;
@@ -4272,9 +4473,9 @@ function UsageView({ width = 80, height = 24, usage = null, refreshSeconds = 15,
       }
       const tags = (0, import_usage_ids.accountTags)(ids.map((k) => ({ id: k.id, account: k.account || (liveById.get(k.id) || {}).account || "" })));
       const groups = (0, import_usage_ids.groupByUser)(ids);
-      return /* @__PURE__ */ jsxs12(Fragment5, { children: [
+      return /* @__PURE__ */ jsxs13(Fragment5, { children: [
         line("Billing \xB7 HAKSTERAI-FLASH \xB7 per user, per key \xB7 ids locked in CLI config", "green"),
-        groups.length ? groups.map((g) => /* @__PURE__ */ jsxs12("box", { style: { width: inner, flexDirection: "column", flexShrink: 0 }, children: [
+        groups.length ? groups.map((g) => /* @__PURE__ */ jsxs13("box", { style: { width: inner, flexDirection: "column", flexShrink: 0 }, children: [
           line(`  ${String(g.label).toUpperCase()} \xB7 ${g.keys.length} key${g.keys.length === 1 ? "" : "s"}`, "green"),
           g.keys.map((k) => {
             const l = liveById.get(k.id) || null;
@@ -4283,16 +4484,16 @@ function UsageView({ width = 80, height = 24, usage = null, refreshSeconds = 15,
             const isClient = k.client === "junkalot.co";
             if (isClient) {
               const fig = jk ? `${fmtNum(jk.month && jk.month.requests)} turns 30d \xB7 in ${fmtNum(jk.month && jk.month.inTokens)} \xB7 out ${fmtNum(jk.month && jk.month.outTokens)}` : stale ? "her rows read after the server restart" : "reading her rows\u2026";
-              return /* @__PURE__ */ jsxs12("box", { style: { width: inner, flexDirection: "column", flexShrink: 0 }, children: [
+              return /* @__PURE__ */ jsxs13("box", { style: { width: inner, flexDirection: "column", flexShrink: 0 }, children: [
                 line(`    ${name}   ${fig}`, stale && !jk ? "gray" : "white"),
                 line("       wired to our admin profit meter \xB7 never rendered on junkalot.co", "gray")
               ] }, k.id);
             }
             if (!l) {
               const lane = k.lanes && k.lanes.length ? `lane ${k.lanes.join("/")}` : "no lane bound yet";
-              return /* @__PURE__ */ jsx12(Row2, { w: inner, children: /* @__PURE__ */ jsx12("text", { fg: "gray", children: clip(`    ${name}  ${stale ? "locked \xB7 ledger reads after the server restart" : "locked \xB7 no call recorded yet"} \xB7 ${lane}${k.envVar ? ` \xB7 ${k.envVar}` : ""}`, inner) }) }, k.id);
+              return /* @__PURE__ */ jsx13(Row2, { w: inner, children: /* @__PURE__ */ jsx13("text", { fg: "gray", children: clip2(`    ${name}  ${stale ? "locked \xB7 ledger reads after the server restart" : "locked \xB7 no call recorded yet"} \xB7 ${lane}${k.envVar ? ` \xB7 ${k.envVar}` : ""}`, inner) }) }, k.id);
             }
-            return /* @__PURE__ */ jsxs12("box", { style: { width: inner, flexDirection: "column", flexShrink: 0 }, children: [
+            return /* @__PURE__ */ jsxs13("box", { style: { width: inner, flexDirection: "column", flexShrink: 0 }, children: [
               line(`    ${name}  30d ${fmtNum(l.month && l.month.requests)} req \xB7 in ${fmtNum(l.month && l.month.inTokens)} \xB7 out ${fmtNum(l.month && l.month.outTokens)}`),
               line(`       all-time ${fmtNum(l.all && l.all.requests)} req \xB7 ${fmtNum(l.all && l.all.inTokens || 0)} in / ${fmtNum(l.all && l.all.outTokens || 0)} out${l.usedLanes && l.usedLanes.length ? ` \xB7 lanes ${l.usedLanes.map((x) => x.lane).slice(0, 2).join(", ")}` : ""}`, "gray"),
               (() => {
@@ -4307,14 +4508,14 @@ function UsageView({ width = 80, height = 24, usage = null, refreshSeconds = 15,
           })
         ] }, `u:${g.user}`)) : line("  no usage ids in the CLI config", "gray"),
         money ? line(`  metered $${Number(money.monthMeterUsd || 0).toFixed(2)} 30d \xB7 $${Number(money.meterUsd || 0).toFixed(2)} all-time at $${Number(money.rateInPerMTok || 0).toFixed(2)} in / $${Number(money.rateOutPerMTok || 0).toFixed(2)} out per Mtok \xB7 meter, not an invoice`, "gray") : null,
-        /* @__PURE__ */ jsx12(Row2, { w: inner, children: /* @__PURE__ */ jsx12("text", { children: " " }) })
+        /* @__PURE__ */ jsx13(Row2, { w: inner, children: /* @__PURE__ */ jsx13("text", { children: " " }) })
       ] });
     })(),
-    Array.isArray(data.tokenWiring && data.tokenWiring.recent) && data.tokenWiring.recent.length ? /* @__PURE__ */ jsxs12(Fragment5, { children: [
+    Array.isArray(data.tokenWiring && data.tokenWiring.recent) && data.tokenWiring.recent.length ? /* @__PURE__ */ jsxs13(Fragment5, { children: [
       line("Recent calls", "green"),
       data.tokenWiring.recent.slice(0, Math.max(0, Math.min(5, height - 16))).map((r, i) => {
         const id = (0, import_usage_ids.usageIdFor)(r.provider || r.lane) || "unattributed";
-        return /* @__PURE__ */ jsx12(Row2, { w: inner, children: /* @__PURE__ */ jsx12("text", { fg: "gray", children: clip(`${new Date(Number(r.created_at) * 1e3).toISOString().slice(5, 16).replace("T", " ")}  ${String(id).padEnd(20)} ${String(r.model || r.provider || "").slice(0, 16).padEnd(16)} in ${fmtNum(r.input_tokens)} out ${fmtNum(r.output_tokens)}`, inner) }) }, `recent:${i}`);
+        return /* @__PURE__ */ jsx13(Row2, { w: inner, children: /* @__PURE__ */ jsx13("text", { fg: "gray", children: clip2(`${new Date(Number(r.created_at) * 1e3).toISOString().slice(5, 16).replace("T", " ")}  ${String(id).padEnd(20)} ${String(r.model || r.provider || "").slice(0, 16).padEnd(16)} in ${fmtNum(r.input_tokens)} out ${fmtNum(r.output_tokens)}`, inner) }) }, `recent:${i}`);
       })
     ] }) : null,
     line("r refresh \xB7 ] faster \xB7 [ slower \xB7 PgUp/PgDn scroll \xB7 esc back", "gray")
@@ -4393,15 +4594,15 @@ var import_abel = __toESM(require_abel());
 import { createRequire } from "node:module";
 
 // src/components/MonitorFeed.jsx
-import React13, { useState as useState9 } from "react";
+import React14, { useState as useState9 } from "react";
 import { useKeyboard as useKeyboard7 } from "@opentui/react";
-import { Fragment as Fragment6, jsx as jsx13, jsxs as jsxs13 } from "react/jsx-runtime";
+import { Fragment as Fragment6, jsx as jsx14, jsxs as jsxs14 } from "react/jsx-runtime";
 function EventLine2({ width, line }) {
   const compact = width < 30;
-  return /* @__PURE__ */ jsx13("box", { style: { width, flexShrink: 0 }, children: /* @__PURE__ */ jsxs13("text", { children: [
-    compact ? null : /* @__PURE__ */ jsx13("span", { fg: "gray", children: `${clock(line.ts)} ` }),
-    /* @__PURE__ */ jsx13("span", { fg: EVENT_COLOR[line.kind] || "white", children: `${EVENT_GLYPH[line.kind] || "\u2022"} ` }),
-    /* @__PURE__ */ jsx13("span", { fg: line.kind === "err" ? "red" : "white", children: clip(line.text, Math.max(1, width - (compact ? 2 : 8))) })
+  return /* @__PURE__ */ jsx14("box", { style: { width, flexShrink: 0 }, children: /* @__PURE__ */ jsxs14("text", { children: [
+    compact ? null : /* @__PURE__ */ jsx14("span", { fg: "gray", children: `${clock(line.ts)} ` }),
+    /* @__PURE__ */ jsx14("span", { fg: EVENT_COLOR[line.kind] || "white", children: `${EVENT_GLYPH[line.kind] || "\u2022"} ` }),
+    /* @__PURE__ */ jsx14("span", { fg: line.kind === "err" ? "red" : "white", children: clip2(line.text, Math.max(1, width - (compact ? 2 : 8))) })
   ] }) });
 }
 function MonitorFeed({
@@ -4447,40 +4648,40 @@ function MonitorFeed({
   });
   const feedHint = !activity.length ? busy ? "waiting" : "0" : feedGutter ? `${feedStart + 1}-${Math.min(activity.length, feedStart + feedRows)}/${activity.length}${offset != null ? " \u21E3" : ""}` : String(activity.length);
   const outHint = outGutter ? `${outStart + 1}-${Math.min(liveLines.length, outStart + outRows)}/${liveLines.length}${outOffset != null ? " \u21E3" : ""}` : busy ? "live" : "last";
-  return /* @__PURE__ */ jsxs13("box", { style: { width, flexDirection: "column", flexShrink: 0 }, children: [
-    feedRows ? /* @__PURE__ */ jsx13(Panel, { width, title: "\u26A1 Live activity", hint: feedHint, children: activity.length === 0 ? /* @__PURE__ */ jsxs13(Fragment6, { children: [
-      /* @__PURE__ */ jsx13("box", { style: { width: inner }, children: /* @__PURE__ */ jsx13("text", { fg: "gray", children: clip(busy ? "waiting for events\u2026" : "no events this session \u2014 run a task", inner) }) }),
-      Array.from({ length: Math.max(0, feedRows - 1) }, (_, i) => /* @__PURE__ */ jsx13("box", { style: { width: inner, flexShrink: 0 }, children: /* @__PURE__ */ jsx13("text", { children: " " }) }, `pad:${i}`))
+  return /* @__PURE__ */ jsxs14("box", { style: { width, flexDirection: "column", flexShrink: 0 }, children: [
+    feedRows ? /* @__PURE__ */ jsx14(Panel, { width, title: "\u26A1 Live activity", hint: feedHint, children: activity.length === 0 ? /* @__PURE__ */ jsxs14(Fragment6, { children: [
+      /* @__PURE__ */ jsx14("box", { style: { width: inner }, children: /* @__PURE__ */ jsx14("text", { fg: "gray", children: clip2(busy ? "waiting for events\u2026" : "no events this session \u2014 run a task", inner) }) }),
+      Array.from({ length: Math.max(0, feedRows - 1) }, (_, i) => /* @__PURE__ */ jsx14("box", { style: { width: inner, flexShrink: 0 }, children: /* @__PURE__ */ jsx14("text", { children: " " }) }, `pad:${i}`))
     ] }) : (
       // Exactly `feedRows` rows: the bar's track is full height from the
       // first event, and the newest line stays on the bottom row as the
       // feed streams (§ all-panels rule).
       Array.from({ length: feedRows }, (_, i) => {
         const line = activity[feedStart + i];
-        return /* @__PURE__ */ jsx13(
+        return /* @__PURE__ */ jsx14(
           ScrollRow,
           {
             width: inner,
             gutter: feedGutter ? gutterChar(i, feedRows, activity.length, feedStart) : null,
-            children: line ? /* @__PURE__ */ jsx13(EventLine2, { width: feedBody, line }) : /* @__PURE__ */ jsx13("box", { style: { width: feedBody }, children: /* @__PURE__ */ jsx13("text", { children: " " }) })
+            children: line ? /* @__PURE__ */ jsx14(EventLine2, { width: feedBody, line }) : /* @__PURE__ */ jsx14("box", { style: { width: feedBody }, children: /* @__PURE__ */ jsx14("text", { children: " " }) })
           },
           `e:${feedStart + i}:${i}`
         );
       })
     ) }) : null,
-    outRows ? /* @__PURE__ */ jsxs13(Panel, { width, title: "\u25B6 Output", hint: outHint, children: [
-      /* @__PURE__ */ jsx13("box", { style: { width: inner, flexShrink: 0 }, children: /* @__PURE__ */ jsx13("text", { fg: liveTool ? "cyan" : "gray", children: clip(liveTool || "no tool call yet", inner) }) }),
-      liveLines.length === 0 ? /* @__PURE__ */ jsxs13(Fragment6, { children: [
-        /* @__PURE__ */ jsx13("box", { style: { width: inner }, children: /* @__PURE__ */ jsx13("text", { fg: "gray", children: clip(busy ? "waiting for output\u2026" : "\u2014", inner) }) }),
-        Array.from({ length: Math.max(0, outRows - 1) }, (_, i) => /* @__PURE__ */ jsx13("box", { style: { width: inner, flexShrink: 0 }, children: /* @__PURE__ */ jsx13("text", { children: " " }) }, `pad:${i}`))
+    outRows ? /* @__PURE__ */ jsxs14(Panel, { width, title: "\u25B6 Output", hint: outHint, children: [
+      /* @__PURE__ */ jsx14("box", { style: { width: inner, flexShrink: 0 }, children: /* @__PURE__ */ jsx14("text", { fg: liveTool ? "cyan" : "gray", children: clip2(liveTool || "no tool call yet", inner) }) }),
+      liveLines.length === 0 ? /* @__PURE__ */ jsxs14(Fragment6, { children: [
+        /* @__PURE__ */ jsx14("box", { style: { width: inner }, children: /* @__PURE__ */ jsx14("text", { fg: "gray", children: clip2(busy ? "waiting for output\u2026" : "\u2014", inner) }) }),
+        Array.from({ length: Math.max(0, outRows - 1) }, (_, i) => /* @__PURE__ */ jsx14("box", { style: { width: inner, flexShrink: 0 }, children: /* @__PURE__ */ jsx14("text", { children: " " }) }, `pad:${i}`))
       ] }) : Array.from({ length: outRows }, (_, i) => {
         const index = outStart + i;
-        return /* @__PURE__ */ jsx13(
+        return /* @__PURE__ */ jsx14(
           ScrollRow,
           {
             width: inner,
             gutter: outGutter ? gutterChar(i, outRows, liveLines.length, outStart) : null,
-            children: index < liveLines.length ? /* @__PURE__ */ jsx13("box", { style: { width: outBody }, children: /* @__PURE__ */ jsx13("text", { fg: index === liveLines.length - 1 ? "white" : "gray", children: clip(liveLines[index], outBody) }) }) : /* @__PURE__ */ jsx13("box", { style: { width: outBody }, children: /* @__PURE__ */ jsx13("text", { children: " " }) })
+            children: index < liveLines.length ? /* @__PURE__ */ jsx14("box", { style: { width: outBody }, children: /* @__PURE__ */ jsx14("text", { fg: index === liveLines.length - 1 ? "white" : "gray", children: clip2(liveLines[index], outBody) }) }) : /* @__PURE__ */ jsx14("box", { style: { width: outBody }, children: /* @__PURE__ */ jsx14("text", { children: " " }) })
           },
           `o:${index}:${i}`
         );
@@ -4490,11 +4691,11 @@ function MonitorFeed({
 }
 
 // src/components/DecodeSplash.jsx
-import React14, { useEffect as useEffect8, useRef as useRef6, useState as useState10 } from "react";
+import React15, { useEffect as useEffect8, useRef as useRef6, useState as useState10 } from "react";
 import fs5 from "node:fs";
 var import_kitty_graphics2 = __toESM(require_kitty_graphics());
 var import_updater = __toESM(require_updater());
-import { TextAttributes as TextAttributes10 } from "@opentui/core";
+import { TextAttributes as TextAttributes11 } from "@opentui/core";
 import { useRenderer as useRenderer2 } from "@opentui/react";
 
 // src/utils/crush-scrambler.js
@@ -4634,7 +4835,7 @@ function waveColor(colorIndex, frame, progress = 0) {
 }
 
 // src/components/DecodeSplash.jsx
-import { Fragment as Fragment7, jsx as jsx14, jsxs as jsxs14 } from "react/jsx-runtime";
+import { Fragment as Fragment7, jsx as jsx15, jsxs as jsxs15 } from "react/jsx-runtime";
 var RAIN_GLYPHS = "\uFF71\uFF72\uFF73\uFF74\uFF75\uFF76\uFF77\uFF78\uFF79\uFF7A\uFF7B\uFF7C\uFF7D\uFF7E\uFF7F\uFF80\uFF81\uFF82\uFF83\uFF84\uFF85\uFF86\uFF87\uFF88\uFF89\uFF8A\uFF8B\uFF8C\uFF8D\uFF8E\uFF8F\uFF90\uFF91\uFF92\uFF93\uFF94\uFF95\uFF96\uFF97\uFF98\uFF99\uFF9A\uFF9B\uFF9C\uFF9D0123456789";
 var RAIN_COLORS = { head: "#d8ffe6", near: "#00ff41", tail: "#0a5c22" };
 function rainHash(a, b, c) {
@@ -4671,20 +4872,20 @@ function MatrixRain({ width, height, frame }) {
         continue;
       }
       if (pending) {
-        parts.push(/* @__PURE__ */ jsx14("span", { children: " ".repeat(pending) }, `p${parts.length}`));
+        parts.push(/* @__PURE__ */ jsx15("span", { children: " ".repeat(pending) }, `p${parts.length}`));
         pending = 0;
       }
       const glyph = RAIN_GLYPHS[rainHash(s.c, r, Math.floor(frame / 2)) % RAIN_GLYPHS.length];
       const color = dist === 0 ? RAIN_COLORS.head : dist <= 2 ? RAIN_COLORS.near : RAIN_COLORS.tail;
-      parts.push(/* @__PURE__ */ jsx14("span", { fg: color, children: glyph }, `g${parts.length}`));
+      parts.push(/* @__PURE__ */ jsx15("span", { fg: color, children: glyph }, `g${parts.length}`));
       pending = 1;
     }
-    if (pending) parts.push(/* @__PURE__ */ jsx14("span", { children: " ".repeat(pending) }, `t${parts.length}`));
+    if (pending) parts.push(/* @__PURE__ */ jsx15("span", { children: " ".repeat(pending) }, `t${parts.length}`));
     rows.push(
-      /* @__PURE__ */ jsx14("box", { style: { width: w, flexDirection: "row", flexShrink: 0, height: 1 }, children: /* @__PURE__ */ jsx14("text", { children: parts }) }, `rain:${r}`)
+      /* @__PURE__ */ jsx15("box", { style: { width: w, flexDirection: "row", flexShrink: 0, height: 1 }, children: /* @__PURE__ */ jsx15("text", { children: parts }) }, `rain:${r}`)
     );
   }
-  return /* @__PURE__ */ jsx14("box", { style: { position: "absolute", left: 0, top: 0, width: w, height: h, flexDirection: "column", overflow: "hidden" }, children: rows });
+  return /* @__PURE__ */ jsx15("box", { style: { position: "absolute", left: 0, top: 0, width: w, height: h, flexDirection: "column", overflow: "hidden" }, children: rows });
 }
 var _artCache = /* @__PURE__ */ new Map();
 function loadHeroArt(imageFile) {
@@ -4744,7 +4945,7 @@ function HeroBackdrop({ cols, rows, frame, left = 0, top = 0, imageFile = "" }) 
     let run = null;
     let runN = 0;
     const flush = () => {
-      if (run && runN) parts.push(/* @__PURE__ */ jsx14("span", { fg: run.fg, bg: run.bg, children: "\u2580".repeat(runN) }, `a${parts.length}`));
+      if (run && runN) parts.push(/* @__PURE__ */ jsx15("span", { fg: run.fg, bg: run.bg, children: "\u2580".repeat(runN) }, `a${parts.length}`));
       run = null;
       runN = 0;
     };
@@ -4760,10 +4961,10 @@ function HeroBackdrop({ cols, rows, frame, left = 0, top = 0, imageFile = "" }) 
     }
     flush();
     out.push(
-      /* @__PURE__ */ jsx14("box", { style: { width: cols, height: 1, flexShrink: 0 }, children: /* @__PURE__ */ jsx14("text", { children: parts }) }, `hb:${r}`)
+      /* @__PURE__ */ jsx15("box", { style: { width: cols, height: 1, flexShrink: 0 }, children: /* @__PURE__ */ jsx15("text", { children: parts }) }, `hb:${r}`)
     );
   }
-  return /* @__PURE__ */ jsx14("box", { style: { position: "absolute", left, top, width: cols, height: rows, flexDirection: "column", overflow: "hidden" }, children: out });
+  return /* @__PURE__ */ jsx15("box", { style: { position: "absolute", left, top, width: cols, height: rows, flexDirection: "column", overflow: "hidden" }, children: out });
 }
 function artSize(width, height, reservedRows, imageFile = "") {
   const art = loadHeroArt(imageFile || void 0);
@@ -4878,7 +5079,7 @@ function DecodeSplash({ width = 80, height = 24, lines = [], onDone, stepMs = 55
       if (placed) withPausedRenderer(() => (0, import_kitty_graphics2.deleteImage)(placed.id));
     };
   }, [graphics, renderer2, width, height, lines.length, imageFile]);
-  return /* @__PURE__ */ jsxs14(
+  return /* @__PURE__ */ jsxs15(
     "box",
     {
       style: {
@@ -4890,8 +5091,8 @@ function DecodeSplash({ width = 80, height = 24, lines = [], onDone, stepMs = 55
         overflow: "hidden"
       },
       children: [
-        /* @__PURE__ */ jsx14(MatrixRain, { width, height, frame }),
-        showArt ? /* @__PURE__ */ jsx14(
+        /* @__PURE__ */ jsx15(MatrixRain, { width, height, frame }),
+        showArt ? /* @__PURE__ */ jsx15(
           HeroBackdrop,
           {
             cols: artFit.cols,
@@ -4902,7 +5103,7 @@ function DecodeSplash({ width = 80, height = 24, lines = [], onDone, stepMs = 55
             top: Math.max(0, Math.floor((height - artFit.rows) / 2))
           }
         ) : null,
-        /* @__PURE__ */ jsxs14(
+        /* @__PURE__ */ jsxs15(
           "box",
           {
             style: {
@@ -4916,12 +5117,12 @@ function DecodeSplash({ width = 80, height = 24, lines = [], onDone, stepMs = 55
               alignItems: "center"
             },
             children: [
-              showWordmark && width >= HERO_W && height >= 14 ? /* @__PURE__ */ jsxs14(Fragment7, { children: [
-                HERO_WORDMARK.map((row, i) => /* @__PURE__ */ jsx14("box", { style: { flexDirection: "row", flexShrink: 0 }, children: /* @__PURE__ */ jsx14("text", { fg: HERO_GREEN, attributes: TextAttributes10.BOLD, children: row }) }, `hero:${i}`)),
-                /* @__PURE__ */ jsx14("box", { style: { height: 1, flexShrink: 0 } })
+              showWordmark && width >= HERO_W && height >= 14 ? /* @__PURE__ */ jsxs15(Fragment7, { children: [
+                HERO_WORDMARK.map((row, i) => /* @__PURE__ */ jsx15("box", { style: { flexDirection: "row", flexShrink: 0 }, children: /* @__PURE__ */ jsx15("text", { fg: HERO_GREEN, attributes: TextAttributes11.BOLD, children: row }) }, `hero:${i}`)),
+                /* @__PURE__ */ jsx15("box", { style: { height: 1, flexShrink: 0 } })
               ] }) : null,
-              lines.map((line, i) => /* @__PURE__ */ jsx14("box", { style: { flexDirection: "row", flexShrink: 0 }, children: /* @__PURE__ */ jsx14("text", { fg: line.color || "gray", attributes: line.bold ? TextAttributes10.BOLD : 0, children: scrambleLine(line.text, reveal, frame + i) }) }, `d:${i}`)),
-              /* @__PURE__ */ jsx14("box", { style: { flexDirection: "row", flexShrink: 0 }, children: /* @__PURE__ */ jsx14("text", { fg: "gray", children: done ? " " : scrambleLine("\u259A\u259A\u259A\u259A\u259A\u259A\u259A\u259A", frame, frame) }) })
+              lines.map((line, i) => /* @__PURE__ */ jsx15("box", { style: { flexDirection: "row", flexShrink: 0 }, children: /* @__PURE__ */ jsx15("text", { fg: line.color || "gray", attributes: line.bold ? TextAttributes11.BOLD : 0, children: scrambleLine(line.text, reveal, frame + i) }) }, `d:${i}`)),
+              /* @__PURE__ */ jsx15("box", { style: { flexDirection: "row", flexShrink: 0 }, children: /* @__PURE__ */ jsx15("text", { fg: "gray", children: done ? " " : scrambleLine("\u259A\u259A\u259A\u259A\u259A\u259A\u259A\u259A", frame, frame) }) })
             ]
           }
         )
@@ -4931,9 +5132,9 @@ function DecodeSplash({ width = 80, height = 24, lines = [], onDone, stepMs = 55
 }
 
 // src/components/MenuPalette.jsx
-import React15 from "react";
-import { TextAttributes as TextAttributes11 } from "@opentui/core";
-import { jsx as jsx15, jsxs as jsxs15 } from "react/jsx-runtime";
+import React16 from "react";
+import { TextAttributes as TextAttributes12 } from "@opentui/core";
+import { jsx as jsx16, jsxs as jsxs16 } from "react/jsx-runtime";
 var MENU_ITEMS = [
   { cmd: "/model", label: "Models", detail: "switch the model for this session" },
   { cmd: "/auto", label: "Autonomy", detail: "ask \xB7 edit \xB7 full \u2014 how far it runs alone" },
@@ -4954,6 +5155,7 @@ var MENU_ITEMS = [
   { cmd: "/update", label: "Update", detail: "check \xB7 downloads in-session \xB7 applies on restart" },
   { cmd: "/settings", label: "Settings", detail: "every CLI setting \xB7 change it in place" },
   { cmd: "/danger", label: "Approval password", detail: "set the password dangerous commands ask for \xB7 typed hidden" },
+  { cmd: "/vault", label: "Vault", detail: "full-screen \xB7 approval password + every API key \xB7 typed hidden" },
   { cmd: "/secret", label: "API keys", detail: "paste a key into ~/.secrets.env \xB7 name shown, value hidden" },
   { cmd: "/graphics", label: "Kitty graphics", detail: "real logo image in kitty/Ghostty/WezTerm \xB7 report or on/off" },
   { cmd: "/clear", label: "Clear transcript", detail: "start the conversation over" },
@@ -4962,8 +5164,8 @@ var MENU_ITEMS = [
 ];
 
 // src/components/CatalogPopout.jsx
-import React16 from "react";
-import { TextAttributes as TextAttributes12 } from "@opentui/core";
+import React17 from "react";
+import { TextAttributes as TextAttributes13 } from "@opentui/core";
 
 // src/utils/row-columns.js
 var MIN_DETAIL = 2;
@@ -4983,8 +5185,8 @@ function splitRowColumns(labelText, detailText, bodyW) {
 }
 
 // src/components/CatalogPopout.jsx
-import { jsx as jsx16, jsxs as jsxs16 } from "react/jsx-runtime";
-var clip2 = (s, n) => {
+import { jsx as jsx17, jsxs as jsxs17 } from "react/jsx-runtime";
+var clip3 = (s, n) => {
   const t = String(s == null ? "" : s);
   return t.length <= n ? t : `${t.slice(0, Math.max(0, n - 1))}\u2026`;
 };
@@ -5018,24 +5220,24 @@ function CatalogPopout({
   const gutterOn = overflows(rows.length, bodyRows);
   const bodyW = Math.max(8, inner - (gutterOn ? 1 : 0));
   const compact = bodyW < 40;
-  return /* @__PURE__ */ jsxs16("box", { style: { width: w, flexDirection: "column", border: true, borderStyle: "rounded", borderColor: "cyan", paddingLeft: 1, paddingRight: 1, flexShrink: 0 }, children: [
-    showHero ? /* @__PURE__ */ jsx16(HeroLogo, { width: inner }) : null,
-    /* @__PURE__ */ jsxs16("box", { style: { width: inner, flexDirection: "row", justifyContent: "space-between" }, children: [
-      /* @__PURE__ */ jsx16("text", { fg: "cyan", attributes: TextAttributes12.BOLD, children: "\u25C7 Catalog" }),
-      /* @__PURE__ */ jsx16("text", { fg: "gray", children: clip2(hiddenAbove || hiddenBelow ? `${hiddenAbove}\u2191 ${hiddenBelow}\u2193 \xB7 \u2191\u2193 \xB7 enter \xB7 esc` : "\u2191\u2193 select \xB7 enter apply \xB7 esc close", inner - 10) })
+  return /* @__PURE__ */ jsxs17("box", { style: { width: w, flexDirection: "column", border: true, borderStyle: "rounded", borderColor: "cyan", paddingLeft: 1, paddingRight: 1, flexShrink: 0 }, children: [
+    showHero ? /* @__PURE__ */ jsx17(HeroLogo, { width: inner }) : null,
+    /* @__PURE__ */ jsxs17("box", { style: { width: inner, flexDirection: "row", justifyContent: "space-between" }, children: [
+      /* @__PURE__ */ jsx17("text", { fg: "cyan", attributes: TextAttributes13.BOLD, children: "\u25C7 Catalog" }),
+      /* @__PURE__ */ jsx17("text", { fg: "gray", children: clip3(hiddenAbove || hiddenBelow ? `${hiddenAbove}\u2191 ${hiddenBelow}\u2193 \xB7 \u2191\u2193 \xB7 enter \xB7 esc` : "\u2191\u2193 select \xB7 enter apply \xB7 esc close", inner - 10) })
     ] }),
-    /* @__PURE__ */ jsxs16("box", { style: { width: inner, flexDirection: "row" }, children: [
-      /* @__PURE__ */ jsx16("text", { fg: "yellow", children: "\u2315 " }),
-      /* @__PURE__ */ jsx16("text", { fg: "white", children: clip2(query, inner - 2) })
+    /* @__PURE__ */ jsxs17("box", { style: { width: inner, flexDirection: "row" }, children: [
+      /* @__PURE__ */ jsx17("text", { fg: "yellow", children: "\u2315 " }),
+      /* @__PURE__ */ jsx17("text", { fg: "white", children: clip3(query, inner - 2) })
     ] }),
-    /* @__PURE__ */ jsxs16("box", { style: { width: inner, flexDirection: "column" }, children: [
-      shown2.length === 0 ? /* @__PURE__ */ jsx16("text", { fg: "gray", children: clip2("no match \u2014 backspace to widen, esc to close", inner) }) : shown2.map((row, i) => {
+    /* @__PURE__ */ jsxs17("box", { style: { width: inner, flexDirection: "column" }, children: [
+      shown2.length === 0 ? /* @__PURE__ */ jsx17("text", { fg: "gray", children: clip3("no match \u2014 backspace to widen, esc to close", inner) }) : shown2.map((row, i) => {
         const abs = start2 + i;
         const gutter = gutterOn ? gutterChar(i, bodyRows, rows.length, start2) : null;
         if (row.kind === "header") {
-          return /* @__PURE__ */ jsxs16("box", { style: { width: inner, flexDirection: "row", flexShrink: 0 }, children: [
-            /* @__PURE__ */ jsx16("text", { fg: "gray", attributes: TextAttributes12.BOLD, children: clip2(`\u2014 ${row.label} \u2014`, bodyW) }),
-            gutter ? /* @__PURE__ */ jsx16("text", { fg: "gray", children: gutter }) : null
+          return /* @__PURE__ */ jsxs17("box", { style: { width: inner, flexDirection: "row", flexShrink: 0 }, children: [
+            /* @__PURE__ */ jsx17("text", { fg: "gray", attributes: TextAttributes13.BOLD, children: clip3(`\u2014 ${row.label} \u2014`, bodyW) }),
+            gutter ? /* @__PURE__ */ jsx17("text", { fg: "gray", children: gutter }) : null
           ] }, `h:${row.label}`);
         }
         const isSel = abs === selRow;
@@ -5043,25 +5245,25 @@ function CatalogPopout({
         const detail = compact ? "" : String(row.detail || "");
         const labelText = `${isSel ? "\u25B8 " : "  "}${row.label}`;
         const { labelW, valueW } = splitRowColumns(labelText, detail, bodyW);
-        return /* @__PURE__ */ jsxs16("box", { style: { width: inner, flexDirection: "row", flexShrink: 0 }, children: [
-          /* @__PURE__ */ jsx16("text", { fg: isSel ? "yellow" : color, attributes: isSel ? TextAttributes12.BOLD : 0, children: clip2(labelText, labelW) }),
-          valueW ? /* @__PURE__ */ jsx16("text", { fg: isSel ? "white" : "gray", children: ` ${clip2(detail, valueW)}` }) : null,
-          gutter ? /* @__PURE__ */ jsx16("text", { fg: "gray", children: gutter }) : null
+        return /* @__PURE__ */ jsxs17("box", { style: { width: inner, flexDirection: "row", flexShrink: 0 }, children: [
+          /* @__PURE__ */ jsx17("text", { fg: isSel ? "yellow" : color, attributes: isSel ? TextAttributes13.BOLD : 0, children: clip3(labelText, labelW) }),
+          valueW ? /* @__PURE__ */ jsx17("text", { fg: isSel ? "white" : "gray", children: ` ${clip3(detail, valueW)}` }) : null,
+          gutter ? /* @__PURE__ */ jsx17("text", { fg: "gray", children: gutter }) : null
         ] }, `${row.kind}:${row.label}`);
       }),
-      Array.from({ length: Math.max(0, bodyRows - Math.max(1, shown2.length)) }, (_, i) => /* @__PURE__ */ jsx16("box", { style: { width: inner, flexShrink: 0 }, children: /* @__PURE__ */ jsx16("text", { children: " " }) }, `pad:${i}`))
+      Array.from({ length: Math.max(0, bodyRows - Math.max(1, shown2.length)) }, (_, i) => /* @__PURE__ */ jsx17("box", { style: { width: inner, flexShrink: 0 }, children: /* @__PURE__ */ jsx17("text", { children: " " }) }, `pad:${i}`))
     ] }),
-    /* @__PURE__ */ jsx16("box", { style: { width: inner, flexDirection: "row" }, children: /* @__PURE__ */ jsx16("text", { fg: "gray", children: clip2(filter || "type to filter \xB7 1-0 starts a port \xB7 enter applies \xB7 esc closes", inner) }) })
+    /* @__PURE__ */ jsx17("box", { style: { width: inner, flexDirection: "row" }, children: /* @__PURE__ */ jsx17("text", { fg: "gray", children: clip3(filter || "type to filter \xB7 1-0 starts a port \xB7 enter applies \xB7 esc closes", inner) }) })
   ] });
 }
 
 // src/components/SettingsView.jsx
-import React18 from "react";
-import { TextAttributes as TextAttributes13 } from "@opentui/core";
+import React19 from "react";
+import { TextAttributes as TextAttributes14 } from "@opentui/core";
 
 // src/components/ScrollPanel.jsx
-import React17 from "react";
-import { jsx as jsx17 } from "react/jsx-runtime";
+import React18 from "react";
+import { jsx as jsx18 } from "react/jsx-runtime";
 function ScrollPanel({
   width = 40,
   title = "",
@@ -5096,18 +5298,18 @@ function ScrollPanel({
   const bodyW = Math.max(1, inner - (gutterOn ? 1 : 0));
   const compact = compactWhen == null ? bodyW < 24 || r < 5 : !!compactWhen;
   const titleHint = n === 0 ? busy ? "waiting" : hint : overflows(n, r) ? state.hint(hint) : hint || String(n);
-  return /* @__PURE__ */ jsx17(Panel, { width: w, title, hint: titleHint, borderColor, children: n === 0 || r === 0 ? /* @__PURE__ */ jsx17("box", { style: { width: inner }, children: /* @__PURE__ */ jsx17("text", { fg: "gray", children: clip(busy ? "waiting\u2026" : empty, inner) }) }) : Array.from({ length: r }, (_, i) => {
+  return /* @__PURE__ */ jsx18(Panel, { width: w, title, hint: titleHint, borderColor, children: n === 0 || r === 0 ? /* @__PURE__ */ jsx18("box", { style: { width: inner }, children: /* @__PURE__ */ jsx18("text", { fg: "gray", children: clip2(busy ? "waiting\u2026" : empty, inner) }) }) : Array.from({ length: r }, (_, i) => {
     const index = state.start + i;
     const row = index < n ? children(index, { width: bodyW, compact, selected: index === selected }) : null;
-    return /* @__PURE__ */ jsx17(ScrollRow, { width: inner, gutter: gutterOn ? state.gutter(i) : null, children: row == null ? /* @__PURE__ */ jsx17("box", { style: { width: bodyW }, children: /* @__PURE__ */ jsx17("text", { children: " " }) }) : row }, `row-${i}`);
+    return /* @__PURE__ */ jsx18(ScrollRow, { width: inner, gutter: gutterOn ? state.gutter(i) : null, children: row == null ? /* @__PURE__ */ jsx18("box", { style: { width: bodyW }, children: /* @__PURE__ */ jsx18("text", { children: " " }) }) : row }, `row-${i}`);
   }) });
 }
 var ScrollPanel_default = ScrollPanel;
 
 // src/components/SettingsView.jsx
 var import_prefs = __toESM(require_prefs());
-import { jsx as jsx18, jsxs as jsxs17 } from "react/jsx-runtime";
-var clip3 = (s, n) => {
+import { jsx as jsx19, jsxs as jsxs18 } from "react/jsx-runtime";
+var clip4 = (s, n) => {
   const t = String(s == null ? "" : s);
   return t.length <= n ? t : `${t.slice(0, Math.max(0, n - 1))}\u2026`;
 };
@@ -5127,9 +5329,9 @@ function SettingsView({
   const contentRows = Math.max(3, Number(rows) || 16);
   const keyW = Math.min(14, Math.max(8, ...list.map((r) => String(r.key).length)));
   const changed = list.filter((r) => String(r.value) !== String(r.default)).length;
-  return /* @__PURE__ */ jsxs17("box", { style: { width: w, flexDirection: "column", flexShrink: 0 }, children: [
-    /* @__PURE__ */ jsx18(BrandLine, { width: w, subtitle: "settings" }),
-    /* @__PURE__ */ jsx18(
+  return /* @__PURE__ */ jsxs18("box", { style: { width: w, flexDirection: "column", flexShrink: 0 }, children: [
+    /* @__PURE__ */ jsx19(BrandLine, { width: w, subtitle: "settings" }),
+    /* @__PURE__ */ jsx19(
       ScrollPanel_default,
       {
         width: w,
@@ -5150,11 +5352,11 @@ function SettingsView({
           const value = showValue(row.value);
           const valueW = Math.min(12, Math.max(3, value.length));
           const detailW = Math.max(0, rowW - keyW - valueW - 6);
-          return /* @__PURE__ */ jsxs17("box", { style: { width: rowW, flexDirection: "row", flexShrink: 0 }, children: [
-            /* @__PURE__ */ jsx18("text", { fg: active ? "yellow" : "gray", attributes: active ? TextAttributes13.BOLD : 0, children: `${active ? "\u25B8 " : "  "}${clip3(String(row.key).padEnd(keyW), keyW)}` }),
-            /* @__PURE__ */ jsx18("text", { fg: active ? "yellow" : valueColor(row.value), attributes: isChanged ? TextAttributes13.BOLD : 0, children: ` ${clip3(value, valueW).padEnd(valueW)}` }),
-            /* @__PURE__ */ jsx18("text", { fg: isChanged ? "yellow" : "gray", children: isChanged ? "*" : " " }),
-            !compact && detailW > 3 ? /* @__PURE__ */ jsx18("text", { fg: "gray", children: ` ${clip3(meta.detail || meta.label || "", detailW - 1)}` }) : null
+          return /* @__PURE__ */ jsxs18("box", { style: { width: rowW, flexDirection: "row", flexShrink: 0 }, children: [
+            /* @__PURE__ */ jsx19("text", { fg: active ? "yellow" : "gray", attributes: active ? TextAttributes14.BOLD : 0, children: `${active ? "\u25B8 " : "  "}${clip4(String(row.key).padEnd(keyW), keyW)}` }),
+            /* @__PURE__ */ jsx19("text", { fg: active ? "yellow" : valueColor(row.value), attributes: isChanged ? TextAttributes14.BOLD : 0, children: ` ${clip4(value, valueW).padEnd(valueW)}` }),
+            /* @__PURE__ */ jsx19("text", { fg: isChanged ? "yellow" : "gray", children: isChanged ? "*" : " " }),
+            !compact && detailW > 3 ? /* @__PURE__ */ jsx19("text", { fg: "gray", children: ` ${clip4(meta.detail || meta.label || "", detailW - 1)}` }) : null
           ] });
         }
       }
@@ -5163,10 +5365,10 @@ function SettingsView({
 }
 
 // src/components/McpView.jsx
-import React19 from "react";
-import { TextAttributes as TextAttributes14 } from "@opentui/core";
-import { Fragment as Fragment8, jsx as jsx19, jsxs as jsxs18 } from "react/jsx-runtime";
-var clip4 = (s, n) => {
+import React20 from "react";
+import { TextAttributes as TextAttributes15 } from "@opentui/core";
+import { Fragment as Fragment8, jsx as jsx20, jsxs as jsxs19 } from "react/jsx-runtime";
+var clip5 = (s, n) => {
   const t = String(s == null ? "" : s);
   return t.length <= n ? t : `${t.slice(0, Math.max(0, n - 1))}\u2026`;
 };
@@ -5204,13 +5406,13 @@ function McpView({
   const active = servers[sel];
   const toolRows = Math.max(0, body - listRows - 1);
   const toolLines = active ? wrap(Array.isArray(active.tools) && active.tools.length ? active.tools : ["(no tools listed)"], inner - 2) : [];
-  return /* @__PURE__ */ jsxs18("box", { style: { width: w, flexDirection: "column", border: true, borderStyle: "rounded", borderColor: "blue", paddingLeft: 1, paddingRight: 1, flexShrink: 0 }, children: [
-    /* @__PURE__ */ jsxs18("box", { style: { width: inner, flexDirection: "row", justifyContent: "space-between" }, children: [
-      /* @__PURE__ */ jsx19("text", { fg: "blue", attributes: TextAttributes14.BOLD, children: "\u25CE MCP servers" }),
-      /* @__PURE__ */ jsx19("text", { fg: "gray", children: clip4(`${live}/${servers.length} live \xB7 ${tools} tools${servers.length > listRows ? ` \xB7 ${start2}\u2191 ${Math.max(0, servers.length - start2 - shown2.length)}\u2193` : ""}`, inner - 14) })
+  return /* @__PURE__ */ jsxs19("box", { style: { width: w, flexDirection: "column", border: true, borderStyle: "rounded", borderColor: "blue", paddingLeft: 1, paddingRight: 1, flexShrink: 0 }, children: [
+    /* @__PURE__ */ jsxs19("box", { style: { width: inner, flexDirection: "row", justifyContent: "space-between" }, children: [
+      /* @__PURE__ */ jsx20("text", { fg: "blue", attributes: TextAttributes15.BOLD, children: "\u25CE MCP servers" }),
+      /* @__PURE__ */ jsx20("text", { fg: "gray", children: clip5(`${live}/${servers.length} live \xB7 ${tools} tools${servers.length > listRows ? ` \xB7 ${start2}\u2191 ${Math.max(0, servers.length - start2 - shown2.length)}\u2193` : ""}`, inner - 14) })
     ] }),
-    /* @__PURE__ */ jsx19(BrandLine, { width: inner, subtitle: "mcp servers" }),
-    /* @__PURE__ */ jsx19("box", { style: { width: inner, flexDirection: "column" }, children: shown2.length === 0 ? /* @__PURE__ */ jsx19("text", { fg: "gray", children: clip4("no servers reported \u2014 is the server reachable?", inner) }) : shown2.map((s, i) => {
+    /* @__PURE__ */ jsx20(BrandLine, { width: inner, subtitle: "mcp servers" }),
+    /* @__PURE__ */ jsx20("box", { style: { width: inner, flexDirection: "column" }, children: shown2.length === 0 ? /* @__PURE__ */ jsx20("text", { fg: "gray", children: clip5("no servers reported \u2014 is the server reachable?", inner) }) : shown2.map((s, i) => {
       const abs = start2 + i;
       const isSel = abs === sel;
       const up = s.initialized || (Number(s.toolCount) || 0) > 0;
@@ -5221,31 +5423,31 @@ function McpView({
         s.initialized === false ? "down" : "",
         s.pid ? `pid ${s.pid}` : ""
       ].filter(Boolean).join(" \xB7 ");
-      return /* @__PURE__ */ jsxs18("box", { style: { width: inner, flexDirection: "row", flexShrink: 0 }, children: [
-        /* @__PURE__ */ jsx19("text", { fg: isSel ? "yellow" : up ? "green" : "red", attributes: isSel ? TextAttributes14.BOLD : 0, children: `${isSel ? "\u25B8 " : "  "}${up ? "\u25CF" : "\u25CB"} ${clip4(s.name, Math.max(8, Math.floor(inner / 2)))}` }),
-        /* @__PURE__ */ jsx19("text", { fg: isSel ? "white" : "gray", children: ` ${clip4(notes, Math.max(4, inner - Math.floor(inner / 2) - 5))}` })
+      return /* @__PURE__ */ jsxs19("box", { style: { width: inner, flexDirection: "row", flexShrink: 0 }, children: [
+        /* @__PURE__ */ jsx20("text", { fg: isSel ? "yellow" : up ? "green" : "red", attributes: isSel ? TextAttributes15.BOLD : 0, children: `${isSel ? "\u25B8 " : "  "}${up ? "\u25CF" : "\u25CB"} ${clip5(s.name, Math.max(8, Math.floor(inner / 2)))}` }),
+        /* @__PURE__ */ jsx20("text", { fg: isSel ? "white" : "gray", children: ` ${clip5(notes, Math.max(4, inner - Math.floor(inner / 2) - 5))}` })
       ] }, `s:${s.name}`);
     }) }),
-    toolRows > 0 ? /* @__PURE__ */ jsxs18(Fragment8, { children: [
-      /* @__PURE__ */ jsx19("box", { style: { width: inner, flexShrink: 0 }, children: /* @__PURE__ */ jsx19("text", { fg: "gray", attributes: TextAttributes14.BOLD, children: clip4(`\u2014 tools \xB7 ${active ? active.name : "\u2014"} \u2014`, inner) }) }),
-      /* @__PURE__ */ jsx19("box", { style: { width: inner, flexDirection: "column" }, children: (() => {
+    toolRows > 0 ? /* @__PURE__ */ jsxs19(Fragment8, { children: [
+      /* @__PURE__ */ jsx20("box", { style: { width: inner, flexShrink: 0 }, children: /* @__PURE__ */ jsx20("text", { fg: "gray", attributes: TextAttributes15.BOLD, children: clip5(`\u2014 tools \xB7 ${active ? active.name : "\u2014"} \u2014`, inner) }) }),
+      /* @__PURE__ */ jsx20("box", { style: { width: inner, flexDirection: "column" }, children: (() => {
         const overflow = toolLines.length > toolRows;
         const visible = overflow ? toolLines.slice(0, Math.max(0, toolRows - 1)) : toolLines.slice(0, toolRows);
         const pad = Math.max(0, toolRows - visible.length - (overflow ? 1 : 0));
-        return /* @__PURE__ */ jsxs18(Fragment8, { children: [
-          visible.map((line, i) => /* @__PURE__ */ jsx19("box", { style: { width: inner, flexShrink: 0 }, children: /* @__PURE__ */ jsx19("text", { fg: "white", children: clip4(`  ${line}`, inner) }) }, `t:${i}`)),
-          overflow ? /* @__PURE__ */ jsx19("box", { style: { width: inner, flexShrink: 0 }, children: /* @__PURE__ */ jsx19("text", { fg: "gray", children: clip4(`  \u2026 ${toolLines.length - visible.length} more tool rows`, inner) }) }) : null,
-          Array.from({ length: pad }, (_, i) => /* @__PURE__ */ jsx19("box", { style: { width: inner, flexShrink: 0 }, children: /* @__PURE__ */ jsx19("text", { children: " " }) }, `tp:${i}`))
+        return /* @__PURE__ */ jsxs19(Fragment8, { children: [
+          visible.map((line, i) => /* @__PURE__ */ jsx20("box", { style: { width: inner, flexShrink: 0 }, children: /* @__PURE__ */ jsx20("text", { fg: "white", children: clip5(`  ${line}`, inner) }) }, `t:${i}`)),
+          overflow ? /* @__PURE__ */ jsx20("box", { style: { width: inner, flexShrink: 0 }, children: /* @__PURE__ */ jsx20("text", { fg: "gray", children: clip5(`  \u2026 ${toolLines.length - visible.length} more tool rows`, inner) }) }) : null,
+          Array.from({ length: pad }, (_, i) => /* @__PURE__ */ jsx20("box", { style: { width: inner, flexShrink: 0 }, children: /* @__PURE__ */ jsx20("text", { children: " " }) }, `tp:${i}`))
         ] });
       })() })
     ] }) : null,
-    /* @__PURE__ */ jsx19("box", { style: { width: inner }, children: /* @__PURE__ */ jsx19("text", { fg: "gray", children: clip4("\u2191\u2193 select \xB7 r re-read \xB7 esc back \xB7 servers come from .hakster/mcp.json", inner) }) })
+    /* @__PURE__ */ jsx20("box", { style: { width: inner }, children: /* @__PURE__ */ jsx20("text", { fg: "gray", children: clip5("\u2191\u2193 select \xB7 r re-read \xB7 esc back \xB7 servers come from .hakster/mcp.json", inner) }) })
   ] });
 }
 
 // src/components/ScriptsView.jsx
-import React20, { useMemo as useMemo3 } from "react";
-import { TextAttributes as TextAttributes15 } from "@opentui/core";
+import React21, { useMemo as useMemo3 } from "react";
+import { TextAttributes as TextAttributes16 } from "@opentui/core";
 
 // src/utils/scripts.js
 import fs6 from "node:fs";
@@ -5361,7 +5563,7 @@ function diffLines(prev, next) {
 var linesOf = (entry) => sourceOf(entry);
 
 // src/components/ScriptsView.jsx
-import { jsx as jsx20, jsxs as jsxs19 } from "react/jsx-runtime";
+import { jsx as jsx21, jsxs as jsxs20 } from "react/jsx-runtime";
 var STATUS_COLOR = {
   idle: "gray",
   running: "yellow",
@@ -5411,9 +5613,9 @@ function ScriptsView({
   const lines = Array.isArray(run.lines) ? run.lines : [];
   const wide = w >= 100;
   const halfW = Math.floor((w - 2) / 2);
-  return /* @__PURE__ */ jsxs19("box", { style: { width: w, height: h, flexDirection: "column", overflow: "hidden", flexShrink: 0 }, children: [
-    /* @__PURE__ */ jsx20(BrandLine, { width: w, subtitle: "live scripts" }),
-    /* @__PURE__ */ jsx20(
+  return /* @__PURE__ */ jsxs20("box", { style: { width: w, height: h, flexDirection: "column", overflow: "hidden", flexShrink: 0 }, children: [
+    /* @__PURE__ */ jsx21(BrandLine, { width: w, subtitle: "live scripts" }),
+    /* @__PURE__ */ jsx21(
       ScrollPanel_default,
       {
         width: w,
@@ -5430,19 +5632,19 @@ function ScriptsView({
           const active = index === selected;
           const isRunning = run.status === "running" && run.script && run.script.id === s.id;
           const tag = compact ? "" : `${s.tag} `;
-          return /* @__PURE__ */ jsxs19("box", { style: { width: rowW, flexDirection: "row", flexShrink: 0 }, children: [
-            /* @__PURE__ */ jsx20("text", { fg: active ? "yellow" : "gray", attributes: active ? TextAttributes15.BOLD : 0, children: `${active ? "\u25B8 " : "  "}${clipLine(`${tag}${s.label}`, Math.max(8, rowW - 12))}` }),
-            isRunning ? /* @__PURE__ */ jsx20("text", { fg: "yellow", children: " \u25CF running" }) : null
+          return /* @__PURE__ */ jsxs20("box", { style: { width: rowW, flexDirection: "row", flexShrink: 0 }, children: [
+            /* @__PURE__ */ jsx21("text", { fg: active ? "yellow" : "gray", attributes: active ? TextAttributes16.BOLD : 0, children: `${active ? "\u25B8 " : "  "}${clipLine(`${tag}${s.label}`, Math.max(8, rowW - 12))}` }),
+            isRunning ? /* @__PURE__ */ jsx21("text", { fg: "yellow", children: " \u25CF running" }) : null
           ] });
         }
       }
     ),
-    /* @__PURE__ */ jsxs19("box", { style: { width: w, height: 1, flexShrink: 0, flexDirection: "row" }, children: [
-      /* @__PURE__ */ jsx20("text", { fg: "#00ff41", attributes: TextAttributes15.BOLD, children: clipLine(`\u25C6 OMP SNAPSHOT \xB7 ${chosen ? chosen.label : "\u2014"}`, Math.max(8, w - 24)) }),
-      /* @__PURE__ */ jsx20("text", { fg: "gray", children: `  ${changed ? `${changed} changed` : "source"} \xB7 ours vs live` })
+    /* @__PURE__ */ jsxs20("box", { style: { width: w, height: 1, flexShrink: 0, flexDirection: "row" }, children: [
+      /* @__PURE__ */ jsx21("text", { fg: "#00ff41", attributes: TextAttributes16.BOLD, children: clipLine(`\u25C6 OMP SNAPSHOT \xB7 ${chosen ? chosen.label : "\u2014"}`, Math.max(8, w - 24)) }),
+      /* @__PURE__ */ jsx21("text", { fg: "gray", children: `  ${changed ? `${changed} changed` : "source"} \xB7 ours vs live` })
     ] }),
-    wide ? /* @__PURE__ */ jsxs19("box", { style: { width: w, flexDirection: "row", flexShrink: 0 }, children: [
-      /* @__PURE__ */ jsx20(
+    wide ? /* @__PURE__ */ jsxs20("box", { style: { width: w, flexDirection: "row", flexShrink: 0 }, children: [
+      /* @__PURE__ */ jsx21(
         ScrollPanel_default,
         {
           width: halfW,
@@ -5454,11 +5656,11 @@ function ScriptsView({
           initial: "follow",
           children: (index, { width: rowW }) => {
             const mark = diff[index]?.mark || "";
-            return /* @__PURE__ */ jsx20("box", { style: { width: rowW }, children: /* @__PURE__ */ jsx20("text", { fg: mark === "+" ? "green" : mark === "-" ? "red" : "gray", children: clipLine(diffRows[index] || " ", rowW) }) });
+            return /* @__PURE__ */ jsx21("box", { style: { width: rowW }, children: /* @__PURE__ */ jsx21("text", { fg: mark === "+" ? "green" : mark === "-" ? "red" : "gray", children: clipLine(diffRows[index] || " ", rowW) }) });
           }
         }
       ),
-      /* @__PURE__ */ jsx20(
+      /* @__PURE__ */ jsx21(
         ScrollPanel_default,
         {
           width: w - halfW,
@@ -5469,10 +5671,10 @@ function ScriptsView({
           borderColor: STATUS_COLOR[run.status] || "gray",
           initial: "follow",
           empty: run.status === "running" ? "waiting for output\u2026" : "not run yet \u2014 enter runs the selected script",
-          children: (index, { width: rowW }) => /* @__PURE__ */ jsx20("box", { style: { width: rowW }, children: /* @__PURE__ */ jsx20("text", { fg: index === lines.length - 1 ? "white" : "gray", children: clipLine(lines[index] || " ", rowW) }) })
+          children: (index, { width: rowW }) => /* @__PURE__ */ jsx21("box", { style: { width: rowW }, children: /* @__PURE__ */ jsx21("text", { fg: index === lines.length - 1 ? "white" : "gray", children: clipLine(lines[index] || " ", rowW) }) })
         }
       )
-    ] }) : /* @__PURE__ */ jsx20(
+    ] }) : /* @__PURE__ */ jsx21(
       ScrollPanel_default,
       {
         width: w,
@@ -5483,15 +5685,15 @@ function ScriptsView({
         borderColor: STATUS_COLOR[run.status] || "gray",
         initial: "follow",
         empty: run.status === "running" ? "waiting for output\u2026" : "not run yet \u2014 enter runs the selected script",
-        children: (index, { width: rowW }) => /* @__PURE__ */ jsx20("box", { style: { width: rowW }, children: /* @__PURE__ */ jsx20("text", { fg: index === lines.length - 1 ? "white" : "gray", children: clipLine(lines[index] || " ", rowW) }) })
+        children: (index, { width: rowW }) => /* @__PURE__ */ jsx21("box", { style: { width: rowW }, children: /* @__PURE__ */ jsx21("text", { fg: index === lines.length - 1 ? "white" : "gray", children: clipLine(lines[index] || " ", rowW) }) })
       }
     )
   ] });
 }
 
 // src/components/SquadView.jsx
-import React21 from "react";
-import { TextAttributes as TextAttributes16 } from "@opentui/core";
+import React22 from "react";
+import { TextAttributes as TextAttributes17 } from "@opentui/core";
 
 // src/utils/squad.js
 var PEER_PATTERN = /agent|squad|subagent|codex|kiro|phantom|hermes|claude-code|hivemind|miniforge|serena|stealth|bounty/i;
@@ -5511,7 +5713,7 @@ function peersFromMcp(mcp) {
 }
 
 // src/components/SquadView.jsx
-import { jsx as jsx21, jsxs as jsxs20 } from "react/jsx-runtime";
+import { jsx as jsx22, jsxs as jsxs21 } from "react/jsx-runtime";
 function SquadView({
   width = 80,
   height = 20,
@@ -5529,9 +5731,9 @@ function SquadView({
   const lazy = peers.filter((p) => p.state === "lazy").length;
   const DOT = { live: "\u25CF ", lazy: "\u25D0 ", down: "\u25CB " };
   const TINT = { live: "green", lazy: "cyan", down: "red" };
-  return /* @__PURE__ */ jsxs20("box", { style: { width: w, height: h, flexDirection: "column", overflow: "hidden", flexShrink: 0 }, children: [
-    /* @__PURE__ */ jsx21(BrandLine, { width: w, subtitle: "sub-agents" }),
-    /* @__PURE__ */ jsx21(
+  return /* @__PURE__ */ jsxs21("box", { style: { width: w, height: h, flexDirection: "column", overflow: "hidden", flexShrink: 0 }, children: [
+    /* @__PURE__ */ jsx22(BrandLine, { width: w, subtitle: "sub-agents" }),
+    /* @__PURE__ */ jsx22(
       ScrollPanel_default,
       {
         width: w,
@@ -5546,15 +5748,15 @@ function SquadView({
           const p = peers[index];
           if (!p) return null;
           const active = index === selected;
-          return /* @__PURE__ */ jsxs20("box", { style: { width: rowW, flexDirection: "row", flexShrink: 0 }, children: [
-            /* @__PURE__ */ jsx21("text", { fg: active ? "yellow" : TINT[p.state] || "red", attributes: active ? TextAttributes16.BOLD : 0, children: `${active ? "\u25B8 " : "  "}${DOT[p.state] || "\u25CB "}` }),
-            /* @__PURE__ */ jsx21("text", { fg: active ? "yellow" : "white", children: p.name.padEnd(Math.min(16, Math.max(8, rowW - 16))) }),
-            /* @__PURE__ */ jsx21("text", { fg: "gray", children: `${p.tools.length} tools \xB7 ${p.state}` })
+          return /* @__PURE__ */ jsxs21("box", { style: { width: rowW, flexDirection: "row", flexShrink: 0 }, children: [
+            /* @__PURE__ */ jsx22("text", { fg: active ? "yellow" : TINT[p.state] || "red", attributes: active ? TextAttributes17.BOLD : 0, children: `${active ? "\u25B8 " : "  "}${DOT[p.state] || "\u25CB "}` }),
+            /* @__PURE__ */ jsx22("text", { fg: active ? "yellow" : "white", children: p.name.padEnd(Math.min(16, Math.max(8, rowW - 16))) }),
+            /* @__PURE__ */ jsx22("text", { fg: "gray", children: `${p.tools.length} tools \xB7 ${p.state}` })
           ] });
         }
       }
     ),
-    /* @__PURE__ */ jsx21(
+    /* @__PURE__ */ jsx22(
       ScrollPanel_default,
       {
         width: w,
@@ -5568,7 +5770,7 @@ function SquadView({
         children: (index, { width: rowW, compact }) => {
           const tool = chosen && chosen.tools[index];
           if (!tool) return null;
-          return /* @__PURE__ */ jsx21("box", { style: { width: rowW }, children: /* @__PURE__ */ jsx21("text", { fg: "white", children: compact ? tool : `mcp__${chosen.name}__${tool}` }) });
+          return /* @__PURE__ */ jsx22("box", { style: { width: rowW }, children: /* @__PURE__ */ jsx22("text", { fg: "white", children: compact ? tool : `mcp__${chosen.name}__${tool}` }) });
         }
       }
     )
@@ -5576,8 +5778,8 @@ function SquadView({
 }
 
 // src/components/ServicesPanel.jsx
-import React22 from "react";
-import { TextAttributes as TextAttributes17 } from "@opentui/core";
+import React23 from "react";
+import { TextAttributes as TextAttributes18 } from "@opentui/core";
 
 // ../smartness.mjs
 import fs7 from "node:fs";
@@ -5845,7 +6047,7 @@ function portLabel(entry, max = 14) {
 }
 
 // src/components/ServicesPanel.jsx
-import { jsx as jsx22, jsxs as jsxs21 } from "react/jsx-runtime";
+import { jsx as jsx23, jsxs as jsxs22 } from "react/jsx-runtime";
 var CELL_W = 16;
 function servicesGridRows(width, count, dense = false) {
   const inner = Math.max(1, (Number(width) || 80) - 4);
@@ -5853,7 +6055,7 @@ function servicesGridRows(width, count, dense = false) {
   const rows = Math.max(1, Math.ceil(Math.max(1, Number(count) || 1) / perRow));
   return 3 + rows * (dense ? 1 : 2);
 }
-var clip5 = (s, n) => {
+var clip6 = (s, n) => {
   const t = String(s == null ? "" : s);
   return t.length <= n ? t : `${t.slice(0, Math.max(0, n - 1))}\u2026`;
 };
@@ -5888,11 +6090,11 @@ function ServicesPanel({
     const leftover = Math.max(0, inner - head.length - used);
     const tails = !scanOk ? ["scan unavailable", "scan \u2026", "\u2026"] : hiddenSvc > 0 ? [`+${hiddenSvc}  +${others.length} ports`, `+${hiddenSvc}  +${others.length}`, `+${hiddenSvc + others.length}`] : others.length ? [`+${others.length} other ports`, `+${others.length} ports`, `+${others.length}`] : [];
     const tail = tails.find((t) => t.length <= leftover) || "";
-    return /* @__PURE__ */ jsx22("box", { style: { width: w, flexDirection: "column", border: true, borderStyle: "rounded", borderColor: "gray", paddingLeft: 1, paddingRight: 1, flexShrink: 0 }, children: /* @__PURE__ */ jsxs21("text", { children: [
-      /* @__PURE__ */ jsx22("span", { fg: "cyan", attributes: TextAttributes17.BOLD, children: "Services " }),
-      /* @__PURE__ */ jsx22("span", { fg: allUp ? "green" : up > 0 ? "yellow" : "red", children: `${up}/${list.length} online  ` }),
-      shown2.map((s) => /* @__PURE__ */ jsx22("span", { fg: s.up ? "green" : "red", children: s.text }, s.port)),
-      /* @__PURE__ */ jsx22("span", { fg: scanOk ? "gray" : "yellow", children: tail })
+    return /* @__PURE__ */ jsx23("box", { style: { width: w, flexDirection: "column", border: true, borderStyle: "rounded", borderColor: "gray", paddingLeft: 1, paddingRight: 1, flexShrink: 0 }, children: /* @__PURE__ */ jsxs22("text", { children: [
+      /* @__PURE__ */ jsx23("span", { fg: "cyan", attributes: TextAttributes18.BOLD, children: "Services " }),
+      /* @__PURE__ */ jsx23("span", { fg: allUp ? "green" : up > 0 ? "yellow" : "red", children: `${up}/${list.length} online  ` }),
+      shown2.map((s) => /* @__PURE__ */ jsx23("span", { fg: s.up ? "green" : "red", children: s.text }, s.port)),
+      /* @__PURE__ */ jsx23("span", { fg: scanOk ? "gray" : "yellow", children: tail })
     ] }) });
   }
   const cells = list.map((s) => ({
@@ -5924,34 +6126,34 @@ function ServicesPanel({
   const overflow = cells.length - capacity;
   const shownCells = overflow > 0 ? cells.slice(0, capacity - 1) : cells;
   const hiddenCells = cells.length - shownCells.length;
-  return /* @__PURE__ */ jsxs21(
+  return /* @__PURE__ */ jsxs22(
     GridPanel_default,
     {
       title: "\u25A3 Services on ports",
       width: w,
       borderColor: "gray",
       dense,
-      hint: clip5(
+      hint: clip6(
         `${up}/${list.length} online${others.length ? ` \xB7 ${others.length} other ports` : ""}${scanOk ? "" : " \xB7 scan unavailable"}`,
         Math.max(6, w - 24)
       ),
       children: [
-        shownCells.map((c) => /* @__PURE__ */ jsx22(Cell, { label: c.label, value: c.value, w: CELL_W, color: c.color, dense }, c.key)),
-        hiddenCells > 0 ? /* @__PURE__ */ jsx22(Cell, { label: "more", value: `+${hiddenCells} cells`, w: CELL_W, color: "cyan", dense }, "__more") : null
+        shownCells.map((c) => /* @__PURE__ */ jsx23(Cell, { label: c.label, value: c.value, w: CELL_W, color: c.color, dense }, c.key)),
+        hiddenCells > 0 ? /* @__PURE__ */ jsx23(Cell, { label: "more", value: `+${hiddenCells} cells`, w: CELL_W, color: "cyan", dense }, "__more") : null
       ]
     }
   );
 }
 
 // src/components/StatusServicesPanel.jsx
-import React24 from "react";
-import { TextAttributes as TextAttributes19 } from "@opentui/core";
+import React25 from "react";
+import { TextAttributes as TextAttributes20 } from "@opentui/core";
 
 // src/components/SystemPanel.jsx
-import React23 from "react";
-import { TextAttributes as TextAttributes18 } from "@opentui/core";
-import { jsx as jsx23, jsxs as jsxs22 } from "react/jsx-runtime";
-var clip6 = (s, n) => {
+import React24 from "react";
+import { TextAttributes as TextAttributes19 } from "@opentui/core";
+import { jsx as jsx24, jsxs as jsxs23 } from "react/jsx-runtime";
+var clip7 = (s, n) => {
   const t = String(s == null ? "" : s);
   return t.length <= n ? t : `${t.slice(0, Math.max(0, n - 1))}\u2026`;
 };
@@ -5981,31 +6183,31 @@ function SystemPanel({ width = 100, meters = null, ctxUsed = 0, ctxMax = 1, host
   const compact = `\u{1F9E0} ${score}% ${arrow} ${smartLabel(score)}  \u2726 ${points}p${ptsArrow} autolearn  ctx ${ctxPct}%${hostShort}`;
   const terse = `\u{1F9E0} ${score}% \u2726 ${points}p${ptsArrow} ctx ${ctxPct}%${hostShort}`;
   if (fullLen <= w) {
-    return /* @__PURE__ */ jsx23("box", { style: { width: w, flexDirection: "column", flexShrink: 0, paddingLeft: 1, paddingRight: 1 }, children: /* @__PURE__ */ jsxs22("text", { children: [
-      /* @__PURE__ */ jsx23("span", { fg: barColor("smart", score), attributes: TextAttributes18.BOLD, children: "\u{1F9E0} " }),
-      /* @__PURE__ */ jsx23("span", { fg: barColor("smart", score), children: "\u2588".repeat(sc.filled) }),
-      /* @__PURE__ */ jsx23("span", { fg: "gray", children: "\u2591".repeat(sc.empty) }),
-      /* @__PURE__ */ jsx23("span", { fg: "white", attributes: TextAttributes18.BOLD, children: ` ${score}% ` }),
-      /* @__PURE__ */ jsx23("span", { fg: arrowColorFg, children: arrow }),
-      /* @__PURE__ */ jsx23("span", { fg: "gray", children: ` ${smartLabel(score)}` }),
-      /* @__PURE__ */ jsx23("span", { fg: "gray", children: "   " }),
-      /* @__PURE__ */ jsx23("span", { fg: barColor("points", points), attributes: TextAttributes18.BOLD, children: "\u2726 " }),
-      /* @__PURE__ */ jsx23("span", { fg: barColor("points", points), children: "\u2588".repeat(ac.filled) }),
-      /* @__PURE__ */ jsx23("span", { fg: "gray", children: "\u2591".repeat(ac.empty) }),
-      /* @__PURE__ */ jsx23("span", { fg: "white", attributes: TextAttributes18.BOLD, children: ` ${points}p` }),
-      /* @__PURE__ */ jsx23("span", { fg: ptsArrowColor, children: ptsArrow }),
-      /* @__PURE__ */ jsx23("span", { fg: "gray", children: " autolearn   " }),
-      /* @__PURE__ */ jsx23("span", { fg: ctxPct > 85 ? "red" : ctxPct > 60 ? "yellow" : "green", children: "ctx " }),
-      /* @__PURE__ */ jsx23("span", { fg: ctxPct > 85 ? "red" : ctxPct > 60 ? "yellow" : "green", children: "\u2588".repeat(cc.filled) }),
-      /* @__PURE__ */ jsx23("span", { fg: "gray", children: "\u2591".repeat(cc.empty) }),
-      /* @__PURE__ */ jsx23("span", { fg: "white", children: ` ${ctxPct}%` }),
-      hostTxt ? /* @__PURE__ */ jsx23("span", { fg: "gray", children: "   " }) : null,
-      hostTxt ? /* @__PURE__ */ jsx23("span", { fg: heatCpu(cpuPct), children: `cpu ${cpuPct == null ? "\u2014" : `${cpuPct}%`}` }) : null,
-      hostTxt ? /* @__PURE__ */ jsx23("span", { fg: heat(memPct), children: `  ram ${memPct == null ? "\u2014" : `${memPct}%`}` }) : null,
-      hostTxt ? /* @__PURE__ */ jsx23("span", { fg: heat(swapPct), children: `  swap ${swapPct == null ? "\u2014" : `${swapPct}%`}` }) : null
+    return /* @__PURE__ */ jsx24("box", { style: { width: w, flexDirection: "column", flexShrink: 0, paddingLeft: 1, paddingRight: 1 }, children: /* @__PURE__ */ jsxs23("text", { children: [
+      /* @__PURE__ */ jsx24("span", { fg: barColor("smart", score), attributes: TextAttributes19.BOLD, children: "\u{1F9E0} " }),
+      /* @__PURE__ */ jsx24("span", { fg: barColor("smart", score), children: "\u2588".repeat(sc.filled) }),
+      /* @__PURE__ */ jsx24("span", { fg: "gray", children: "\u2591".repeat(sc.empty) }),
+      /* @__PURE__ */ jsx24("span", { fg: "white", attributes: TextAttributes19.BOLD, children: ` ${score}% ` }),
+      /* @__PURE__ */ jsx24("span", { fg: arrowColorFg, children: arrow }),
+      /* @__PURE__ */ jsx24("span", { fg: "gray", children: ` ${smartLabel(score)}` }),
+      /* @__PURE__ */ jsx24("span", { fg: "gray", children: "   " }),
+      /* @__PURE__ */ jsx24("span", { fg: barColor("points", points), attributes: TextAttributes19.BOLD, children: "\u2726 " }),
+      /* @__PURE__ */ jsx24("span", { fg: barColor("points", points), children: "\u2588".repeat(ac.filled) }),
+      /* @__PURE__ */ jsx24("span", { fg: "gray", children: "\u2591".repeat(ac.empty) }),
+      /* @__PURE__ */ jsx24("span", { fg: "white", attributes: TextAttributes19.BOLD, children: ` ${points}p` }),
+      /* @__PURE__ */ jsx24("span", { fg: ptsArrowColor, children: ptsArrow }),
+      /* @__PURE__ */ jsx24("span", { fg: "gray", children: " autolearn   " }),
+      /* @__PURE__ */ jsx24("span", { fg: ctxPct > 85 ? "red" : ctxPct > 60 ? "yellow" : "green", children: "ctx " }),
+      /* @__PURE__ */ jsx24("span", { fg: ctxPct > 85 ? "red" : ctxPct > 60 ? "yellow" : "green", children: "\u2588".repeat(cc.filled) }),
+      /* @__PURE__ */ jsx24("span", { fg: "gray", children: "\u2591".repeat(cc.empty) }),
+      /* @__PURE__ */ jsx24("span", { fg: "white", children: ` ${ctxPct}%` }),
+      hostTxt ? /* @__PURE__ */ jsx24("span", { fg: "gray", children: "   " }) : null,
+      hostTxt ? /* @__PURE__ */ jsx24("span", { fg: heatCpu(cpuPct), children: `cpu ${cpuPct == null ? "\u2014" : `${cpuPct}%`}` }) : null,
+      hostTxt ? /* @__PURE__ */ jsx24("span", { fg: heat(memPct), children: `  ram ${memPct == null ? "\u2014" : `${memPct}%`}` }) : null,
+      hostTxt ? /* @__PURE__ */ jsx24("span", { fg: heat(swapPct), children: `  swap ${swapPct == null ? "\u2014" : `${swapPct}%`}` }) : null
     ] }) });
   }
-  return /* @__PURE__ */ jsx23("box", { style: { width: w, flexDirection: "column", flexShrink: 0, paddingLeft: 1, paddingRight: 1 }, children: /* @__PURE__ */ jsx23("text", { children: /* @__PURE__ */ jsx23("span", { fg: barColor("smart", score), attributes: TextAttributes18.BOLD, children: clip6(compact.length <= w ? compact : terse, Math.max(10, w - 2)) }) }) });
+  return /* @__PURE__ */ jsx24("box", { style: { width: w, flexDirection: "column", flexShrink: 0, paddingLeft: 1, paddingRight: 1 }, children: /* @__PURE__ */ jsx24("text", { children: /* @__PURE__ */ jsx24("span", { fg: barColor("smart", score), attributes: TextAttributes19.BOLD, children: clip7(compact.length <= w ? compact : terse, Math.max(10, w - 2)) }) }) });
 }
 
 // src/components/services-grid.mjs
@@ -6037,7 +6239,7 @@ function statusServicesRows(width, count, dense = true, showMeters = true) {
 }
 
 // src/components/StatusServicesPanel.jsx
-import { jsx as jsx24, jsxs as jsxs23 } from "react/jsx-runtime";
+import { jsx as jsx25, jsxs as jsxs24 } from "react/jsx-runtime";
 function StatusServicesPanel({
   width = 100,
   services = [],
@@ -6090,25 +6292,25 @@ function StatusServicesPanel({
   const items = cells.length === 0 ? [{ key: "__none", label: "ports", value: online ? "none up" : "waiting", color: "gray" }] : hidden > 0 ? [...shown2, { key: "__more", label: "more", value: `+${hidden}`, color: "cyan" }] : shown2;
   const rows = [];
   for (let i = 0; i < items.length; i += cols) rows.push(items.slice(i, i + cols));
-  return /* @__PURE__ */ jsxs23("box", { style: { width: w, flexDirection: "column", border: true, borderStyle: "rounded", borderColor: "gray", paddingLeft: 1, paddingRight: 1, flexShrink: 0 }, children: [
-    /* @__PURE__ */ jsxs23("box", { style: { width: inner, flexDirection: "row", justifyContent: "space-between" }, children: [
-      /* @__PURE__ */ jsxs23("text", { children: [
-        /* @__PURE__ */ jsx24("span", { fg: stateColor, attributes: TextAttributes19.BOLD, children: offline ? "\u25CB " : online ? "\u25CF " : "\u25CC " }),
-        /* @__PURE__ */ jsx24("span", { fg: "cyan", attributes: TextAttributes19.BOLD, children: "\u25C6 HAKSTER-AI" }),
-        /* @__PURE__ */ jsx24("span", { fg: stateColor, children: ` \xB7 ${stateTxt}` }),
-        showGuardHere ? /* @__PURE__ */ jsx24("span", { fg: guardBad ? "red" : "green", children: `   ${guardTxt}` }) : null
+  return /* @__PURE__ */ jsxs24("box", { style: { width: w, flexDirection: "column", border: true, borderStyle: "rounded", borderColor: "gray", paddingLeft: 1, paddingRight: 1, flexShrink: 0 }, children: [
+    /* @__PURE__ */ jsxs24("box", { style: { width: inner, flexDirection: "row", justifyContent: "space-between" }, children: [
+      /* @__PURE__ */ jsxs24("text", { children: [
+        /* @__PURE__ */ jsx25("span", { fg: stateColor, attributes: TextAttributes20.BOLD, children: offline ? "\u25CB " : online ? "\u25CF " : "\u25CC " }),
+        /* @__PURE__ */ jsx25("span", { fg: "cyan", attributes: TextAttributes20.BOLD, children: "\u25C6 HAKSTER-AI" }),
+        /* @__PURE__ */ jsx25("span", { fg: stateColor, children: ` \xB7 ${stateTxt}` }),
+        showGuardHere ? /* @__PURE__ */ jsx25("span", { fg: guardBad ? "red" : "green", children: `   ${guardTxt}` }) : null
       ] }),
-      rightText ? /* @__PURE__ */ jsx24("text", { fg: allUp ? "green" : up > 0 ? "yellow" : "red", children: rightText }) : null
+      rightText ? /* @__PURE__ */ jsx25("text", { fg: allUp ? "green" : up > 0 ? "yellow" : "red", children: rightText }) : null
     ] }),
-    showMeters ? /* @__PURE__ */ jsx24(SystemPanel, { width: inner, meters, ctxUsed, ctxMax, host }) : null,
-    rows.map((row, i) => /* @__PURE__ */ jsx24("box", { style: { width: inner, flexDirection: "row" }, children: row.map((c) => /* @__PURE__ */ jsx24(Cell, { label: c.label, value: c.value, w: cellW, color: c.color, dense }, c.key)) }, `r${i}`))
+    showMeters ? /* @__PURE__ */ jsx25(SystemPanel, { width: inner, meters, ctxUsed, ctxMax, host }) : null,
+    rows.map((row, i) => /* @__PURE__ */ jsx25("box", { style: { width: inner, flexDirection: "row" }, children: row.map((c) => /* @__PURE__ */ jsx25(Cell, { label: c.label, value: c.value, w: cellW, color: c.color, dense }, c.key)) }, `r${i}`))
   ] });
 }
 
 // src/components/StatusBar.jsx
-import React25 from "react";
-import { TextAttributes as TextAttributes20 } from "@opentui/core";
-import { Fragment as Fragment9, jsx as jsx25, jsxs as jsxs24 } from "react/jsx-runtime";
+import React26 from "react";
+import { TextAttributes as TextAttributes21 } from "@opentui/core";
+import { Fragment as Fragment9, jsx as jsx26, jsxs as jsxs25 } from "react/jsx-runtime";
 var STATUS_STYLES = {
   idle: { text: "ready", color: "gray" },
   connecting: { text: "can't reach server\u2026", color: "yellow" },
@@ -6159,17 +6361,17 @@ function StatusBar({ width, status, model, cols, focus, adsOn, elapsedMs, hint, 
   if (shown2.length === 1 && shown2[0].text.length > avail) {
     shown2[0] = { ...shown2[0], text: `${shown2[0].text.slice(0, Math.max(0, avail - 1))}\u2026` };
   }
-  return /* @__PURE__ */ jsxs24("box", { style: { width: barW, flexDirection: "row", justifyContent: "space-between", paddingLeft: 1, paddingRight: 1, overflow: "hidden", flexShrink: 0 }, children: [
-    /* @__PURE__ */ jsx25("text", { children: dial ? /* @__PURE__ */ jsxs24(Fragment9, { children: [
-      /* @__PURE__ */ jsx25("span", { fg: dial.color, attributes: TextAttributes20.BOLD, children: `\u27EA ${dial.text} \u27EB` }),
-      /* @__PURE__ */ jsx25("span", { fg: "gray", children: ` shift+tab${hintText}` })
-    ] }) : /* @__PURE__ */ jsx25("span", { fg: "gray", children: `${leftText}${hintText}` }) }),
-    /* @__PURE__ */ jsx25("text", { children: shown2.map((seg, i) => /* @__PURE__ */ jsx25("span", { fg: seg.color, children: `${i ? " \xB7 " : ""}${seg.text}` }, seg.key)) })
+  return /* @__PURE__ */ jsxs25("box", { style: { width: barW, flexDirection: "row", justifyContent: "space-between", paddingLeft: 1, paddingRight: 1, overflow: "hidden", flexShrink: 0 }, children: [
+    /* @__PURE__ */ jsx26("text", { children: dial ? /* @__PURE__ */ jsxs25(Fragment9, { children: [
+      /* @__PURE__ */ jsx26("span", { fg: dial.color, attributes: TextAttributes21.BOLD, children: `\u27EA ${dial.text} \u27EB` }),
+      /* @__PURE__ */ jsx26("span", { fg: "gray", children: ` shift+tab${hintText}` })
+    ] }) : /* @__PURE__ */ jsx26("span", { fg: "gray", children: `${leftText}${hintText}` }) }),
+    /* @__PURE__ */ jsx26("text", { children: shown2.map((seg, i) => /* @__PURE__ */ jsx26("span", { fg: seg.color, children: `${i ? " \xB7 " : ""}${seg.text}` }, seg.key)) })
   ] });
 }
 
 // src/components/CrushStatus.jsx
-import React26, { useEffect as useEffect9, useRef as useRef7, useState as useState11 } from "react";
+import React27, { useEffect as useEffect9, useRef as useRef7, useState as useState11 } from "react";
 
 // src/utils/spin-phrases.js
 var PHRASE_MS = 1400;
@@ -6339,7 +6541,7 @@ function phraseFor({ phase, tool, activity = "", index = 0, resumed = false, sta
 }
 
 // src/components/CrushStatus.jsx
-import { jsx as jsx26, jsxs as jsxs25 } from "react/jsx-runtime";
+import { jsx as jsx27, jsxs as jsxs26 } from "react/jsx-runtime";
 var SPINNER_MS = 300;
 var LOOP_HOLD_MS = 9e3;
 var FRAMES = ["\u2744", "\u2726", "\u2727", "\u2736", "\u2727", "\u2726"];
@@ -6358,7 +6560,7 @@ function formatElapsed2(ms) {
   const seconds = Math.max(0, Math.floor(Number(ms || 0) / 1e3));
   return seconds < 60 ? `${seconds}s` : `${Math.floor(seconds / 60)}m${String(seconds % 60).padStart(2, "0")}s`;
 }
-function clip7(text, max) {
+function clip8(text, max) {
   const s = String(text || "");
   if (max <= 1) return "";
   return s.length <= max ? s : `${s.slice(0, Math.max(0, max - 1))}\u2026`;
@@ -6414,30 +6616,30 @@ function CrushStatus({
   const tint = heatColor(heat);
   const shimmer = [0, 1, 2].map((offset) => SHIMMER[(frame + offset) % SHIMMER.length]).join("");
   const room = Math.max(8, Number(width || 80) - 44);
-  const shown2 = clip7(phrase.text, room);
-  return /* @__PURE__ */ jsx26("box", { style: { width, flexDirection: "row", paddingLeft: 1, overflow: "hidden", flexShrink: 0 }, children: /* @__PURE__ */ jsxs25("text", { children: [
-    /* @__PURE__ */ jsx26("span", { fg: gradColor, children: "\u27E6" }),
-    /* @__PURE__ */ jsx26("span", { fg: color, children: FRAMES[frame % FRAMES.length] }),
-    /* @__PURE__ */ jsx26("span", { fg: gradColor, children: "\u27E7" }),
+  const shown2 = clip8(phrase.text, room);
+  return /* @__PURE__ */ jsx27("box", { style: { width, flexDirection: "row", paddingLeft: 1, overflow: "hidden", flexShrink: 0 }, children: /* @__PURE__ */ jsxs26("text", { children: [
+    /* @__PURE__ */ jsx27("span", { fg: gradColor, children: "\u27E6" }),
+    /* @__PURE__ */ jsx27("span", { fg: color, children: FRAMES[frame % FRAMES.length] }),
+    /* @__PURE__ */ jsx27("span", { fg: gradColor, children: "\u27E7" }),
     " ",
-    /* @__PURE__ */ jsx26("span", { children: info.emoji }),
+    /* @__PURE__ */ jsx27("span", { children: info.emoji }),
     " ",
-    /* @__PURE__ */ jsx26("span", { fg: info.color, children: normalizedPhase }),
+    /* @__PURE__ */ jsx27("span", { fg: info.color, children: normalizedPhase }),
     " ",
-    /* @__PURE__ */ jsx26("span", { fg: tint, children: heatWord(heat) }),
+    /* @__PURE__ */ jsx27("span", { fg: tint, children: heatWord(heat) }),
     " \xB7 ",
-    /* @__PURE__ */ jsx26("span", { fg: phrase.kind === "stuck" || phrase.kind === "loop" ? "#f85149" : phrase.kind === "tool" ? "#3fb950" : phrase.kind === "steer" ? "#d29922" : "#a5b4c3", children: shown2 }),
+    /* @__PURE__ */ jsx27("span", { fg: phrase.kind === "stuck" || phrase.kind === "loop" ? "#f85149" : phrase.kind === "tool" ? "#3fb950" : phrase.kind === "steer" ? "#d29922" : "#a5b4c3", children: shown2 }),
     " ",
-    /* @__PURE__ */ jsx26("span", { fg: gradColor, children: shimmer }),
+    /* @__PURE__ */ jsx27("span", { fg: gradColor, children: shimmer }),
     " ",
-    /* @__PURE__ */ jsx26("span", { fg: "gray", children: formatElapsed2(elapsedMs) }),
-    Number(queued) > 0 ? /* @__PURE__ */ jsx26("span", { fg: "#d29922", children: `  \u25CC ${Number(queued)} queued` }) : null
+    /* @__PURE__ */ jsx27("span", { fg: "gray", children: formatElapsed2(elapsedMs) }),
+    Number(queued) > 0 ? /* @__PURE__ */ jsx27("span", { fg: "#d29922", children: `  \u25CC ${Number(queued)} queued` }) : null
   ] }) });
 }
 
 // src/components/Recap.jsx
-import React27 from "react";
-import { jsx as jsx27 } from "react/jsx-runtime";
+import React28 from "react";
+import { jsx as jsx28 } from "react/jsx-runtime";
 function fmtCount(n) {
   const v = Math.max(0, Number(n) || 0);
   if (v >= 1e6) return `${(v / 1e6).toFixed(1)}M`;
@@ -6526,12 +6728,12 @@ function Recap({
   if (shown2.length === 1 && shown2[0].text.length > avail) {
     shown2[0] = { ...shown2[0], text: `${shown2[0].text.slice(0, Math.max(0, avail - 1))}\u2026` };
   }
-  return /* @__PURE__ */ jsx27("box", { style: { width: barW, flexDirection: "row", paddingLeft: 1, overflow: "hidden", flexShrink: 0 }, children: /* @__PURE__ */ jsx27("text", { children: shown2.map((seg, i) => /* @__PURE__ */ jsx27("span", { fg: seg.fg, children: `${i ? " \xB7 " : ""}${seg.text}` }, seg.key)) }) });
+  return /* @__PURE__ */ jsx28("box", { style: { width: barW, flexDirection: "row", paddingLeft: 1, overflow: "hidden", flexShrink: 0 }, children: /* @__PURE__ */ jsx28("text", { children: shown2.map((seg, i) => /* @__PURE__ */ jsx28("span", { fg: seg.fg, children: `${i ? " \xB7 " : ""}${seg.text}` }, seg.key)) }) });
 }
 
 // src/components/RecapPanel.jsx
-import React28 from "react";
-import { jsx as jsx28 } from "react/jsx-runtime";
+import React29 from "react";
+import { jsx as jsx29 } from "react/jsx-runtime";
 function clipSpans(spans, avail) {
   let left = Math.max(0, avail);
   const out = [];
@@ -6673,14 +6875,14 @@ function RecapPanel({
     candidates.slice().sort((a, b) => b.prio - a.prio).slice(0, budget).map((line) => line.key)
   );
   const shown2 = candidates.filter((line) => chosen.has(line.key));
-  return /* @__PURE__ */ jsx28("box", { style: { width: barW, flexDirection: "column", paddingLeft: 1, overflow: "hidden", flexShrink: 0 }, children: shown2.map((line) => /* @__PURE__ */ jsx28("box", { style: { width: Math.max(8, barW - 2), height: 1, overflow: "hidden", flexShrink: 0 }, children: /* @__PURE__ */ jsx28("text", { children: clipSpans(line.spans, avail).map((span, i) => /* @__PURE__ */ jsx28("span", { fg: span.fg, children: span.text }, i)) }) }, line.key)) });
+  return /* @__PURE__ */ jsx29("box", { style: { width: barW, flexDirection: "column", paddingLeft: 1, overflow: "hidden", flexShrink: 0 }, children: shown2.map((line) => /* @__PURE__ */ jsx29("box", { style: { width: Math.max(8, barW - 2), height: 1, overflow: "hidden", flexShrink: 0 }, children: /* @__PURE__ */ jsx29("text", { children: clipSpans(line.spans, avail).map((span, i) => /* @__PURE__ */ jsx29("span", { fg: span.fg, children: span.text }, i)) }) }, line.key)) });
 }
 
 // src/components/DebugView.jsx
-import React29 from "react";
-import { TextAttributes as TextAttributes21 } from "@opentui/core";
-import { jsx as jsx29, jsxs as jsxs26 } from "react/jsx-runtime";
-var clip8 = (s, n) => {
+import React30 from "react";
+import { TextAttributes as TextAttributes22 } from "@opentui/core";
+import { jsx as jsx30, jsxs as jsxs27 } from "react/jsx-runtime";
+var clip9 = (s, n) => {
   const t = String(s == null ? "" : s);
   if (n <= 0) return "";
   return t.length <= n ? t : `${t.slice(0, Math.max(0, n - 1))}\u2026`;
@@ -6708,15 +6910,15 @@ var fmtDur2 = (sec) => {
 var yesNo = (v) => v ? "yes" : "no";
 function Row3({ width, labelW, label, value, color = "white" }) {
   const valueW = Math.max(4, width - labelW - 4);
-  return /* @__PURE__ */ jsxs26("box", { style: { width, flexDirection: "row", flexShrink: 0 }, children: [
-    /* @__PURE__ */ jsx29("text", { fg: "gray", children: `  ${clip8(label, labelW).padEnd(labelW)} ` }),
-    /* @__PURE__ */ jsx29("text", { fg: color, children: clip8(value, valueW) })
+  return /* @__PURE__ */ jsxs27("box", { style: { width, flexDirection: "row", flexShrink: 0 }, children: [
+    /* @__PURE__ */ jsx30("text", { fg: "gray", children: `  ${clip9(label, labelW).padEnd(labelW)} ` }),
+    /* @__PURE__ */ jsx30("text", { fg: color, children: clip9(value, valueW) })
   ] });
 }
 function Section({ width, title, hint }) {
-  return /* @__PURE__ */ jsxs26("box", { style: { width, flexDirection: "row", flexShrink: 0, justifyContent: "space-between" }, children: [
-    /* @__PURE__ */ jsx29("text", { fg: "cyan", attributes: TextAttributes21.BOLD, children: `\u25B8 ${title}` }),
-    hint ? /* @__PURE__ */ jsx29("text", { fg: "gray", children: clip8(hint, Math.max(0, width - title.length - 8)) }) : null
+  return /* @__PURE__ */ jsxs27("box", { style: { width, flexDirection: "row", flexShrink: 0, justifyContent: "space-between" }, children: [
+    /* @__PURE__ */ jsx30("text", { fg: "cyan", attributes: TextAttributes22.BOLD, children: `\u25B8 ${title}` }),
+    hint ? /* @__PURE__ */ jsx30("text", { fg: "gray", children: clip9(hint, Math.max(0, width - title.length - 8)) }) : null
   ] });
 }
 function slowestTools(messages, limit = 5) {
@@ -6747,61 +6949,61 @@ function DebugView({
   const lag = stats && stats.lag ? stats.lag : null;
   const proc = stats && stats.proc ? stats.proc : null;
   const srv = version && version.server ? version.server : null;
-  const tools = React29.useMemo(() => slowestTools(messages), [messages]);
+  const tools = React30.useMemo(() => slowestTools(messages), [messages]);
   const ctx = session.ctxPct == null ? "\u2014" : `${session.ctxPct}%`;
   const tokens = session.tokensKnown ? `${fmtNum2(session.inTok)} in / ${fmtNum2(session.outTok)} out` : "not reported";
   const auto = session.autoMode || "\u2014";
-  return /* @__PURE__ */ jsxs26("box", { style: { width: w, flexDirection: "column" }, children: [
-    /* @__PURE__ */ jsxs26("box", { style: { width: w, flexDirection: "row", justifyContent: "space-between" }, children: [
-      /* @__PURE__ */ jsx29("text", { fg: "cyan", attributes: TextAttributes21.BOLD, children: "\u25C7 Debugger" }),
-      /* @__PURE__ */ jsx29("text", { fg: "gray", children: clip8(stats ? `live \xB7 ${Math.max(0, Math.round((Date.now() - stats.at) / 1e3))}s ago` : "sampling\u2026", Math.max(0, w - 12)) })
+  return /* @__PURE__ */ jsxs27("box", { style: { width: w, flexDirection: "column" }, children: [
+    /* @__PURE__ */ jsxs27("box", { style: { width: w, flexDirection: "row", justifyContent: "space-between" }, children: [
+      /* @__PURE__ */ jsx30("text", { fg: "cyan", attributes: TextAttributes22.BOLD, children: "\u25C7 Debugger" }),
+      /* @__PURE__ */ jsx30("text", { fg: "gray", children: clip9(stats ? `live \xB7 ${Math.max(0, Math.round((Date.now() - stats.at) / 1e3))}s ago` : "sampling\u2026", Math.max(0, w - 12)) })
     ] }),
-    /* @__PURE__ */ jsx29(BrandLine, { width: w, subtitle: "debugger" }),
-    /* @__PURE__ */ jsx29("text", { fg: "gray", children: clip8('r reset counters \xB7 pgup/pgdn scroll \xB7 esc back \u2014 every figure is measured, "\u2014" means no sample yet', w - 2) }),
-    /* @__PURE__ */ jsx29(Section, { width: w, title: "RENDER", hint: render ? `${fmtNum2(render.total)} app renders` : "" }),
-    /* @__PURE__ */ jsx29(Row3, { width: w, labelW, label: "rate", value: render && render.perSec != null ? `${render.perSec.toFixed(1)} / s` : "\u2014", color: render && render.perSec != null && render.perSec > 8 ? "yellow" : "white" }),
-    /* @__PURE__ */ jsx29(Row3, { width: w, labelW, label: "last", value: fmtMs(render && render.last), color: render && render.last > 50 ? "red" : "white" }),
-    /* @__PURE__ */ jsx29(Row3, { width: w, labelW, label: "p50 / p95", value: render ? `${fmtMs(render.p50)} / ${fmtMs(render.p95)}` : "\u2014", color: render && render.p95 > 50 ? "yellow" : "white" }),
-    /* @__PURE__ */ jsx29(Row3, { width: w, labelW, label: "max", value: fmtMs(render && render.max), color: render && render.max > 120 ? "red" : "white" }),
-    /* @__PURE__ */ jsx29(Row3, { width: w, labelW, label: "samples", value: render ? `${fmtNum2(render.samples)} renders in this window` : "\u2014" }),
-    /* @__PURE__ */ jsx29(Section, { width: w, title: "EVENT LOOP", hint: lag ? `${fmtNum2(lag.samples)} samples \xB7 50 ms timer` : "" }),
-    /* @__PURE__ */ jsx29(Row3, { width: w, labelW, label: "lag p50", value: fmtMs(lag && lag.p50), color: lag && lag.p50 > 20 ? "yellow" : "white" }),
-    /* @__PURE__ */ jsx29(Row3, { width: w, labelW, label: "lag p95", value: fmtMs(lag && lag.p95), color: lag && lag.p95 > 40 ? "yellow" : "white" }),
-    /* @__PURE__ */ jsx29(Row3, { width: w, labelW, label: "lag max", value: fmtMs(lag && lag.max), color: lag && lag.max > 120 ? "red" : "white" }),
-    /* @__PURE__ */ jsx29(Section, { width: w, title: "PROCESS" }),
-    /* @__PURE__ */ jsx29(Row3, { width: w, labelW, label: "pid", value: proc ? `${proc.pid} \xB7 up ${fmtDur2(proc.uptimeSec)} (page open)` : "\u2014" }),
-    /* @__PURE__ */ jsx29(Row3, { width: w, labelW, label: "rss / heap", value: proc ? `${fmtBytes(proc.rss)} \xB7 ${fmtBytes(proc.heapUsed)} of ${fmtBytes(proc.heapTotal)}` : "\u2014" }),
-    /* @__PURE__ */ jsx29(Row3, { width: w, labelW, label: "handles", value: proc ? proc.handles == null ? "unavailable" : fmtNum2(proc.handles) : "\u2014" }),
-    /* @__PURE__ */ jsx29(Row3, { width: w, labelW, label: "runtime", value: proc ? `node ${proc.node}${proc.bun ? ` \xB7 bun ${proc.bun}` : ""}` : "\u2014" }),
-    /* @__PURE__ */ jsx29(Section, { width: w, title: "TERMINAL" }),
-    /* @__PURE__ */ jsx29(Row3, { width: w, labelW, label: "size", value: `${fmtNum2(terminal.cols)} x ${fmtNum2(terminal.rows)}` }),
-    /* @__PURE__ */ jsx29(Row3, { width: w, labelW, label: "graphics", value: terminal.graphics ? "kitty supported" : "none (half-block only)", color: terminal.graphics ? "green" : "gray" }),
-    /* @__PURE__ */ jsx29(Row3, { width: w, labelW, label: "bundle", value: terminal.version ? `v${terminal.version}` : "\u2014" }),
-    /* @__PURE__ */ jsx29(Section, { width: w, title: "SESSION", hint: session.connected ? "server connected" : "server offline" }),
-    /* @__PURE__ */ jsx29(Row3, { width: w, labelW, label: "view \xB7 phase", value: `${session.view || "chat"} \xB7 ${session.phase || "idle"}` }),
-    /* @__PURE__ */ jsx29(Row3, { width: w, labelW, label: "model", value: `${session.model || "\u2014"} \xB7 ${session.provider || "\u2014"}` }),
-    /* @__PURE__ */ jsx29(Row3, { width: w, labelW, label: "auto \xB7 handoff", value: `${auto}${session.handoff ? " \xB7 handoff on" : " \xB7 handoff off"}` }),
-    /* @__PURE__ */ jsx29(Row3, { width: w, labelW, label: "turns \xB7 tools", value: `${fmtNum2(session.turns)} turns \xB7 ${fmtNum2(session.tools)} calls (${fmtNum2(session.ok)} ok, ${fmtNum2(session.fail)} failed) \xB7 ${fmtNum2(session.web)} web` }),
-    /* @__PURE__ */ jsx29(Row3, { width: w, labelW, label: "tokens \xB7 ctx", value: `${tokens} \xB7 ctx ${ctx}`, color: session.tokensKnown ? "white" : "gray" }),
-    /* @__PURE__ */ jsx29(Row3, { width: w, labelW, label: "files", value: session.guard ? `${session.guard.present}/${session.guard.total} guarded` : "\u2014" }),
-    /* @__PURE__ */ jsx29(Row3, { width: w, labelW, label: "trust", value: session.trust == null ? "\u2014" : fmtNum2(session.trust) }),
-    /* @__PURE__ */ jsx29(Section, { width: w, title: "TOOLS", hint: tools.length ? "slowest calls this session" : "" }),
-    tools.length === 0 ? /* @__PURE__ */ jsx29(Row3, { width: w, labelW, label: "none", value: "no timed tool calls yet", color: "gray" }) : tools.map((t, i) => /* @__PURE__ */ jsx29(
+    /* @__PURE__ */ jsx30(BrandLine, { width: w, subtitle: "debugger" }),
+    /* @__PURE__ */ jsx30("text", { fg: "gray", children: clip9('r reset counters \xB7 pgup/pgdn scroll \xB7 esc back \u2014 every figure is measured, "\u2014" means no sample yet', w - 2) }),
+    /* @__PURE__ */ jsx30(Section, { width: w, title: "RENDER", hint: render ? `${fmtNum2(render.total)} app renders` : "" }),
+    /* @__PURE__ */ jsx30(Row3, { width: w, labelW, label: "rate", value: render && render.perSec != null ? `${render.perSec.toFixed(1)} / s` : "\u2014", color: render && render.perSec != null && render.perSec > 8 ? "yellow" : "white" }),
+    /* @__PURE__ */ jsx30(Row3, { width: w, labelW, label: "last", value: fmtMs(render && render.last), color: render && render.last > 50 ? "red" : "white" }),
+    /* @__PURE__ */ jsx30(Row3, { width: w, labelW, label: "p50 / p95", value: render ? `${fmtMs(render.p50)} / ${fmtMs(render.p95)}` : "\u2014", color: render && render.p95 > 50 ? "yellow" : "white" }),
+    /* @__PURE__ */ jsx30(Row3, { width: w, labelW, label: "max", value: fmtMs(render && render.max), color: render && render.max > 120 ? "red" : "white" }),
+    /* @__PURE__ */ jsx30(Row3, { width: w, labelW, label: "samples", value: render ? `${fmtNum2(render.samples)} renders in this window` : "\u2014" }),
+    /* @__PURE__ */ jsx30(Section, { width: w, title: "EVENT LOOP", hint: lag ? `${fmtNum2(lag.samples)} samples \xB7 50 ms timer` : "" }),
+    /* @__PURE__ */ jsx30(Row3, { width: w, labelW, label: "lag p50", value: fmtMs(lag && lag.p50), color: lag && lag.p50 > 20 ? "yellow" : "white" }),
+    /* @__PURE__ */ jsx30(Row3, { width: w, labelW, label: "lag p95", value: fmtMs(lag && lag.p95), color: lag && lag.p95 > 40 ? "yellow" : "white" }),
+    /* @__PURE__ */ jsx30(Row3, { width: w, labelW, label: "lag max", value: fmtMs(lag && lag.max), color: lag && lag.max > 120 ? "red" : "white" }),
+    /* @__PURE__ */ jsx30(Section, { width: w, title: "PROCESS" }),
+    /* @__PURE__ */ jsx30(Row3, { width: w, labelW, label: "pid", value: proc ? `${proc.pid} \xB7 up ${fmtDur2(proc.uptimeSec)} (page open)` : "\u2014" }),
+    /* @__PURE__ */ jsx30(Row3, { width: w, labelW, label: "rss / heap", value: proc ? `${fmtBytes(proc.rss)} \xB7 ${fmtBytes(proc.heapUsed)} of ${fmtBytes(proc.heapTotal)}` : "\u2014" }),
+    /* @__PURE__ */ jsx30(Row3, { width: w, labelW, label: "handles", value: proc ? proc.handles == null ? "unavailable" : fmtNum2(proc.handles) : "\u2014" }),
+    /* @__PURE__ */ jsx30(Row3, { width: w, labelW, label: "runtime", value: proc ? `node ${proc.node}${proc.bun ? ` \xB7 bun ${proc.bun}` : ""}` : "\u2014" }),
+    /* @__PURE__ */ jsx30(Section, { width: w, title: "TERMINAL" }),
+    /* @__PURE__ */ jsx30(Row3, { width: w, labelW, label: "size", value: `${fmtNum2(terminal.cols)} x ${fmtNum2(terminal.rows)}` }),
+    /* @__PURE__ */ jsx30(Row3, { width: w, labelW, label: "graphics", value: terminal.graphics ? "kitty supported" : "none (half-block only)", color: terminal.graphics ? "green" : "gray" }),
+    /* @__PURE__ */ jsx30(Row3, { width: w, labelW, label: "bundle", value: terminal.version ? `v${terminal.version}` : "\u2014" }),
+    /* @__PURE__ */ jsx30(Section, { width: w, title: "SESSION", hint: session.connected ? "server connected" : "server offline" }),
+    /* @__PURE__ */ jsx30(Row3, { width: w, labelW, label: "view \xB7 phase", value: `${session.view || "chat"} \xB7 ${session.phase || "idle"}` }),
+    /* @__PURE__ */ jsx30(Row3, { width: w, labelW, label: "model", value: `${session.model || "\u2014"} \xB7 ${session.provider || "\u2014"}` }),
+    /* @__PURE__ */ jsx30(Row3, { width: w, labelW, label: "auto \xB7 handoff", value: `${auto}${session.handoff ? " \xB7 handoff on" : " \xB7 handoff off"}` }),
+    /* @__PURE__ */ jsx30(Row3, { width: w, labelW, label: "turns \xB7 tools", value: `${fmtNum2(session.turns)} turns \xB7 ${fmtNum2(session.tools)} calls (${fmtNum2(session.ok)} ok, ${fmtNum2(session.fail)} failed) \xB7 ${fmtNum2(session.web)} web` }),
+    /* @__PURE__ */ jsx30(Row3, { width: w, labelW, label: "tokens \xB7 ctx", value: `${tokens} \xB7 ctx ${ctx}`, color: session.tokensKnown ? "white" : "gray" }),
+    /* @__PURE__ */ jsx30(Row3, { width: w, labelW, label: "files", value: session.guard ? `${session.guard.present}/${session.guard.total} guarded` : "\u2014" }),
+    /* @__PURE__ */ jsx30(Row3, { width: w, labelW, label: "trust", value: session.trust == null ? "\u2014" : fmtNum2(session.trust) }),
+    /* @__PURE__ */ jsx30(Section, { width: w, title: "TOOLS", hint: tools.length ? "slowest calls this session" : "" }),
+    tools.length === 0 ? /* @__PURE__ */ jsx30(Row3, { width: w, labelW, label: "none", value: "no timed tool calls yet", color: "gray" }) : tools.map((t, i) => /* @__PURE__ */ jsx30(
       Row3,
       {
         width: w,
         labelW,
         label: i === 0 ? "slowest" : "",
-        value: `${clip8(t.name, 22).padEnd(22)} ${fmtMs(t.ms).padStart(7)}  ${t.ok ? "ok" : "failed"}`,
+        value: `${clip9(t.name, 22).padEnd(22)} ${fmtMs(t.ms).padStart(7)}  ${t.ok ? "ok" : "failed"}`,
         color: t.ok ? t.ms > 1e4 ? "yellow" : "white" : "red"
       },
       `${t.name}-${i}`
     )),
-    /* @__PURE__ */ jsx29(Section, { width: w, title: "SERVER", hint: versionErr ? "" : version ? "live /api/version" : "" }),
-    versionErr ? /* @__PURE__ */ jsx29(Row3, { width: w, labelW, label: "error", value: versionErr, color: "red" }) : null,
-    /* @__PURE__ */ jsx29(Row3, { width: w, labelW, label: "web build", value: version && version.build ? version.build : "\u2014" }),
-    /* @__PURE__ */ jsx29(Row3, { width: w, labelW, label: "server build", value: srv && srv.build ? srv.build : "\u2014" }),
-    /* @__PURE__ */ jsx29(
+    /* @__PURE__ */ jsx30(Section, { width: w, title: "SERVER", hint: versionErr ? "" : version ? "live /api/version" : "" }),
+    versionErr ? /* @__PURE__ */ jsx30(Row3, { width: w, labelW, label: "error", value: versionErr, color: "red" }) : null,
+    /* @__PURE__ */ jsx30(Row3, { width: w, labelW, label: "web build", value: version && version.build ? version.build : "\u2014" }),
+    /* @__PURE__ */ jsx30(Row3, { width: w, labelW, label: "server build", value: srv && srv.build ? srv.build : "\u2014" }),
+    /* @__PURE__ */ jsx30(
       Row3,
       {
         width: w,
@@ -6810,7 +7012,7 @@ function DebugView({
         value: cliInfo && cliInfo.version ? `v${cliInfo.version}${cliInfo.bundleSha256 ? " \xB7 " + String(cliInfo.bundleSha256).slice(0, 8) : ""}` : "\u2014"
       }
     ),
-    /* @__PURE__ */ jsx29(
+    /* @__PURE__ */ jsx30(
       Row3,
       {
         width: w,
@@ -6820,7 +7022,7 @@ function DebugView({
         color: srv && srv.applying ? "yellow" : srv && srv.stale ? "yellow" : "white"
       }
     ),
-    /* @__PURE__ */ jsx29(
+    /* @__PURE__ */ jsx30(
       Row3,
       {
         width: w,
@@ -6830,15 +7032,15 @@ function DebugView({
         color: srv && srv.cliAttached ? "green" : "white"
       }
     ),
-    /* @__PURE__ */ jsx29(Row3, { width: w, labelW, label: "mcp", value: session.mcp ? `${fmtNum2(session.mcp.up)}/${fmtNum2(session.mcp.total)} servers up` : "\u2014" }),
-    /* @__PURE__ */ jsx29("box", { style: { width: w, flexShrink: 0 }, children: /* @__PURE__ */ jsx29("text", { fg: "gray", children: " " }) })
+    /* @__PURE__ */ jsx30(Row3, { width: w, labelW, label: "mcp", value: session.mcp ? `${fmtNum2(session.mcp.up)}/${fmtNum2(session.mcp.total)} servers up` : "\u2014" }),
+    /* @__PURE__ */ jsx30("box", { style: { width: w, flexShrink: 0 }, children: /* @__PURE__ */ jsx30("text", { fg: "gray", children: " " }) })
   ] });
 }
 
 // src/components/TodoPanel.jsx
-import React30 from "react";
-import { TextAttributes as TextAttributes22 } from "@opentui/core";
-import { jsx as jsx30, jsxs as jsxs27 } from "react/jsx-runtime";
+import React31 from "react";
+import { TextAttributes as TextAttributes23 } from "@opentui/core";
+import { jsx as jsx31, jsxs as jsxs28 } from "react/jsx-runtime";
 var GLYPH_DONE = "\u2713";
 var GLYPH_TODO = "\u25CB";
 var EMPTY_TEXT = "No todos yet \u2014 the agent's checklist appears here once it creates one.";
@@ -6846,7 +7048,7 @@ function TodoPanel({ todos = [], width, hint, maxVisibleRows = 8 }) {
   const list = Array.isArray(todos) ? todos : [];
   const completed = list.filter((t) => t && t.done).length;
   const title = width && width < 34 ? `Todos ${completed}/${list.length}` : `Todos \u2014 ${completed}/${list.length} completed`;
-  return /* @__PURE__ */ jsx30(
+  return /* @__PURE__ */ jsx31(
     ScrollPanel_default,
     {
       width,
@@ -6859,10 +7061,10 @@ function TodoPanel({ todos = [], width, hint, maxVisibleRows = 8 }) {
       children: (index, { width: bodyW, compact }) => {
         const todo = list[index] || {};
         const done = !!todo.done;
-        const text = clip(todo.text || "", Math.max(1, bodyW - 2));
-        return /* @__PURE__ */ jsxs27("box", { style: { width: bodyW, flexDirection: "row", flexShrink: 0 }, children: [
-          /* @__PURE__ */ jsx30("text", { fg: done ? "green" : "gray", attributes: done || compact ? 0 : TextAttributes22.DIM, children: done ? GLYPH_DONE : GLYPH_TODO }),
-          /* @__PURE__ */ jsx30("text", { fg: done ? "white" : "gray", children: ` ${text}` })
+        const text = clip2(todo.text || "", Math.max(1, bodyW - 2));
+        return /* @__PURE__ */ jsxs28("box", { style: { width: bodyW, flexDirection: "row", flexShrink: 0 }, children: [
+          /* @__PURE__ */ jsx31("text", { fg: done ? "green" : "gray", attributes: done || compact ? 0 : TextAttributes23.DIM, children: done ? GLYPH_DONE : GLYPH_TODO }),
+          /* @__PURE__ */ jsx31("text", { fg: done ? "white" : "gray", children: ` ${text}` })
         ] });
       }
     }
@@ -6870,13 +7072,13 @@ function TodoPanel({ todos = [], width, hint, maxVisibleRows = 8 }) {
 }
 
 // src/components/Transcript.jsx
-import React32, { useEffect as useEffect11, useRef as useRef8, useState as useState13 } from "react";
+import React33, { useEffect as useEffect11, useRef as useRef8, useState as useState13 } from "react";
 import { useKeyboard as useKeyboard8 } from "@opentui/react";
 
 // src/components/MessageBlock.jsx
-import React31, { useEffect as useEffect10, useMemo as useMemo4, useState as useState12 } from "react";
-import { TextAttributes as TextAttributes23 } from "@opentui/core";
-import { Fragment as Fragment10, jsx as jsx31, jsxs as jsxs28 } from "react/jsx-runtime";
+import React32, { useEffect as useEffect10, useMemo as useMemo4, useState as useState12 } from "react";
+import { TextAttributes as TextAttributes24 } from "@opentui/core";
+import { Fragment as Fragment10, jsx as jsx32, jsxs as jsxs29 } from "react/jsx-runtime";
 var RESULT_LINES = 3;
 var ROLE_STYLE = {
   user: { border: "cyan", label: "you" },
@@ -6923,7 +7125,7 @@ function DecodedReasoning({ text, width }) {
   const out = plan ? waveText(plan, frame) : { text: plain.text, done: true, progress: 1 };
   const color = out.done ? plain.color : waveColor(0, frame, out.progress);
   const lines = out.text.replace(/^\n/, "").replace(/\n$/, "").split("\n");
-  return /* @__PURE__ */ jsx31("box", { style: { flexDirection: "column", width: columns, flexShrink: 0, overflow: "hidden" }, children: lines.map((line, i) => /* @__PURE__ */ jsx31("text", { fg: color, children: line }, `rd-${i}`)) });
+  return /* @__PURE__ */ jsx32("box", { style: { flexDirection: "column", width: columns, flexShrink: 0, overflow: "hidden" }, children: lines.map((line, i) => /* @__PURE__ */ jsx32("text", { fg: color, children: line }, `rd-${i}`)) });
 }
 function ThinkingBlock({ text, startedAt, endedAt, live, width, compact, expand, label = true }) {
   const frame = useSpinnerFrame(live);
@@ -6940,27 +7142,27 @@ function ThinkingBlock({ text, startedAt, endedAt, live, width, compact, expand,
   const newestFrame = useWaveClock(newestSteps, newestPlan);
   const newestWave = newestPlan ? waveText(newestPlan, newestFrame) : { text: newest, done: true, progress: 1 };
   if (live) {
-    return /* @__PURE__ */ jsxs28("box", { style: { flexDirection: "column", width, flexShrink: 0 }, children: [
-      label ? /* @__PURE__ */ jsxs28("text", { children: [
-        /* @__PURE__ */ jsx31("span", { fg: "yellow", children: `${SPINNER_FRAMES[frame]} ` }),
-        /* @__PURE__ */ jsx31("span", { fg: "gray", children: `thinking\u2026${started ? ` ${fmtDur(Date.now() - started)}` : ""}` })
+    return /* @__PURE__ */ jsxs29("box", { style: { flexDirection: "column", width, flexShrink: 0 }, children: [
+      label ? /* @__PURE__ */ jsxs29("text", { children: [
+        /* @__PURE__ */ jsx32("span", { fg: "yellow", children: `${SPINNER_FRAMES[frame]} ` }),
+        /* @__PURE__ */ jsx32("span", { fg: "gray", children: `thinking\u2026${started ? ` ${fmtDur(Date.now() - started)}` : ""}` })
       ] }) : null,
-      settled.map((line, i) => /* @__PURE__ */ jsx31("text", { fg: "gray", children: line.trim() }, `th-${i}`)),
-      newest ? /* @__PURE__ */ jsx31("text", { fg: newestWave.done ? "gray" : waveColor(0, newestFrame, newestWave.progress), children: (newestWave.done ? newest : newestWave.text).trim() }) : null
+      settled.map((line, i) => /* @__PURE__ */ jsx32("text", { fg: "gray", children: line.trim() }, `th-${i}`)),
+      newest ? /* @__PURE__ */ jsx32("text", { fg: newestWave.done ? "gray" : waveColor(0, newestFrame, newestWave.progress), children: (newestWave.done ? newest : newestWave.text).trim() }) : null
     ] });
   }
   if (!expand) {
     const label2 = started && ended ? thoughtFor(ended - started) : lastLine(text);
-    return /* @__PURE__ */ jsx31("text", { fg: "gray", children: clip(`\u22EF ${label2}`, Math.max(4, width)) });
+    return /* @__PURE__ */ jsx32("text", { fg: "gray", children: clip2(`\u22EF ${label2}`, Math.max(4, width)) });
   }
-  return /* @__PURE__ */ jsx31(DecodedReasoning, { text, width });
+  return /* @__PURE__ */ jsx32(DecodedReasoning, { text, width });
 }
 function ProseBlock({ text, live, width, compact }) {
-  if (!live) return /* @__PURE__ */ jsx31("text", { fg: "white", children: String(text) });
+  if (!live) return /* @__PURE__ */ jsx32("text", { fg: "white", children: String(text) });
   const window = tailWindow(text, compact ? 3 : LIVE_TEXT_LINES);
-  return /* @__PURE__ */ jsxs28("box", { style: { flexDirection: "column", width, flexShrink: 0 }, children: [
-    window.hidden ? /* @__PURE__ */ jsx31("text", { fg: "gray", children: `\u22EF ${window.hidden} earlier line${window.hidden === 1 ? "" : "s"} (writing)` }) : null,
-    window.lines.map((line, i) => /* @__PURE__ */ jsx31("text", { fg: "white", children: line.trim() }, `pr-${i}`))
+  return /* @__PURE__ */ jsxs29("box", { style: { flexDirection: "column", width, flexShrink: 0 }, children: [
+    window.hidden ? /* @__PURE__ */ jsx32("text", { fg: "gray", children: `\u22EF ${window.hidden} earlier line${window.hidden === 1 ? "" : "s"} (writing)` }) : null,
+    window.lines.map((line, i) => /* @__PURE__ */ jsx32("text", { fg: "white", children: line.trim() }, `pr-${i}`))
   ] });
 }
 var SPINNER_FRAMES = ["\u280B", "\u2819", "\u2839", "\u2838", "\u283C", "\u2834", "\u2826", "\u2827", "\u2807", "\u280F"];
@@ -6997,7 +7199,7 @@ function ToolRow({ tool, width, compact = false, outputLabel = "\u25B6 Output" }
   const glyph = pending ? SPINNER_FRAMES[frame] : failed ? "\u2717" : "\u2713";
   const colour = pending ? "yellow" : failed ? "red" : "green";
   const name = tool.name || "tool";
-  const args = clip(flattenArgs(tool.args), ARGS_BUDGET);
+  const args = clip2(flattenArgs(tool.args), ARGS_BUDGET);
   const dur = pending ? fmtDur(Date.now() - (Number(tool.t0) || Date.now())) : tool.ms != null ? fmtDur(tool.ms) : "";
   const nameW = name.length + 2;
   const argW = Math.max(4, width - nameW - (args ? dur.length + 3 : 0));
@@ -7005,23 +7207,23 @@ function ToolRow({ tool, width, compact = false, outputLabel = "\u25B6 Output" }
   const limit = compact ? 1 : RESULT_LINES;
   const lines = shown2 ? shown2.slice(0, limit) : [];
   const hidden = shown2 ? Math.max(0, shown2.length - lines.length) : 0;
-  return /* @__PURE__ */ jsxs28("box", { style: { flexDirection: "column", width, flexShrink: 0 }, children: [
-    /* @__PURE__ */ jsxs28("text", { children: [
-      /* @__PURE__ */ jsxs28("span", { fg: colour, children: [
+  return /* @__PURE__ */ jsxs29("box", { style: { flexDirection: "column", width, flexShrink: 0 }, children: [
+    /* @__PURE__ */ jsxs29("text", { children: [
+      /* @__PURE__ */ jsxs29("span", { fg: colour, children: [
         glyph,
         " "
       ] }),
-      /* @__PURE__ */ jsx31("span", { fg: "white", children: name }),
-      args ? /* @__PURE__ */ jsx31("span", { fg: "gray", children: ` ${clip(args, argW)}` }) : null,
-      dur ? /* @__PURE__ */ jsx31("span", { fg: "gray", children: `  ${dur}` }) : null
+      /* @__PURE__ */ jsx32("span", { fg: "white", children: name }),
+      args ? /* @__PURE__ */ jsx32("span", { fg: "gray", children: ` ${clip2(args, argW)}` }) : null,
+      dur ? /* @__PURE__ */ jsx32("span", { fg: "gray", children: `  ${dur}` }) : null
     ] }),
-    lines.map((line, i) => /* @__PURE__ */ jsx31("text", { fg: failed ? "red" : "gray", children: clip(line.trim() || " ", Math.max(4, width - 1)) }, `r-${i}`)),
-    pending && !lines.length ? /* @__PURE__ */ jsx31("text", { fg: "gray", children: clip("\u2502 waiting for output\u2026", Math.max(4, width)) }) : null,
+    lines.map((line, i) => /* @__PURE__ */ jsx32("text", { fg: failed ? "red" : "gray", children: clip2(line.trim() || " ", Math.max(4, width - 1)) }, `r-${i}`)),
+    pending && !lines.length ? /* @__PURE__ */ jsx32("text", { fg: "gray", children: clip2("\u2502 waiting for output\u2026", Math.max(4, width)) }) : null,
     hidden > 0 ? (
       // The pointer names the pane that actually holds the rest: the right
       // ◈ Live → ▶ Output on a wide terminal, the middle ▶ Result box on a
       // narrow one (owner, 2026-11-24: one live panel, on the right).
-      /* @__PURE__ */ jsx31("text", { fg: "gray", children: `\u2026 +${hidden} more line${hidden === 1 ? "" : "s"} \xB7 ${outputLabel}` })
+      /* @__PURE__ */ jsx32("text", { fg: "gray", children: `\u2026 +${hidden} more line${hidden === 1 ? "" : "s"} \xB7 ${outputLabel}` })
     ) : null
   ] });
 }
@@ -7031,32 +7233,32 @@ function MessageBlock({ message, width, compact = false, live = false, expandThi
   const border = message.role === "system" && message.tone ? TONE_COLOR[message.tone] || roleStyle.border : roleStyle.border;
   const inner = Math.max(8, (width || 80) - 4);
   if (message.role === "system") {
-    return /* @__PURE__ */ jsx31("box", { style: { width, flexShrink: 0, border: true, borderStyle: "rounded", borderColor: border, paddingLeft: 1, paddingRight: 1 }, children: /* @__PURE__ */ jsx31("text", { fg: border, children: String(message.text || "") }) });
+    return /* @__PURE__ */ jsx32("box", { style: { width, flexShrink: 0, border: true, borderStyle: "rounded", borderColor: border, paddingLeft: 1, paddingRight: 1 }, children: /* @__PURE__ */ jsx32("text", { fg: border, children: String(message.text || "") }) });
   }
   const tools = Array.isArray(message.tools) ? message.tools : [];
   const rounds = (Array.isArray(message.rounds) ? message.rounds : []).filter(
     (r) => r && (r.text && String(r.text).trim() || r.thinking && String(r.thinking).trim() || r.steer && String(r.steer).trim() || Array.isArray(r.tools) && r.tools.length)
   );
-  return /* @__PURE__ */ jsxs28("box", { style: { width, flexShrink: 0, flexDirection: "column", border: true, borderStyle: "rounded", borderColor: border, paddingLeft: 1, paddingRight: 1 }, children: [
-    compact ? null : /* @__PURE__ */ jsxs28("box", { style: { width: inner, flexDirection: "row", overflow: "hidden", flexShrink: 0 }, children: [
-      /* @__PURE__ */ jsx31("text", { fg: border, attributes: TextAttributes23.BOLD, children: roleStyle.label }),
-      message.role === "assistant" && message.ms != null ? /* @__PURE__ */ jsx31("text", { fg: "gray", children: ` \xB7 ${fmtDur(message.ms)}` }) : null
+  return /* @__PURE__ */ jsxs29("box", { style: { width, flexShrink: 0, flexDirection: "column", border: true, borderStyle: "rounded", borderColor: border, paddingLeft: 1, paddingRight: 1 }, children: [
+    compact ? null : /* @__PURE__ */ jsxs29("box", { style: { width: inner, flexDirection: "row", overflow: "hidden", flexShrink: 0 }, children: [
+      /* @__PURE__ */ jsx32("text", { fg: border, attributes: TextAttributes24.BOLD, children: roleStyle.label }),
+      message.role === "assistant" && message.ms != null ? /* @__PURE__ */ jsx32("text", { fg: "gray", children: ` \xB7 ${fmtDur(message.ms)}` }) : null
     ] }),
-    message.images ? /* @__PURE__ */ jsx31("text", { fg: "gray", children: `\u22B8 ${message.imageName || `${message.images} image`}` }) : null,
+    message.images ? /* @__PURE__ */ jsx32("text", { fg: "gray", children: `\u22B8 ${message.imageName || `${message.images} image`}` }) : null,
     rounds.length ? rounds.map((round, i) => {
       const tail = live && i === rounds.length - 1;
       const roundTools = Array.isArray(round.tools) ? round.tools : [];
       const proseLive = tail && roundTools.length === 0;
       const thinkLive = proseLive && String(round.thinking || "").trim() !== "" && String(round.text || "").trim() === "";
-      return /* @__PURE__ */ jsxs28("box", { style: { flexDirection: "column", width: inner, flexShrink: 0 }, children: [
+      return /* @__PURE__ */ jsxs29("box", { style: { flexDirection: "column", width: inner, flexShrink: 0 }, children: [
         round.steer && String(round.steer).trim() ? (
           // A steer the operator typed while this run was live, drawn
           // where it landed in the run — one row, in the operator's own
           // colour, so the answer after it reads underneath it and the
           // panel's newest row is never a leftover input line.
-          /* @__PURE__ */ jsx31("text", { fg: "cyan", children: clip(`\u21B3 you \xB7 ${String(round.steer).replace(/\s+/g, " ").trim()}`, inner) })
+          /* @__PURE__ */ jsx32("text", { fg: "cyan", children: clip2(`\u21B3 you \xB7 ${String(round.steer).replace(/\s+/g, " ").trim()}`, inner) })
         ) : null,
-        round.thinking && String(round.thinking).trim() ? /* @__PURE__ */ jsx31(
+        round.thinking && String(round.thinking).trim() ? /* @__PURE__ */ jsx32(
           ThinkingBlock,
           {
             text: round.thinking,
@@ -7069,11 +7271,11 @@ function MessageBlock({ message, width, compact = false, live = false, expandThi
             label: showLiveLabel
           }
         ) : null,
-        round.text && String(round.text).trim() ? /* @__PURE__ */ jsx31(ProseBlock, { text: round.text, live: proseLive, width: inner, compact }) : null,
-        roundTools.map((tool, j) => /* @__PURE__ */ jsx31(ToolRow, { tool, width: inner, compact, outputLabel }, `tool-${i}-${j}`))
+        round.text && String(round.text).trim() ? /* @__PURE__ */ jsx32(ProseBlock, { text: round.text, live: proseLive, width: inner, compact }) : null,
+        roundTools.map((tool, j) => /* @__PURE__ */ jsx32(ToolRow, { tool, width: inner, compact, outputLabel }, `tool-${i}-${j}`))
       ] }, `round-${i}`);
-    }) : /* @__PURE__ */ jsxs28(Fragment10, { children: [
-      message.thinking ? /* @__PURE__ */ jsx31(
+    }) : /* @__PURE__ */ jsxs29(Fragment10, { children: [
+      message.thinking ? /* @__PURE__ */ jsx32(
         ThinkingBlock,
         {
           text: message.thinking,
@@ -7086,20 +7288,20 @@ function MessageBlock({ message, width, compact = false, live = false, expandThi
           label: showLiveLabel
         }
       ) : null,
-      message.text ? /* @__PURE__ */ jsx31(ProseBlock, { text: message.text, live: live && !tools.length, width: inner, compact }) : !message.thinking && tools.length === 0 ? (
+      message.text ? /* @__PURE__ */ jsx32(ProseBlock, { text: message.text, live: live && !tools.length, width: inner, compact }) : !message.thinking && tools.length === 0 ? (
         // Same duplicate, one row lower: the plain "thinking…" under the
         // live spinner. Only drawn where the spinner row is absent.
-        showLiveLabel ? /* @__PURE__ */ jsx31("text", { fg: "gray", children: "thinking\u2026" }) : null
+        showLiveLabel ? /* @__PURE__ */ jsx32("text", { fg: "gray", children: "thinking\u2026" }) : null
       ) : null,
-      tools.map((tool, i) => /* @__PURE__ */ jsx31(ToolRow, { tool, width: inner, compact, outputLabel }, `tool-${i}`))
+      tools.map((tool, i) => /* @__PURE__ */ jsx32(ToolRow, { tool, width: inner, compact, outputLabel }, `tool-${i}`))
     ] })
   ] });
 }
-var MemoMessageBlock = React31.memo(MessageBlock);
+var MemoMessageBlock = React32.memo(MessageBlock);
 var MessageBlock_default = MemoMessageBlock;
 
 // src/components/Transcript.jsx
-import { jsx as jsx32, jsxs as jsxs29 } from "react/jsx-runtime";
+import { jsx as jsx33, jsxs as jsxs30 } from "react/jsx-runtime";
 var MAX_TURNS = 40;
 var CONTENT_OPTIONS = { justifyContent: "flex-end" };
 var SCROLLBAR_OPTIONS = {
@@ -7194,12 +7396,12 @@ function Transcript({ messages = [], dropped = 0, width, height, emptyHint, scro
       // fresh start the composer floated up under a one-line hint with a big
       // blank gap beneath it instead of sitting at the bottom of the screen.
       // The hint is bottom-aligned so it hugs the composer row.
-      /* @__PURE__ */ jsx32("box", { style: { width, ...frame, overflow: "hidden", flexDirection: "column", justifyContent: "flex-end" }, children: /* @__PURE__ */ jsx32("text", { fg: "gray", children: emptyHint || "Ask for something and the agent runs it." }) })
+      /* @__PURE__ */ jsx33("box", { style: { width, ...frame, overflow: "hidden", flexDirection: "column", justifyContent: "flex-end" }, children: /* @__PURE__ */ jsx33("text", { fg: "gray", children: emptyHint || "Ask for something and the agent runs it." }) })
     );
   }
   const contentW = Math.max(8, (Number(width) || 80) - 1);
   const compact = budget < 12 || contentW < 40;
-  return /* @__PURE__ */ jsx32("box", { style: { width, ...frame, overflow: "hidden" }, children: /* @__PURE__ */ jsxs29(
+  return /* @__PURE__ */ jsx33("box", { style: { width, ...frame, overflow: "hidden" }, children: /* @__PURE__ */ jsxs30(
     "scrollbox",
     {
       ref: setBox,
@@ -7216,8 +7418,8 @@ function Transcript({ messages = [], dropped = 0, width, height, emptyHint, scro
       contentOptions: CONTENT_OPTIONS,
       scrollbarOptions: SCROLLBAR_OPTIONS,
       children: [
-        hidden > 0 ? /* @__PURE__ */ jsx32("text", { fg: "gray", children: `\u2026 ${hidden} earlier turn${hidden === 1 ? "" : "s"} (PgUp)` }) : null,
-        /* @__PURE__ */ jsx32("box", { style: { flexDirection: "column", width: contentW }, children: capped.map((message, i) => /* @__PURE__ */ jsx32("box", { style: { marginBottom: compact ? 0 : 1, flexShrink: 0 }, children: /* @__PURE__ */ jsx32(
+        hidden > 0 ? /* @__PURE__ */ jsx33("text", { fg: "gray", children: `\u2026 ${hidden} earlier turn${hidden === 1 ? "" : "s"} (PgUp)` }) : null,
+        /* @__PURE__ */ jsx33("box", { style: { flexDirection: "column", width: contentW }, children: capped.map((message, i) => /* @__PURE__ */ jsx33("box", { style: { marginBottom: compact ? 0 : 1, flexShrink: 0 }, children: /* @__PURE__ */ jsx33(
           MessageBlock_default,
           {
             message,
@@ -7233,7 +7435,7 @@ function Transcript({ messages = [], dropped = 0, width, height, emptyHint, scro
     }
   ) });
 }
-var MemoTranscript = React32.memo(Transcript);
+var MemoTranscript = React33.memo(Transcript);
 var Transcript_default = MemoTranscript;
 
 // src/hooks/useAgentStream.js
@@ -9357,7 +9559,7 @@ var import_ladder2 = __toESM(require_ladder());
 var import_catalog = __toESM(require_catalog());
 var import_kitty_graphics3 = __toESM(require_kitty_graphics());
 var import_ad_client2 = __toESM(require_ad_client());
-import { Fragment as Fragment11, jsx as jsx33, jsxs as jsxs30 } from "react/jsx-runtime";
+import { Fragment as Fragment11, jsx as jsx34, jsxs as jsxs31 } from "react/jsx-runtime";
 var API = process.env.HAKSTER_API_URL || "http://localhost:3579";
 var abelToolsReady = false;
 try {
@@ -9466,7 +9668,7 @@ function App({ version = "0.1.0" }) {
   const renderT0 = noteRenderStart();
   const renderer2 = useRenderer3();
   const { width: cols, height: rows } = useTerminalDimensions();
-  React33.useLayoutEffect(() => {
+  React34.useLayoutEffect(() => {
     noteRenderEnd(renderT0);
   });
   const [view, setView] = useState22("chat");
@@ -9502,6 +9704,7 @@ function App({ version = "0.1.0" }) {
   const [menuOpen, setMenuOpen] = useState22(false);
   const [dangerSetup, setDangerSetup] = useState22(false);
   const [secretSetup, setSecretSetup] = useState22(null);
+  const [vaultMenu, setVaultMenu] = useState22(null);
   const [scriptIdx, setScriptIdx] = useState22(0);
   const [squadIdx, setSquadIdx] = useState22(0);
   const [menuIndex, setMenuIndex] = useState22(0);
@@ -9651,7 +9854,7 @@ function App({ version = "0.1.0" }) {
   const ctxMax = Number(agent.contextWindow) > 0 ? Number(agent.contextWindow) : import_catalog.default.contextMaxFor(model || import_ladder2.PRIMARY_MODEL) || 1;
   const ctxUsed = Number(agent.contextUsed || status && (status.tokens || status.contextUsed) || 0);
   const meters = agent.meters || null;
-  const lastAssistant = React33.useMemo(() => {
+  const lastAssistant = React34.useMemo(() => {
     for (let i = agent.messages.length - 1; i >= 0; i--) {
       if (agent.messages[i].role === "assistant") return agent.messages[i];
     }
@@ -9660,21 +9863,21 @@ function App({ version = "0.1.0" }) {
   const lastTool = lastAssistant && Array.isArray(lastAssistant.tools) && lastAssistant.tools.length ? lastAssistant.tools[lastAssistant.tools.length - 1] : null;
   const liveToolTxt = lastTool ? `${lastTool.name}${toolArgLine(lastTool.args)}` : "";
   const livePhase = !agent.busy ? "result" : lastAssistant && String(lastAssistant.text || "").trim() ? "writing" : lastAssistant && String(lastAssistant.thinking || "").trim() ? "thinking" : lastTool && lastTool.result == null ? "running" : "waiting";
-  const liveLines = React33.useMemo(() => {
+  const liveLines = React34.useMemo(() => {
     if (!lastAssistant) return [];
     const toLines = (v) => String(v == null ? "" : v).replace(/\r/g, "").split("\n").filter((l) => l.trim());
     const text = toLines(lastAssistant.text);
     const result = lastTool && lastTool.result != null ? toLines(lastTool.result) : [];
     return text.length ? text : result;
   }, [lastAssistant, lastTool]);
-  const liveImage = React33.useMemo(() => lastAssistant ? (0, import_live_image2.findImageSource)([lastTool && lastTool.result != null ? String(lastTool.result) : "", String(lastAssistant.text || "")]) : null, [lastAssistant, lastTool]);
+  const liveImage = React34.useMemo(() => lastAssistant ? (0, import_live_image2.findImageSource)([lastTool && lastTool.result != null ? String(lastTool.result) : "", String(lastAssistant.text || "")]) : null, [lastAssistant, lastTool]);
   const host = useHostStats(1e3);
   const cpuStateLevel = useCpuAlarm(host);
   const memory = useMemoryBank(1e4);
   const bankDrift = useBankDrift(6e4);
   const update = useCliUpdate(void 0, version);
   const runner = useScriptRunner_default();
-  const { userTurns, toolCalls, webCalls } = React33.useMemo(() => {
+  const { userTurns, toolCalls, webCalls } = React34.useMemo(() => {
     const msgs = agent.messages;
     let turns = 0;
     let calls = 0;
@@ -9779,7 +9982,7 @@ function App({ version = "0.1.0" }) {
       update.status === "blocked" ? `\u2B06 CLI v${update.version} staged \u2014 this is a source checkout; nothing was written, pull/install when ready` : `\u2B06 CLI v${update.version} staged \u2014 applies when the CLI restarts`
     );
   }, [update, showNotice]);
-  const settingsRows = React33.useMemo(() => {
+  const settingsRows = React34.useMemo(() => {
     void prefsTick;
     let rows2 = [];
     try {
@@ -10071,6 +10274,11 @@ ${String(s.card.greeting || "").trim()}`, "notice");
         showNotice(`\u25C6 password set \xB7 ${s.length} chars \xB7 from ${s.source === "env" ? "HAKSTER_DANGER_PASSWORD" : "~/.hakster/config.json"} \xB7 /danger to change \xB7 /danger clear to remove \xB7 /danger status`);
         return;
       }
+      case "/vault": {
+        setView("chat");
+        setVaultMenu({ idx: 0 });
+        return;
+      }
       case "/secret": {
         const a = String(arg || "").trim();
         if (!a) {
@@ -10098,7 +10306,7 @@ ${String(s.card.greeting || "").trim()}`, "notice");
         showNotice("transcript cleared \xB7 steer queue emptied");
         return;
       case "/help":
-        showNotice("keys: tab focus \xB7 shift+tab auto mode \xB7 pgup/pgdn scroll \xB7 ^P catalog \xB7 h handoff \xB7 d dashboard \xB7 v monitor \xB7 m models \xB7 s scripts \xB7 g squad \xB7 u usage \xB7 c clear \xB7 q quit \xB7 esc stop \u2014 commands: /menu /model /auto /graphics /mcp /handoff /ports /attach /dashboard /monitor /scripts /squad /usage /debug /status /update /settings /danger /secret /recap /quickskill /abel /clear /quit \xB7 abel (bare) starts Abel");
+        showNotice("keys: tab focus \xB7 shift+tab auto mode \xB7 pgup/pgdn scroll \xB7 ^P catalog \xB7 h handoff \xB7 d dashboard \xB7 v monitor \xB7 m models \xB7 s scripts \xB7 g squad \xB7 u usage \xB7 c clear \xB7 q quit \xB7 esc stop \u2014 commands: /menu /model /auto /graphics /mcp /handoff /ports /attach /dashboard /monitor /scripts /squad /usage /debug /status /update /settings /danger /secret /vault /recap /quickskill /abel /clear /quit \xB7 abel (bare) starts Abel");
         return;
       case "/recap": {
         const want = String(arg || "").trim().toLowerCase().replace(/^#?/, "#");
@@ -10390,8 +10598,48 @@ ${String(s.card.greeting || "").trim()}`, "notice");
       showNotice(r.reason === "invalid-name" ? "\u25C6 not saved \u2014 a name must be letters, digits and underscore" : r.reason === "empty" ? "\u25C6 not saved \u2014 the value was empty" : `\u25C6 not saved \u2014 ${r.detail || r.reason}`);
       return;
     }
-    showNotice(`\u25C6 ${r.replaced ? "replaced" : "saved"} ${name} \u2192 ${r.file}  ${r.mask}  mode 600`);
+    const live = (0, import_secret_env.applySecretToEnv)(name, value);
+    showNotice(`\u25C6 ${r.replaced ? "replaced" : "saved"} ${name} \u2192 ${r.file}  ${r.mask}  mode 600${live.ok ? " \xB7 loaded in this session" : ""}`);
   }, [showNotice]);
+  const buildVault = useCallback6(() => {
+    const s = secretsState();
+    const pw = dangerPasswordState();
+    const rows2 = [];
+    rows2.push({ header: "PASSWORDS \xB7 agents, sudo and dangerous commands" });
+    rows2.push({
+      kind: "password",
+      label: "Approval password",
+      set: pw.set,
+      state: pw.set ? `${pw.length} chars \xB7 ${pw.source === "env" ? "HAKSTER_DANGER_PASSWORD" : "config.json"}` : "not set \u2014 enter to set it",
+      stateFg: pw.set ? "green" : "yellow"
+    });
+    rows2.push({ header: `API KEYS \xB7 ${s.file} \xB7 ${s.count} name(s)` });
+    rows2.push({
+      kind: "secret",
+      name: "",
+      label: "new key\u2026",
+      set: false,
+      state: "type a name, paste the value hidden",
+      stateFg: "cyan"
+    });
+    for (const slot of secretSlots(s.file)) {
+      rows2.push({
+        kind: "secret",
+        name: slot.name,
+        label: slot.name,
+        set: slot.set,
+        state: slot.set ? "set \u2014 enter replaces" : slot.purpose,
+        stateFg: slot.set ? "green" : "gray"
+      });
+    }
+    const selectable = rows2.map((r, i) => r && r.header ? -1 : i).filter((i) => i >= 0);
+    return { rows: rows2, selectable };
+  }, []);
+  const cancelVaultPrompt = useCallback6(() => {
+    setDangerSetup(false);
+    setSecretSetup(null);
+    if (!vaultMenu) showNotice("\u25C6 cancelled \u2014 nothing changed");
+  }, [vaultMenu, showNotice]);
   const cycleFocus = useCallback6(() => {
     setFocus((f) => f === "composer" ? "ad" : "composer");
   }, []);
@@ -10427,6 +10675,37 @@ ${String(s.card.greeting || "").trim()}`, "notice");
       return;
     }
     if (dangerSetup || secretSetup) return;
+    if (vaultMenu) {
+      const { rows: vRows, selectable: vPick } = buildVault();
+      const n = vPick.length || 1;
+      if (key.name === "escape") {
+        setVaultMenu(null);
+        showNotice("\u25C6 vault closed \u2014 nothing changed");
+        return;
+      }
+      if (key.name === "up") {
+        setVaultMenu({ idx: (vaultMenu.idx - 1 + n) % n });
+        return;
+      }
+      if (key.name === "down") {
+        setVaultMenu({ idx: (vaultMenu.idx + 1) % n });
+        return;
+      }
+      if (key.name === "return") {
+        const row = vRows[vPick[Math.min(Math.max(0, vaultMenu.idx), vPick.length - 1)]];
+        if (row && row.kind === "password") {
+          setDangerSetup(true);
+          return;
+        }
+        if (row && row.kind === "secret") {
+          setSecretSetup({ name: row.name || "" });
+          return;
+        }
+        return;
+      }
+      if (key.ctrl || key.meta || key.name === "space") return;
+      return;
+    }
     if (menuOpen) {
       const n = catalogSelectable.length || 1;
       if (key.name === "escape") {
@@ -11125,7 +11404,7 @@ ${String(s.card.greeting || "").trim()}`, "notice");
       color: "#00ff41",
       bold: true
     } : update && update.status === "blocked" ? { text: `update v${update.version} held \xB7 source checkout`, color: "gray" } : update && update.status === "staged" ? { text: `update v${update.version} staged \xB7 applies on restart`, color: "yellow" } : { text: "up to date \xB7 updates check live", color: "gray" };
-    return /* @__PURE__ */ jsx33(
+    return /* @__PURE__ */ jsx34(
       DecodeSplash,
       {
         width: cols || 100,
@@ -11147,27 +11426,48 @@ ${String(s.card.greeting || "").trim()}`, "notice");
       }
     );
   }
-  return /* @__PURE__ */ jsxs30("box", { style: { flexDirection: "column", width: cols || 100, height: rows || 30, overflow: "hidden" }, children: [
-    /* @__PURE__ */ jsxs30("box", { style: { width: panelW, flexDirection: "row", justifyContent: "space-between", flexShrink: 0, paddingLeft: 1, paddingRight: 1 }, children: [
-      /* @__PURE__ */ jsxs30("box", { style: { flexDirection: "row" }, children: [
-        statusBoxShown ? null : /* @__PURE__ */ jsxs30(Fragment11, { children: [
-          /* @__PURE__ */ jsx33("text", { fg: status ? statusErr ? "red" : "green" : "yellow", attributes: TextAttributes24.BOLD, children: statusErr ? "\u25CB " : status ? "\u25CF " : "\u25CC " }),
-          /* @__PURE__ */ jsx33("text", { fg: "cyan", attributes: TextAttributes24.BOLD, children: "\u25C6 HAKSTER-AI" }),
-          /* @__PURE__ */ jsx33("text", { fg: statusErr ? "red" : status ? "green" : "yellow", children: ` \xB7 ${headerState}` }),
-          headerFiles ? /* @__PURE__ */ jsx33("text", { fg: guard.missing && guard.missing.length ? "red" : "green", children: `   ${headerFiles}` }) : null
+  if (vaultMenu || dangerSetup || secretSetup) {
+    const vault = buildVault();
+    const secretState = secretsState();
+    const inPrompt = dangerSetup || secretSetup;
+    const promptW = Math.max(26, Math.min(84, (cols || 100) - 8));
+    return /* @__PURE__ */ jsx34(
+      VaultScreen,
+      {
+        width: cols || 100,
+        height: rows || 30,
+        title: dangerSetup ? "approval password \xB7 hidden" : secretSetup ? "api key \xB7 hidden" : "vault \xB7 this box",
+        file: secretState.file,
+        mode: secretState.mode,
+        rows: inPrompt ? null : vault.rows,
+        selectable: vault.selectable,
+        selected: vaultMenu ? vaultMenu.idx : 0,
+        footer: inPrompt ? "enter continues / saves \xB7 esc back \xB7 typed hidden, never echoed" : "\u2191\u2193 move \xB7 enter open \xB7 esc close \xB7 values are never shown",
+        children: dangerSetup ? /* @__PURE__ */ jsx34(DangerPasswordPrompt, { width: promptW, onSave: saveDangerPassword, onCancel: cancelVaultPrompt }) : secretSetup ? /* @__PURE__ */ jsx34(SecretPrompt, { width: promptW, initialName: secretSetup.name || "", onSave: saveSecret, onCancel: cancelVaultPrompt }) : null
+      }
+    );
+  }
+  return /* @__PURE__ */ jsxs31("box", { style: { flexDirection: "column", width: cols || 100, height: rows || 30, overflow: "hidden" }, children: [
+    /* @__PURE__ */ jsxs31("box", { style: { width: panelW, flexDirection: "row", justifyContent: "space-between", flexShrink: 0, paddingLeft: 1, paddingRight: 1 }, children: [
+      /* @__PURE__ */ jsxs31("box", { style: { flexDirection: "row" }, children: [
+        statusBoxShown ? null : /* @__PURE__ */ jsxs31(Fragment11, { children: [
+          /* @__PURE__ */ jsx34("text", { fg: status ? statusErr ? "red" : "green" : "yellow", attributes: TextAttributes25.BOLD, children: statusErr ? "\u25CB " : status ? "\u25CF " : "\u25CC " }),
+          /* @__PURE__ */ jsx34("text", { fg: "cyan", attributes: TextAttributes25.BOLD, children: "\u25C6 HAKSTER-AI" }),
+          /* @__PURE__ */ jsx34("text", { fg: statusErr ? "red" : status ? "green" : "yellow", children: ` \xB7 ${headerState}` }),
+          headerFiles ? /* @__PURE__ */ jsx34("text", { fg: guard.missing && guard.missing.length ? "red" : "green", children: `   ${headerFiles}` }) : null
         ] }),
-        headerMeter ? /* @__PURE__ */ jsxs30("text", { children: [
-          statusBoxShown ? null : /* @__PURE__ */ jsx33("span", { fg: "gray", children: "   " }),
-          headerMeter.parts.map((part, i) => /* @__PURE__ */ jsx33("span", { fg: part.fg, attributes: part.bold ? TextAttributes24.BOLD : 0, children: part.t }, i))
+        headerMeter ? /* @__PURE__ */ jsxs31("text", { children: [
+          statusBoxShown ? null : /* @__PURE__ */ jsx34("span", { fg: "gray", children: "   " }),
+          headerMeter.parts.map((part, i) => /* @__PURE__ */ jsx34("span", { fg: part.fg, attributes: part.bold ? TextAttributes25.BOLD : 0, children: part.t }, i))
         ] }) : null
       ] }),
-      headerRight ? /* @__PURE__ */ jsx33("text", { children: headerRight.parts.map((part, i) => /* @__PURE__ */ jsx33("span", { fg: part.fg, attributes: part.bold ? TextAttributes24.BOLD : 0, children: part.t }, i)) }) : null
+      headerRight ? /* @__PURE__ */ jsx34("text", { children: headerRight.parts.map((part, i) => /* @__PURE__ */ jsx34("span", { fg: part.fg, attributes: part.bold ? TextAttributes25.BOLD : 0, children: part.t }, i)) }) : null
     ] }),
-    statusErr ? /* @__PURE__ */ jsx33("box", { style: { width: panelW, border: true, borderStyle: "rounded", borderColor: "red", paddingLeft: 1, paddingRight: 1 }, children: /* @__PURE__ */ jsxs30("text", { fg: "red", children: [
+    statusErr ? /* @__PURE__ */ jsx34("box", { style: { width: panelW, border: true, borderStyle: "rounded", borderColor: "red", paddingLeft: 1, paddingRight: 1 }, children: /* @__PURE__ */ jsxs31("text", { fg: "red", children: [
       "server unreachable \u2014 ",
       statusErr
     ] }) }) : null,
-    view === "models" ? /* @__PURE__ */ jsx33(
+    view === "models" ? /* @__PURE__ */ jsx34(
       ScrollPanel_default,
       {
         width: panelW,
@@ -11182,9 +11482,9 @@ ${String(s.card.greeting || "").trim()}`, "notice");
           const pick = pickerModels[index];
           const active = index === modelIdx;
           const vendorW = compact ? 7 : 11;
-          return /* @__PURE__ */ jsxs30("box", { style: { width: rowW, flexDirection: "row", flexShrink: 0 }, children: [
-            /* @__PURE__ */ jsx33("text", { fg: active ? "yellow" : "gray", attributes: active ? TextAttributes24.BOLD : 0, children: `${active ? "\u25B8 " : "  "}${clipLine2(pick.vendor, vendorW)}` }),
-            /* @__PURE__ */ jsx33("text", { fg: active ? "yellow" : "white", children: ` ${clipLine2(pick.value, Math.max(4, rowW - vendorW - 3))}` })
+          return /* @__PURE__ */ jsxs31("box", { style: { width: rowW, flexDirection: "row", flexShrink: 0 }, children: [
+            /* @__PURE__ */ jsx34("text", { fg: active ? "yellow" : "gray", attributes: active ? TextAttributes25.BOLD : 0, children: `${active ? "\u25B8 " : "  "}${clipLine2(pick.vendor, vendorW)}` }),
+            /* @__PURE__ */ jsx34("text", { fg: active ? "yellow" : "white", children: ` ${clipLine2(pick.value, Math.max(4, rowW - vendorW - 3))}` })
           ] });
         }
       }
@@ -11192,7 +11492,7 @@ ${String(s.card.greeting || "").trim()}`, "notice");
       /* The full settings page: every key in cli-prefs.json, its live value
          and what it does. Same row budget as the models picker so the status
          bar never moves. */
-      /* @__PURE__ */ jsx33(
+      /* @__PURE__ */ jsx34(
         SettingsView,
         {
           width: panelW,
@@ -11204,7 +11504,7 @@ ${String(s.card.greeting || "").trim()}`, "notice");
     ) : view === "mcp" ? (
       /* The MCP server manager: each server's real state from
          /api/agent/mcp-status, with the selected server's tool names. */
-      /* @__PURE__ */ jsx33(
+      /* @__PURE__ */ jsx34(
         McpView,
         {
           width: panelW,
@@ -11213,7 +11513,7 @@ ${String(s.card.greeting || "").trim()}`, "notice");
           selected: mcpIdx
         }
       )
-    ) : view === "scripts" ? /* @__PURE__ */ jsx33(
+    ) : view === "scripts" ? /* @__PURE__ */ jsx34(
       ScriptsView,
       {
         width: panelW,
@@ -11222,7 +11522,7 @@ ${String(s.card.greeting || "").trim()}`, "notice");
         selected: scriptIdx,
         run: runner.run
       }
-    ) : view === "squad" ? /* @__PURE__ */ jsx33(
+    ) : view === "squad" ? /* @__PURE__ */ jsx34(
       SquadView,
       {
         width: panelW,
@@ -11234,13 +11534,13 @@ ${String(s.card.greeting || "").trim()}`, "notice");
       /* One scrollable page, like the dashboard: the page can be taller than
          a short terminal, so it scrolls with OpenTUI's own ▲/█/▼ bar instead
          of clipping the last measured rows (§ all-panels rule). */
-      /* @__PURE__ */ jsx33("box", { style: { width: panelW, height: dashRows, flexShrink: 0, overflow: "hidden" }, children: /* @__PURE__ */ jsx33(
+      /* @__PURE__ */ jsx34("box", { style: { width: panelW, height: dashRows, flexShrink: 0, overflow: "hidden" }, children: /* @__PURE__ */ jsx34(
         "scrollbox",
         {
           ref: usageRef,
           style: { width: panelW, height: dashRows, scrollY: true, scrollX: false, viewportCulling: true },
           scrollbarOptions: PAGE_SCROLLBAR,
-          children: /* @__PURE__ */ jsx33(
+          children: /* @__PURE__ */ jsx34(
             UsageView,
             {
               width: Math.max(1, panelW - 1),
@@ -11258,13 +11558,13 @@ ${String(s.card.greeting || "").trim()}`, "notice");
          plus the box's build state from /api/version. Every field is a sample
          this process took or a value the server reported; "\u2014" is printed
          where there is no sample yet. */
-      /* @__PURE__ */ jsx33("box", { style: { width: panelW, height: dashRows, flexShrink: 0, overflow: "hidden" }, children: /* @__PURE__ */ jsx33(
+      /* @__PURE__ */ jsx34("box", { style: { width: panelW, height: dashRows, flexShrink: 0, overflow: "hidden" }, children: /* @__PURE__ */ jsx34(
         "scrollbox",
         {
           ref: debugRef,
           style: { width: panelW, height: dashRows, scrollY: true, scrollX: false, viewportCulling: true },
           scrollbarOptions: PAGE_SCROLLBAR,
-          children: /* @__PURE__ */ jsx33(
+          children: /* @__PURE__ */ jsx34(
             DebugView,
             {
               width: Math.max(1, panelW - 1),
@@ -11311,50 +11611,50 @@ ${String(s.card.greeting || "").trim()}`, "notice");
          stack, so a short terminal clipped the services grid and pushed the
          status bar off the bottom. PgUp/PgDn (and ↑/↓, Home/End) scroll it;
          the panel cells auto-compact to one line on a short screen. */
-      /* @__PURE__ */ jsx33("box", { style: { width: panelW, height: dashRows, flexShrink: 0, overflow: "hidden" }, children: /* @__PURE__ */ jsx33(
+      /* @__PURE__ */ jsx34("box", { style: { width: panelW, height: dashRows, flexShrink: 0, overflow: "hidden" }, children: /* @__PURE__ */ jsx34(
         "scrollbox",
         {
           ref: dashRef,
           style: { width: panelW, height: dashRows, scrollY: true, scrollX: false, viewportCulling: true },
           scrollbarOptions: PAGE_SCROLLBAR,
-          children: /* @__PURE__ */ jsxs30("box", { style: { width: Math.max(1, panelW - 1), flexDirection: "column" }, children: [
-            /* @__PURE__ */ jsx33(
+          children: /* @__PURE__ */ jsxs31("box", { style: { width: Math.max(1, panelW - 1), flexDirection: "column" }, children: [
+            /* @__PURE__ */ jsx34(
               GridLayout_default,
               {
                 items: dashboardItems,
                 availableWidth: Math.max(1, panelW - 1),
                 getItemKey: (item) => item.key,
-                renderItem: (item, index, columnWidth) => /* @__PURE__ */ jsx33(GridPanel_default, { title: item.title, width: columnWidth, hint: item.hint, dense: dashDense, children: item.cells.map((c) => /* @__PURE__ */ jsx33(Cell, { label: c.label, value: c.value, color: c.color, w: Math.max(1, Math.floor((columnWidth - 6) / 2)), dense: dashDense }, c.label)) })
+                renderItem: (item, index, columnWidth) => /* @__PURE__ */ jsx34(GridPanel_default, { title: item.title, width: columnWidth, hint: item.hint, dense: dashDense, children: item.cells.map((c) => /* @__PURE__ */ jsx34(Cell, { label: c.label, value: c.value, color: c.color, w: Math.max(1, Math.floor((columnWidth - 6) / 2)), dense: dashDense }, c.label)) })
               }
             ),
-            /* @__PURE__ */ jsxs30(
+            /* @__PURE__ */ jsxs31(
               GridPanel_default,
               {
                 title: "\u25C9 Meters",
                 width: Math.max(1, panelW - 1),
                 hint: `${smartLabel(meters ? meters.score : 0)} \xB7 ${meterPoints}p autolearn`,
                 children: [
-                  /* @__PURE__ */ jsxs30("box", { style: { width: Math.max(10, panelW - 5), flexDirection: "row", flexShrink: 0 }, children: [
-                    /* @__PURE__ */ jsx33("text", { fg: "gray", children: "smartness   " }),
-                    /* @__PURE__ */ jsx33(Meter, { value: meters ? meters.score : 0, max: 100, w: Math.min(40, Math.max(10, panelW - 40)), color: barColor("smart", meters ? meters.score : 0) }),
-                    /* @__PURE__ */ jsx33("text", { fg: "white", children: ` ${meters ? meters.score : 0}% ${meters && meters.delta > 0 ? "\u25B2" : meters && meters.delta < 0 ? "\u25BC" : "\u25C6"} ${smartLabel(meters ? meters.score : 0)}` })
+                  /* @__PURE__ */ jsxs31("box", { style: { width: Math.max(10, panelW - 5), flexDirection: "row", flexShrink: 0 }, children: [
+                    /* @__PURE__ */ jsx34("text", { fg: "gray", children: "smartness   " }),
+                    /* @__PURE__ */ jsx34(Meter, { value: meters ? meters.score : 0, max: 100, w: Math.min(40, Math.max(10, panelW - 40)), color: barColor("smart", meters ? meters.score : 0) }),
+                    /* @__PURE__ */ jsx34("text", { fg: "white", children: ` ${meters ? meters.score : 0}% ${meters && meters.delta > 0 ? "\u25B2" : meters && meters.delta < 0 ? "\u25BC" : "\u25C6"} ${smartLabel(meters ? meters.score : 0)}` })
                   ] }),
-                  /* @__PURE__ */ jsxs30("box", { style: { width: Math.max(10, panelW - 5), flexDirection: "row", flexShrink: 0 }, children: [
-                    /* @__PURE__ */ jsx33("text", { fg: "gray", children: "autolearn   " }),
-                    /* @__PURE__ */ jsx33(Meter, { value: Math.min(100, meterPoints), max: 100, w: Math.min(40, Math.max(10, panelW - 40)), color: barColor("points", meterPoints) }),
-                    /* @__PURE__ */ jsx33("text", { fg: "white", children: ` ${meterPoints}p` }),
-                    /* @__PURE__ */ jsx33("text", { fg: arrowColor(meters && meters.pointsDelta), children: meterArrow(meters && meters.pointsDelta) }),
-                    /* @__PURE__ */ jsx33("box", { style: { marginLeft: 2 }, children: /* @__PURE__ */ jsx33(Spark, { data: pointsHistory, w: Math.min(24, Math.max(8, panelW - 70)) }) })
+                  /* @__PURE__ */ jsxs31("box", { style: { width: Math.max(10, panelW - 5), flexDirection: "row", flexShrink: 0 }, children: [
+                    /* @__PURE__ */ jsx34("text", { fg: "gray", children: "autolearn   " }),
+                    /* @__PURE__ */ jsx34(Meter, { value: Math.min(100, meterPoints), max: 100, w: Math.min(40, Math.max(10, panelW - 40)), color: barColor("points", meterPoints) }),
+                    /* @__PURE__ */ jsx34("text", { fg: "white", children: ` ${meterPoints}p` }),
+                    /* @__PURE__ */ jsx34("text", { fg: arrowColor(meters && meters.pointsDelta), children: meterArrow(meters && meters.pointsDelta) }),
+                    /* @__PURE__ */ jsx34("box", { style: { marginLeft: 2 }, children: /* @__PURE__ */ jsx34(Spark, { data: pointsHistory, w: Math.min(24, Math.max(8, panelW - 70)) }) })
                   ] }),
-                  /* @__PURE__ */ jsxs30("box", { style: { width: Math.max(10, panelW - 5), flexDirection: "row", flexShrink: 0 }, children: [
-                    /* @__PURE__ */ jsx33("text", { fg: "gray", children: "context     " }),
-                    /* @__PURE__ */ jsx33(Meter, { value: ctxUsed, max: ctxMax, w: Math.min(40, Math.max(10, panelW - 40)), color: ctxUsed / ctxMax > 0.8 ? "red" : "green" }),
-                    /* @__PURE__ */ jsx33("text", { fg: "white", children: ` ${Math.round(ctxUsed / ctxMax * 100)}%` })
+                  /* @__PURE__ */ jsxs31("box", { style: { width: Math.max(10, panelW - 5), flexDirection: "row", flexShrink: 0 }, children: [
+                    /* @__PURE__ */ jsx34("text", { fg: "gray", children: "context     " }),
+                    /* @__PURE__ */ jsx34(Meter, { value: ctxUsed, max: ctxMax, w: Math.min(40, Math.max(10, panelW - 40)), color: ctxUsed / ctxMax > 0.8 ? "red" : "green" }),
+                    /* @__PURE__ */ jsx34("text", { fg: "white", children: ` ${Math.round(ctxUsed / ctxMax * 100)}%` })
                   ] })
                 ]
               }
             ),
-            /* @__PURE__ */ jsx33(ServicesPanel, { width: dashServicesWidth, services, scan, showAll: true, dense: dashDense, maxCells: dashServicesCapacity })
+            /* @__PURE__ */ jsx34(ServicesPanel, { width: dashServicesWidth, services, scan, showAll: true, dense: dashDense, maxCells: dashServicesCapacity })
           ] })
         }
       ) })
@@ -11363,13 +11663,13 @@ ${String(s.card.greeting || "").trim()}`, "notice");
          services on top, then the big activity feed and live output beside
          the sidebar. Shift+↑/↓ scrolls the feed, shift+End resumes follow,
          esc returns to the chat. Nothing runs from here; it only watches. */
-      /* @__PURE__ */ jsxs30(Fragment11, { children: [
-        /* @__PURE__ */ jsxs30("box", { style: { width: panelW, paddingLeft: 1, paddingRight: 1, flexDirection: "column", flexShrink: 0 }, children: [
-          /* @__PURE__ */ jsx33(SystemPanel, { width: bodyW, meters, ctxUsed, ctxMax, host }),
-          /* @__PURE__ */ jsx33(ServicesPanel, { width: bodyW, services, scan, dense, maxCells: monitorServicesCapacity })
+      /* @__PURE__ */ jsxs31(Fragment11, { children: [
+        /* @__PURE__ */ jsxs31("box", { style: { width: panelW, paddingLeft: 1, paddingRight: 1, flexDirection: "column", flexShrink: 0 }, children: [
+          /* @__PURE__ */ jsx34(SystemPanel, { width: bodyW, meters, ctxUsed, ctxMax, host }),
+          /* @__PURE__ */ jsx34(ServicesPanel, { width: bodyW, services, scan, dense, maxCells: monitorServicesCapacity })
         ] }),
-        /* @__PURE__ */ jsxs30("box", { style: { flexDirection: "row", width: panelW, paddingLeft: 1, paddingRight: 1, flexGrow: 1, flexShrink: 1, overflow: "hidden" }, children: [
-          /* @__PURE__ */ jsx33("box", { style: { width: sideW ? Math.max(20, bodyW - sideW - 1) : bodyW, flexDirection: "column", flexShrink: 0, overflow: "hidden" }, children: /* @__PURE__ */ jsx33(
+        /* @__PURE__ */ jsxs31("box", { style: { flexDirection: "row", width: panelW, paddingLeft: 1, paddingRight: 1, flexGrow: 1, flexShrink: 1, overflow: "hidden" }, children: [
+          /* @__PURE__ */ jsx34("box", { style: { width: sideW ? Math.max(20, bodyW - sideW - 1) : bodyW, flexDirection: "column", flexShrink: 0, overflow: "hidden" }, children: /* @__PURE__ */ jsx34(
             MonitorFeed,
             {
               width: sideW ? Math.max(20, bodyW - sideW - 1) : bodyW,
@@ -11380,12 +11680,12 @@ ${String(s.card.greeting || "").trim()}`, "notice");
               busy: agent.busy
             }
           ) }),
-          sideW ? /* @__PURE__ */ jsx33("box", { style: { marginLeft: 1 }, children: /* @__PURE__ */ jsx33(LiveSidebar, { ...sidebarProps, height: monitorRows, feed: false }) }) : null
+          sideW ? /* @__PURE__ */ jsx34("box", { style: { marginLeft: 1 }, children: /* @__PURE__ */ jsx34(LiveSidebar, { ...sidebarProps, height: monitorRows, feed: false }) }) : null
         ] })
       ] })
-    ) : /* @__PURE__ */ jsxs30("box", { style: { flexDirection: "row", width: panelW, paddingLeft: 1, paddingRight: 1, flexGrow: 1, flexShrink: 1, overflow: "hidden" }, children: [
-      /* @__PURE__ */ jsxs30("box", { style: { width: mainW, flexDirection: "column", flexShrink: 0, overflow: "hidden" }, children: [
-        /* @__PURE__ */ jsx33(
+    ) : /* @__PURE__ */ jsxs31("box", { style: { flexDirection: "row", width: panelW, paddingLeft: 1, paddingRight: 1, flexGrow: 1, flexShrink: 1, overflow: "hidden" }, children: [
+      /* @__PURE__ */ jsxs31("box", { style: { width: mainW, flexDirection: "column", flexShrink: 0, overflow: "hidden" }, children: [
+        /* @__PURE__ */ jsx34(
           StatusServicesPanel,
           {
             width: mainW,
@@ -11402,7 +11702,7 @@ ${String(s.card.greeting || "").trim()}`, "notice");
             dense: true
           }
         ),
-        showTodo ? /* @__PURE__ */ jsx33("box", { style: { flexShrink: 0 }, children: /* @__PURE__ */ jsx33(
+        showTodo ? /* @__PURE__ */ jsx34("box", { style: { flexShrink: 0 }, children: /* @__PURE__ */ jsx34(
           TodoPanel,
           {
             todos: agent.todos,
@@ -11411,7 +11711,7 @@ ${String(s.card.greeting || "").trim()}`, "notice");
             maxVisibleRows: Math.min(agent.todos.length, todoVisible)
           }
         ) }) : null,
-        showLiveBox ? /* @__PURE__ */ jsx33("box", { style: { flexShrink: 0, overflow: "hidden" }, children: /* @__PURE__ */ jsx33(
+        showLiveBox ? /* @__PURE__ */ jsx34("box", { style: { flexShrink: 0, overflow: "hidden" }, children: /* @__PURE__ */ jsx34(
           LiveOutputPanel,
           {
             width: mainW,
@@ -11426,7 +11726,7 @@ ${String(s.card.greeting || "").trim()}`, "notice");
             bindings: sideW ? null : { up: "shift", down: "shift", pageup: "shift", pagedown: "shift", home: "shift", end: "shift" }
           }
         ) }) : null,
-        showMcpPanel ? /* @__PURE__ */ jsx33(
+        showMcpPanel ? /* @__PURE__ */ jsx34(
           ScrollPanel_default,
           {
             width: mainW,
@@ -11438,11 +11738,11 @@ ${String(s.card.greeting || "").trim()}`, "notice");
             bindings: { up: "ctrl", down: "ctrl", pageup: "ctrl", pagedown: "ctrl", home: "ctrl", end: "ctrl" },
             empty: "Waiting for MCP server output\u2026",
             borderColor: "magenta",
-            children: (index, { width: rowW }) => /* @__PURE__ */ jsx33("box", { style: { width: rowW }, children: /* @__PURE__ */ jsx33("text", { fg: "white", children: clipLine2(String(mcpOutputLines[index] || " "), rowW) }) })
+            children: (index, { width: rowW }) => /* @__PURE__ */ jsx34("box", { style: { width: rowW }, children: /* @__PURE__ */ jsx34("text", { fg: "white", children: clipLine2(String(mcpOutputLines[index] || " "), rowW) }) })
           },
           latestMcpTool.id || latestMcpTool.name || "mcp"
         ) : null,
-        /* @__PURE__ */ jsx33("box", { style: { flexShrink: 0 }, children: /* @__PURE__ */ jsx33(
+        /* @__PURE__ */ jsx34("box", { style: { flexShrink: 0 }, children: /* @__PURE__ */ jsx34(
           DockAd,
           {
             width: mainW,
@@ -11452,7 +11752,7 @@ ${String(s.card.greeting || "").trim()}`, "notice");
             expanded: dockExpanded
           }
         ) }),
-        approving ? /* @__PURE__ */ jsx33("box", { style: { flexShrink: 0 }, children: /* @__PURE__ */ jsx33(
+        approving ? /* @__PURE__ */ jsx34("box", { style: { flexShrink: 0 }, children: /* @__PURE__ */ jsx34(
           ApprovalPrompt,
           {
             width: mainW,
@@ -11460,31 +11760,8 @@ ${String(s.card.greeting || "").trim()}`, "notice");
             onAnswer: answerApproval
           }
         ) }) : null,
-        dangerSetup ? /* @__PURE__ */ jsx33("box", { style: { flexShrink: 0 }, children: /* @__PURE__ */ jsx33(
-          DangerPasswordPrompt,
-          {
-            width: mainW,
-            onSave: saveDangerPassword,
-            onCancel: () => {
-              setDangerSetup(false);
-              showNotice("\u25C6 cancelled \u2014 nothing changed");
-            }
-          }
-        ) }) : null,
-        secretSetup ? /* @__PURE__ */ jsx33("box", { style: { flexShrink: 0 }, children: /* @__PURE__ */ jsx33(
-          SecretPrompt,
-          {
-            width: mainW,
-            initialName: secretSetup.name || "",
-            onSave: saveSecret,
-            onCancel: () => {
-              setSecretSetup(null);
-              showNotice("\u25C6 cancelled \u2014 nothing changed");
-            }
-          }
-        ) }) : null,
-        notice ? /* @__PURE__ */ jsx33("box", { style: { flexShrink: 0, width: mainW }, children: /* @__PURE__ */ jsx33("text", { fg: "cyan", children: clipLine2(`\u25C6 ${notice}`, Math.max(8, mainW - 2)) }) }) : null,
-        /* @__PURE__ */ jsx33("box", { ref: transcriptBoxRef, style: { flexGrow: 1, flexShrink: 0, overflow: "hidden" }, children: /* @__PURE__ */ jsx33(
+        notice ? /* @__PURE__ */ jsx34("box", { style: { flexShrink: 0, width: mainW }, children: /* @__PURE__ */ jsx34("text", { fg: "cyan", children: clipLine2(`\u25C6 ${notice}`, Math.max(8, mainW - 2)) }) }) : null,
+        /* @__PURE__ */ jsx34("box", { ref: transcriptBoxRef, style: { flexGrow: 1, flexShrink: 0, overflow: "hidden" }, children: /* @__PURE__ */ jsx34(
           Transcript_default,
           {
             messages: agent.messages,
@@ -11500,7 +11777,7 @@ ${String(s.card.greeting || "").trim()}`, "notice");
             emptyHint: "Type a task and the agent runs it with tools. /attach <path> sends an image. PgUp/PgDn scroll the transcript; Ctrl+T opens the reasoning; esc stops a run."
           }
         ) }),
-        /* @__PURE__ */ jsx33("box", { style: { flexShrink: 0 }, children: menuOpen ? /* @__PURE__ */ jsx33(
+        /* @__PURE__ */ jsx34("box", { style: { flexShrink: 0 }, children: menuOpen ? /* @__PURE__ */ jsx34(
           CatalogPopout,
           {
             width: mainW,
@@ -11510,7 +11787,7 @@ ${String(s.card.greeting || "").trim()}`, "notice");
             selected: menuIndex,
             query: menuQuery
           }
-        ) : /* @__PURE__ */ jsx33(
+        ) : /* @__PURE__ */ jsx34(
           Composer,
           {
             width: mainW,
@@ -11521,7 +11798,7 @@ ${String(s.card.greeting || "").trim()}`, "notice");
             focusTag: focus === "ad" ? "ad" : "composer",
             disabled: false,
             hint: approving ? "answer the request above \u2014 it is holding the run" : agent.busy ? `enter queues a steer${steerQueue.length ? ` (${steerQueue.length} waiting)` : ""} \xB7 it sends when this run ends \xB7 esc stop` : attachment ? `\u22B8 ${attachment.name} ${Math.round(attachment.bytes / 1024)}K \xB7 enter sends it \xB7 /attach clear` : "enter send \xB7 alt+enter newline \xB7 ctrl+c copies \xB7 \u2191 history \xB7 /menu",
-            adSlot: /* @__PURE__ */ jsx33(
+            adSlot: /* @__PURE__ */ jsx34(
               DockAd,
               {
                 width: Math.max(8, mainW - 4),
@@ -11533,7 +11810,7 @@ ${String(s.card.greeting || "").trim()}`, "notice");
             )
           }
         ) }),
-        showCrushStatus ? /* @__PURE__ */ jsx33("box", { style: { flexShrink: 0 }, children: /* @__PURE__ */ jsx33(
+        showCrushStatus ? /* @__PURE__ */ jsx34("box", { style: { flexShrink: 0 }, children: /* @__PURE__ */ jsx34(
           CrushStatus,
           {
             width: mainW,
@@ -11552,7 +11829,7 @@ ${String(s.card.greeting || "").trim()}`, "notice");
           // agent is idle"). Where the column can spare the rows it becomes
           // the FULL recap — the run, its mistakes and the session's recap
           // ids, right where the ids belong (owner, 2026-11-26).
-          /* @__PURE__ */ jsx33("box", { style: { flexShrink: 0 }, children: showFullRecap ? /* @__PURE__ */ jsx33(
+          /* @__PURE__ */ jsx34("box", { style: { flexShrink: 0 }, children: showFullRecap ? /* @__PURE__ */ jsx34(
             RecapPanel,
             {
               width: mainW,
@@ -11577,7 +11854,7 @@ ${String(s.card.greeting || "").trim()}`, "notice");
               learned: agent.learned?.added || 0,
               learnedSkills: agent.learned?.skills || 0
             }
-          ) : /* @__PURE__ */ jsx33(
+          ) : /* @__PURE__ */ jsx34(
             Recap,
             {
               width: mainW,
@@ -11605,9 +11882,9 @@ ${String(s.card.greeting || "").trim()}`, "notice");
           ) })
         ) : null
       ] }),
-      sideW ? /* @__PURE__ */ jsx33("box", { style: { marginLeft: 1 }, children: /* @__PURE__ */ jsx33(LiveSidebar, { ...sidebarProps }) }) : null
+      sideW ? /* @__PURE__ */ jsx34("box", { style: { marginLeft: 1 }, children: /* @__PURE__ */ jsx34(LiveSidebar, { ...sidebarProps }) }) : null
     ] }),
-    /* @__PURE__ */ jsx33("box", { style: { flexShrink: 0 }, children: /* @__PURE__ */ jsx33(
+    /* @__PURE__ */ jsx34("box", { style: { flexShrink: 0 }, children: /* @__PURE__ */ jsx34(
       StatusBar,
       {
         width: panelW,
@@ -11643,7 +11920,7 @@ async function start({ version = "0.1.0" } = {}) {
     backgroundColor: process.env.HAKSTER_TUI_OPAQUE || import_prefs4.default.load().opaqueBackdrop ? "#000000" : "transparent"
   });
   root = createRoot(renderer);
-  root.render(React34.createElement(App, { version }));
+  root.render(React35.createElement(App, { version }));
   return {
     unmount() {
       if (root) {

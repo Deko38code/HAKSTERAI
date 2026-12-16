@@ -157,6 +157,52 @@ export function setSecret(name, value, opts = {}) {
   };
 }
 
+/* The names the vault offers to fill, in the order they are usually set.
+ *
+ * These are the env names the CLI's own lanes and ours tools actually read
+ * (`grep process.env.*_KEY cli/ server/src/providers.js`), not a wish list: a
+ * name offered here that nothing reads would be a key saved where nothing can
+ * use it — the exact mistake this intake exists to avoid. `purpose` is what the
+ * lane is for, shown to the operator so the right key goes in the right slot.
+ * A name already in the file that is not in this list still appears (listed
+ * after these), so nothing the operator saved earlier becomes invisible.
+ */
+export const KNOWN_SECRET_SLOTS = [
+  { name: 'ANTHROPIC_API_KEY', purpose: 'claude / anthropic lanes' },
+  { name: 'OPENAI_API_KEY', purpose: 'openai lanes' },
+  { name: 'CODEX_API_KEY', purpose: 'codex lanes' },
+  { name: 'OPENROUTER_API_KEY', purpose: 'openrouter lanes' },
+  { name: 'NOUS_API_KEY', purpose: 'nous lanes' },
+  { name: 'GEMINI_API_KEY', purpose: 'gemini lanes' },
+  { name: 'FIRECRAWL_API_KEY', purpose: 'firecrawl scrape' },
+  { name: 'HERMES_API_KEY', purpose: 'hermes' },
+  { name: 'NVIDIA_NIM_API_KEY', purpose: 'nvidia nim' },
+  { name: 'MISTRAL_API_KEY', purpose: 'mistral' },
+  { name: 'CODEBUFF_API_KEY', purpose: 'codebuff' },
+  { name: 'CLOUDFLARE_API_TOKEN', purpose: 'cloudflare api' },
+  { name: 'OLLAMA_CLOUD_KEY_2', purpose: 'ollama cloud key 2' },
+];
+
+/**
+ * The vault's slot list: every offered name with its real set/unset state, then
+ * any name already in the file that is not in the offered list. Never a value —
+ * a name, what it is for, and whether it is present (§9, §23).
+ */
+export function secretSlots(file = secretsFilePath()) {
+  const present = new Set(listSecretNames(file));
+  const known = KNOWN_SECRET_SLOTS.map((slot) => ({
+    name: slot.name,
+    label: slot.name,
+    purpose: slot.purpose,
+    set: present.has(slot.name),
+  }));
+  const knownNames = new Set(KNOWN_SECRET_SLOTS.map((slot) => slot.name));
+  const extras = [...present]
+    .filter((n) => !knownNames.has(n))
+    .map((n) => ({ name: n, label: n, purpose: 'in the file', set: true }));
+  return [...known, ...extras];
+}
+
 /** What the prompt may show: where the file is and which names it holds. */
 export function secretsState(file = secretsFilePath()) {
   const names = listSecretNames(file);
