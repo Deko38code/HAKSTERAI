@@ -158,6 +158,31 @@ const haksterBuildId = typeof __HAKSTER_BUILD_ID__ !== 'undefined' ? __HAKSTER_B
             noDupe.textContent = '.hero-badge{display:none !important}';
             (doc.head || doc.documentElement).appendChild(noDupe);
           }
+          // A logo click must leave the frame, not reload the site inside it
+          // (owner, 2026-12-19: "its when u click main logo it dupes … go").
+          // The app's nav brand is `<a href="https://haksterai.com/" class=
+          // "nav-brand">` with no target, so a click navigated the IFRAME to the
+          // site — and haksterai.com answers `x-frame-options: SAMEORIGIN` /
+          // `frame-ancestors 'self'`, which permits exactly this because this
+          // page is same-origin. The result was the site's own header and live
+          // ticker rendering underneath this page's ticker: one logo click, two
+          // banners, and the same thing on any view whose logo was clicked.
+          // target=_top makes it a real top-level navigation (same as the Plans
+          // tab below); the app's own in-frame behaviour is untouched.
+          try {
+            const brandLink = doc.querySelector('.nav .nav-brand');
+            if (brandLink && brandLink.getAttribute('target') !== '_top') {
+              brandLink.setAttribute('target', '_top');
+              brandLink.setAttribute('rel', 'noopener');
+            }
+            const toSite = doc.querySelectorAll('a[href^="https://haksterai.com"]');
+            for (let i = 0; i < toSite.length; i += 1) {
+              if (toSite[i].getAttribute('target') !== '_top') {
+                toSite[i].setAttribute('target', '_top');
+                toSite[i].setAttribute('rel', 'noopener');
+              }
+            }
+          } catch (e) {}
           if (doc.getElementById('mf-nav-brand-line')) return;
           const style = doc.createElement('style');
           style.id = 'mf-nav-brand-line';
