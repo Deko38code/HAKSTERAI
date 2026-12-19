@@ -1816,10 +1816,13 @@ app.post('/api/tui/model', (req, res) => {
   res.json({ ok: true, model });
 });
 
-app.get('/api/tui/status', (_req, res) => {
+app.get('/api/tui/status', (req, res) => {
   // A poll here means a live CLI session. The auto-apply must not restart the
   // server out from under it (2026-11-24, owner: "no restart").
   try { serverBuild.noteCliSeen(); } catch (_) {}
+  // The same poll is this session's live pulse for the public activity strip's
+  // "active CLI" figure (owner, 2026-12-19). Only a count is ever exposed.
+  try { touchCliSession(req); } catch (_) {}
   res.json(tuiState.status);
 });
 
@@ -12460,6 +12463,52 @@ function liveTabCount() {
   return n;
 }
 
+// Live CLI sessions, for the same public strip (owner, 2026-12-19: "active cli
+// users aswell in the banner"). The TUI polls /api/tui/status every 3 s, so a
+// poll is that session being alive. Its identity is a per-process salted digest
+// of the caller's API key when it sends one, otherwise of its address and
+// user-agent, truncated to 16 hex chars — the key, the address and the UA are
+// never stored, logged or returned, and the salt is new on every boot, so an id
+// cannot be matched to anyone after a restart. A session drops out 25 s after
+// its last poll, the same window serverBuild uses to decide a CLI is attached.
+// Only a count leaves this box (§9, §25, §34).
+const cliSessions = new Map(); // digest -> last seen (unix seconds)
+const CLI_SESSION_WINDOW = 25;
+const CLI_SESSION_MAX = 500;
+const CLI_SESSION_SALT = crypto.randomBytes(16).toString('hex');
+function touchCliSession(req) {
+  try {
+    if (!req || typeof req.get !== 'function') return;
+    let material = String(req.get('x-api-key') || '');
+    if (!material) {
+      const addr = req.ip || (req.socket && req.socket.remoteAddress) || '';
+      material = 'peer:' + String(addr) + '|' + String(req.get('user-agent') || '');
+    }
+    const digest = crypto.createHash('sha256')
+      .update(CLI_SESSION_SALT + '\n' + material)
+      .digest('hex')
+      .slice(0, 16);
+    const now = Math.floor(Date.now() / 1000);
+    cliSessions.set(digest, now);
+    if (cliSessions.size > CLI_SESSION_MAX) {
+      for (const [k, ts] of cliSessions) if (now - ts > CLI_SESSION_WINDOW) cliSessions.delete(k);
+      // Still over the cap (every entry fresh): drop the oldest so a flood can
+      // never grow this map without bound. It is a display counter, not a log.
+      if (cliSessions.size > CLI_SESSION_MAX) {
+        for (const k of cliSessions.keys()) { if (cliSessions.size <= CLI_SESSION_MAX) break; cliSessions.delete(k); }
+      }
+    }
+  } catch (_) { /* a presence counter must never break the status poll */ }
+}
+function cliSessionCount() {
+  const now = Math.floor(Date.now() / 1000);
+  let n = 0;
+  for (const [k, ts] of cliSessions) {
+    if (now - ts <= CLI_SESSION_WINDOW) n++; else cliSessions.delete(k);
+  }
+  return n;
+}
+
 // First initial only, for the public signup ticker: "J•••". Keeps the
 // event visible without publishing a name, handle or address (§25, §34).
 function publicInitial(name) {
@@ -12578,14 +12627,19 @@ app.get('/api/stats', (req, res) => {
   // Open tabs are counted fresh on every poll (in-memory, no query), so the
   // strip still registers this tab the moment it asks.
   const tabs = liveTabCount();
-  // Signed-in accounts and open page tabs are two measured populations; "now"
-  // takes the larger of them plus a live CLI attach, so it is a floor that is
-  // never larger than what was actually observed (§10, §13).
+  // Live CLI sessions are counted fresh too (in-memory digests, no query), and a
+  // session that polled within the window is at least as good evidence as the
+  // attach flag, so it floors at one while a CLI is attached.
+  const cli = Math.max(cliSessionCount(), blocks.cliAttached ? 1 : 0);
+  // Signed-in accounts, open page tabs and live CLI sessions are three measured
+  // populations; "now" takes the largest of them, so it is a floor that is never
+  // larger than what was actually observed (§10, §13).
   const online = {
-    now: Math.max(blocks.presence.now5m, blocks.cliAttached, tabs),
-    last15m: Math.max(blocks.presence.now15m, blocks.cliAttached),
-    lastHour: Math.max(blocks.presence.hour1, blocks.cliAttached),
+    now: Math.max(blocks.presence.now5m, cli, tabs),
+    last15m: Math.max(blocks.presence.now15m, cli),
+    lastHour: Math.max(blocks.presence.hour1, cli),
     tabs,
+    cli,
   };
 
   res.json({
