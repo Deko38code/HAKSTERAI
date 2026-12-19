@@ -41,6 +41,9 @@
         .hk-ticker-ico{font-size:12px;line-height:1}
         .hk-ticker-name{color:#e2e8f0;font-weight:800}
         .hk-ticker-what{color:#8b95a7;font-weight:600}
+        .hk-ticker-flash{animation:hkTickFlash .65s ease-out}
+        @keyframes hkTickFlash{0%{text-shadow:0 0 10px currentColor}100%{text-shadow:none}}
+        .hk-ticker-ago{color:#64748b;font-weight:700;margin-left:4px}
         html.hk-ticker-on main{padding-top:var(--hk-ticker-h,0px)}
         @media (max-width:560px){
           #hk-ticker{height:32px;padding:0 10px;gap:10px}
@@ -100,62 +103,109 @@
 
         var buildId = '';
         try { buildId = document.documentElement.getAttribute('data-hakster-build') || ''; } catch (e) {}
-        // Layout pages stamp the build as an ISO timestamp, /miniforge stamps the
-        // short id — both are real, so shorten the timestamp to read in a strip.
         (function () {
           var m = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})/.exec(buildId);
           if (m) buildId = m[2] + '/' + m[3] + ' ' + m[4] + ':' + m[5] + 'Z';
         })();
 
-        // Real facts only. Order matters: the strongest true figure leads.
+        // Relative age, recomputed every second, so a signup reads "12s ago"
+        // and keeps counting instead of freezing when the page loaded.
+        function agoText(ts) {
+          var d = Math.max(0, Math.floor(Date.now() / 1000) - ts);
+          if (d < 5) return 'just now';
+          if (d < 60) return d + 's ago';
+          if (d < 3600) return Math.floor(d / 60) + 'm ago';
+          if (d < 86400) return Math.floor(d / 3600) + 'h ago';
+          return Math.floor(d / 86400) + 'd ago';
+        }
+
+        // Real facts only, strongest first: tokens processed leads, then the
+        // live signup feed (first initial, plan, age), then answers served.
         function makeItems(s) {
           var list = [];
-          if (s && s.users && s.users.signups7d > 0) list.push(['&#127881;', fmt(s.users.signups7d), 'new accounts this week']);
-          if (s && s.totalRequests > 0) list.push(['&#129351;', compact(s.totalRequests), 'answers served']);
           if (s && s.totalTokens > 0) list.push(['&#129504;', compact(s.totalTokens), 'tokens processed']);
+          if (s && s.recent && s.recent.length) {
+            for (var i = 0; i < s.recent.length && i < 4; i++) {
+              var r = s.recent[i];
+              if (!r || !r.ts) continue;
+              list.push(['&#127881;', String(r.n || 'Someone'), 'signed up &middot; ' + String(r.plan || 'free') + ' ', r.ts]);
+            }
+          }
+          if (s && s.totalRequests > 0) list.push(['&#129351;', compact(s.totalRequests), 'answers served']);
           if (buildId) list.push(['&#127959;', buildId, 'live build']);
           list.push(['&#129513;', 'HAKSTERAI-FLASH', 'runs every answer']);
           list.push(['&#128230;', 'hakster CLI', 'installs from this site']);
           return list;
         }
+
         function itemsHtml(items, hidden) {
           var html = '';
           for (var i = 0; i < items.length; i++) {
+            var it = items[i];
+            var what = it[2];
+            if (it[3]) what += '<span class="hk-ticker-ago" data-ts="' + it[3] + '">' + agoText(it[3]) + '</span>';
             html += '<span class="hk-ticker-item"' + (hidden ? ' aria-hidden="true"' : '') + '>' +
-              '<span class="hk-ticker-ico" aria-hidden="true">' + items[i][0] + '</span>' +
-              '<span class="hk-ticker-name">' + items[i][1] + '</span>' +
-              '<span class="hk-ticker-what">' + items[i][2] + '</span>' +
+              '<span class="hk-ticker-ico" aria-hidden="true">' + it[0] + '</span>' +
+              '<span class="hk-ticker-name">' + it[1] + '</span>' +
+              '<span class="hk-ticker-what">' + what + '</span>' +
             '</span>';
           }
           return html;
         }
 
-        var setW = 0, offset = 0;
+        var setW = 0, offset = 0, lastItems = null;
         function rebuild(items) {
+          var prevW = setW;
+          lastItems = items;
           var one = itemsHtml(items, false);
           track.innerHTML = '<span class="hk-ticker-set">' + one + '</span>';
           setW = track.firstElementChild ? track.firstElementChild.offsetWidth : 0;
           if (!setW) return;
-          // One strip must be wider than the viewport or a gap shows at the seam,
-          // so repeat the set enough times and let it wrap every `setW` pixels.
           var vw = viewport.clientWidth || 1;
           var copies = Math.max(2, Math.ceil(vw / setW) + 1);
           var all = '';
           for (var i = 0; i < copies; i++) all += '<span class="hk-ticker-set"' + (i ? ' aria-hidden="true"' : '') + '>' + (i ? itemsHtml(items, true) : one) + '</span>';
           track.innerHTML = all;
-          offset = 0;
-          track.style.transform = 'translate3d(0,0,0)';
+          // Keep the scroll position (scaled if the strip width changed) so a
+          // live refresh never snaps the marquee back to the start.
+          if (prevW > 0 && setW > 0) offset = offset * (setW / prevW);
+          if (offset <= -setW) offset += setW;
+          if (offset > 0) offset = 0;
+          track.style.transform = 'translate3d(' + offset.toFixed(2) + 'px,0,0)';
         }
 
-        var SPEED = 32; // px per second
+        // Count-up tween for the headline figures. Presentation only — the number
+        // rendered is always the value the server measured, never a made-up one.
+        var nowFn = (window.performance && performance.now) ? function () { return performance.now(); } : function () { return Date.now(); };
+        var raf = window.requestAnimationFrame ? function (f) { window.requestAnimationFrame(f); } : function (f) { setTimeout(function () { f(nowFn()); }, 16); };
+        function setNum(el, target, fn) {
+          if (!el) return;
+          var from = parseFloat(el.getAttribute('data-v') || '0') || 0;
+          if (!el.textContent || el.textContent === '—') el.textContent = fn(from);
+          if (from === target) { el.setAttribute('data-v', String(target)); el.textContent = fn(target); return; }
+          el.setAttribute('data-v', String(target));
+          el.classList.remove('hk-ticker-flash');
+          void el.offsetWidth;
+          el.classList.add('hk-ticker-flash');
+          var start = nowFn();
+          function step() {
+            var p = Math.min(1, (nowFn() - start) / 650);
+            var eased = 1 - Math.pow(1 - p, 3);
+            el.textContent = fn(Math.round(from + (target - from) * eased));
+            if (p < 1) raf(step); else el.textContent = fn(target);
+          }
+          raf(step);
+        }
+
+        var SPEED = 32;
         var reduced = false;
         try { reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches; } catch (e) {}
-        var paused = false, last = 0, items = null;
+        var paused = false, lastT = 0;
 
         function frame(ts) {
-          if (!last) last = ts;
-          var dt = Math.min(0.1, (ts - last) / 1000);
-          last = ts;
+          if (!lastT) lastT = ts;
+          var dt = Math.min(0.1, (ts - lastT) / 1000);
+          lastT = ts;
           if (!paused && !reduced && setW > 0) {
             offset -= SPEED * dt;
             if (offset <= -setW) offset += setW;
@@ -169,34 +219,27 @@
           document.documentElement.style.setProperty('--hk-ticker-h', bar.offsetHeight + 'px');
         }
 
-        var shown = false;
+        var shown = false, lastSig = '';
         function paint(s) {
           if (!s || typeof s !== 'object') return;
           var hasOnline = !!(s.online && typeof s.online.now === 'number');
-          var hasSignups = !!(s.users && typeof s.users.total === 'number');
-          // Until the running API process picks up the new counters (it serves
-          // the old /api/stats shape until its next natural restart), fall back
-          // to the one figure it has always returned — a real measured number,
-          // never a placeholder. No figure at all means the bar stays hidden.
           if (!hasOnline && !(s.totalRequests > 0)) return;
           if (hasOnline) {
-            onlineEl.textContent = fmt(s.online.now);
+            setNum(onlineEl, s.online.now, fmt);
             if (onlineLbl) onlineLbl.textContent = 'online now';
           } else {
-            onlineEl.textContent = fmt(s.totalRequests);
+            setNum(onlineEl, s.totalRequests, fmt);
             if (onlineLbl) onlineLbl.textContent = 'requests served';
           }
-          if (hasSignups && signupsEl) {
-            signupsEl.textContent = fmt(s.users.total);
+          if (signupsEl && s.users && typeof s.users.total === 'number') {
+            setNum(signupsEl, s.users.total, fmt);
             if (signupsWrap) signupsWrap.hidden = false;
           }
-          if (shown) return; // a later poll only refreshes the figures
-          items = makeItems(s);
+          var items = makeItems(s);
           if (!items.length) return;
-          rebuild(items);
-          bar.hidden = false;
-          shown = true;
-          publishHeight();
+          var sig = items.map(function (it) { return it[0] + it[1] + it[2] + (it[3] || ''); }).join('|');
+          if (!shown || sig !== lastSig) { lastSig = sig; rebuild(items); }
+          if (!shown) { bar.hidden = false; shown = true; publishHeight(); }
         }
 
         function load() {
@@ -209,12 +252,23 @@
         }
 
         load();
-        window.setInterval(load, 60000);
+        // Live: figures refresh every 8 s; the ages tick every second.
+        window.setInterval(load, 8000);
+        window.setInterval(function () {
+          var nodes = track.querySelectorAll('.hk-ticker-ago[data-ts]');
+          for (var i = 0; i < nodes.length; i++) {
+            var ts = parseInt(nodes[i].getAttribute('data-ts'), 10);
+            if (ts) nodes[i].textContent = agoText(ts);
+          }
+        }, 1000);
+        document.addEventListener('visibilitychange', function () {
+          if (!document.hidden) load();
+        });
         bar.addEventListener('mouseenter', function () { paused = true; });
         bar.addEventListener('mouseleave', function () { paused = false; });
         window.addEventListener('resize', function () {
           publishHeight();
-          if (items) rebuild(items);
+          if (lastItems) rebuild(lastItems);
         });
         window.addEventListener('load', publishHeight);
         if (!reduced) window.requestAnimationFrame(frame);

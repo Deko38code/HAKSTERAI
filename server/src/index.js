@@ -12267,6 +12267,14 @@ app.get('/api/crush-update', async (_req, res) => {
   }
 });
 
+// First initial only, for the public signup ticker: "J•••". Keeps the
+// event visible without publishing a name, handle or address (§25, §34).
+function publicInitial(name) {
+  const s = String(name || '').replace(/[^A-Za-z0-9]/g, '').trim();
+  if (!s) return 'Someone';
+  return s.charAt(0).toUpperCase() + '•••';
+}
+
 app.get('/api/stats', (_req, res) => {
   const db = getDb();
   const totalRequests = db.prepare(`SELECT COUNT(*) as count FROM requests`).get().count;
@@ -12303,24 +12311,63 @@ app.get('/api/stats', (_req, res) => {
     console.error('[stats] user counters failed:', e.message);
   }
   try {
+    // Presence is measured, never padded: distinct accounts with a logged action
+    // in a 5-minute window is "on now", and the wider windows are reported beside
+    // it so the display can never imply a bigger figure than the log holds.
     const row = db.prepare(
-      `SELECT COUNT(DISTINCT CASE WHEN created_at >= ? THEN user_id END) AS now15m,
+      `SELECT COUNT(DISTINCT CASE WHEN created_at >= ? THEN user_id END) AS now5m,
+              COUNT(DISTINCT CASE WHEN created_at >= ? THEN user_id END) AS now15m,
               COUNT(DISTINCT CASE WHEN created_at >= ? THEN user_id END) AS hour1
          FROM user_activity`
-    ).get(nowSec - 900, nowSec - 3600) || {};
+    ).get(nowSec - 300, nowSec - 900, nowSec - 3600) || {};
     // A CLI that is polling /api/tui/status inside its attach window is a live
     // signed-in session the activity log has not written a row for yet.
     let cliAttached = 0;
     try { if (serverBuild.status().cliAttached) cliAttached = 1; } catch (_) {}
     online = {
-      now: Math.max(Number(row.now15m) || 0, cliAttached),
+      now: Math.max(Number(row.now5m) || 0, cliAttached),
+      last15m: Math.max(Number(row.now15m) || 0, cliAttached),
       lastHour: Math.max(Number(row.hour1) || 0, cliAttached),
     };
   } catch (e) {
     console.error('[stats] presence counter failed:', e.message);
   }
+  // Live signup feed for the activity strip. A signup is a real event, but a
+  // name is personal data: only the FIRST INITIAL, the plan and the timestamp
+  // leave the box. No username, email, id or IP ever reaches this anonymous
+  // endpoint, and internal @hakster.ai / @haksterai.com accounts are excluded
+  // exactly as they are from the totals above (§9, §25, §34).
+  let recent = [];
+  try {
+    const rows = db.prepare(
+      `SELECT username, plan, created_at
+         FROM users
+        WHERE COALESCE(email, '') <> ''
+          AND lower(email) NOT LIKE '%@hakster.ai'
+          AND lower(email) NOT LIKE '%@haksterai.com'
+          AND created_at >= ?
+        ORDER BY created_at DESC
+        LIMIT 8`
+    ).all(nowSec - 7776000);
+    recent = rows.map((r) => ({
+      n: publicInitial(r.username),
+      plan: String(r.plan || 'free'),
+      ts: Number(r.created_at) || 0,
+    }));
+  } catch (e) {
+    console.error('[stats] signup feed failed:', e.message);
+  }
 
-  res.json({ totalRequests, totalTokens, totalCost, byProvider, users, online });
+  res.json({
+    totalRequests,
+    totalTokens,
+    totalCost,
+    byProvider,
+    users,
+    online,
+    recent,
+    servedAt: nowSec,
+  });
 });
 
 // ── Users, Logs & Audit API ────────────────────────────────────────
