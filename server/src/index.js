@@ -522,6 +522,28 @@ function ownerIdForEmail(email) {
   return OWNER_IDS[normalizeEmail(email)] || uuidv4();
 }
 
+/**
+ * Usernames are UNIQUE in `users`. A provider display name is not: two real
+ * people called "John Smith", or one person signing in with a second address
+ * whose Google profile carries the same name, both derive the identical slug —
+ * and the INSERT then throws SQLITE_CONSTRAINT_UNIQUE. That surfaced as a dead
+ * sign-in (`google_error=callback_failed`) after the IP guard had already
+ * logged the attempt as allowed, so the refusal looked like a guard problem
+ * when it was a name collision. Derive the first free variant instead.
+ */
+function uniqueAccountUsername(db, base, prefix, fallbackId) {
+  const slug = String(base || '').toLowerCase().replace(/[^a-z0-9_]+/g, '_').replace(/^_+|_+$/g, '').slice(0, 26);
+  const root = slug || ((prefix || 'u_') + String(fallbackId || '').slice(0, 8));
+  const isTaken = (u) => !!db.prepare('SELECT 1 FROM users WHERE username = ?').get(u);
+  if (!isTaken(root)) return root;
+  for (let n = 2; n <= 99; n++) {
+    const suffix = '_' + n;
+    const candidate = root.slice(0, 30 - suffix.length) + suffix;
+    if (!isTaken(candidate)) return candidate;
+  }
+  return root.slice(0, 21) + '_' + crypto.randomBytes(4).toString('hex');
+}
+
 const AGENT_PROJECT_CWDS = [
   {
     cwd: '/home/ghost/cine-vault-live',
@@ -14332,7 +14354,7 @@ app.get('/api/auth/google/callback', async (req, res) => {
         ipSignupGuard.reportAllowed(db, verdict, { source: 'google-signup' });
       }
       const apiKey = 'hkai_' + require('crypto').randomBytes(24).toString('hex');
-      const username = name.toLowerCase().replace(/[^a-z0-9_]/g, '_').slice(0, 30) || ('g_' + googleId.slice(0, 8));
+      const username = uniqueAccountUsername(db, name, 'g_', googleId);
       db.prepare(
         'INSERT INTO users (id, username, email, api_key, google_id, role, plan, status, last_login_at, last_login_ip) VALUES (?, ?, ?, ?, ?, ?, ?, ?, unixepoch(), ?)'
       ).run(id, username, email, apiKey, googleId, isOwner ? 'admin' : 'user', isOwner ? 'enterprise' : 'free', 'active', ip);
@@ -16062,7 +16084,7 @@ function findOrCreateTelegramUser(tgUser, req, options = {}) {
     const id = uuidv4();
     const apiKey = 'hkai_' + crypto.randomBytes(24).toString('hex');
     const name = [tgUser.first_name, tgUser.last_name].filter(Boolean).join(' ') || tgUser.username || 'telegram_user';
-    const username = (tgUser.username || name).toLowerCase().replace(/[^a-z0-9_]/g, '_').slice(0, 30) || ('tg_' + telegramId.slice(0, 8));
+    const username = uniqueAccountUsername(db, tgUser.username || name, 'tg_', telegramId);
     db.prepare('INSERT INTO users (id, username, email, api_key, telegram_id, role, plan, status, last_login_at, last_login_ip) VALUES (?, ?, ?, ?, ?, ?, ?, ?, unixepoch(), ?)')
       .run(id, username, '', apiKey, telegramId, 'user', 'free', 'active', ip);
     user = db.prepare('SELECT * FROM users WHERE id = ?').get(id);
@@ -16273,7 +16295,7 @@ app.post('/api/auth/google', async (req, res) => {
         ipSignupGuard.reportAllowed(db, verdict, { source: 'google-signup' });
       }
       const apiKey = 'hkai_' + require('crypto').randomBytes(24).toString('hex');
-      const username = name.toLowerCase().replace(/[^a-z0-9_]/g, '_').slice(0, 30) || ('g_' + googleId.slice(0, 8));
+      const username = uniqueAccountUsername(db, name, 'g_', googleId);
       db.prepare(
         'INSERT INTO users (id, username, email, api_key, google_id, role, plan, status, last_login_at, last_login_ip) VALUES (?, ?, ?, ?, ?, ?, ?, ?, unixepoch(), ?)'
       ).run(id, username, email, apiKey, googleId, isOwner ? 'admin' : 'user', isOwner ? 'enterprise' : 'free', 'active', ip);
