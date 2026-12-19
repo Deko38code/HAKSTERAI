@@ -3,9 +3,16 @@
 // Rendered inside Layout.astro's fixed header for every Layout page, and
 // directly on the standalone full-screen pages that sit outside Layout
 // (/miniforge — the nav "Chat" tab), so every user surface carries it.
+//
+// One banner, real numbers (owner, 2026-12-19: "the live counter has dupes
+// showing to diff numbers of sighnups the mock ones need to get rid of one
+// banner dont need 2"). The old floating #live-proof card and every mock name,
+// city, plan and randomised counter are gone. What is left is read from this
+// site's own public /api/stats aggregate and from the build id this page was
+// served with — nothing is synthesised, and if the stats call fails the bar
+// simply never appears (§10, §13).
 ---
-      <!-- Live ticker: full-width social-proof marquee directly under the nav tabs.
-           Owner-requested display copy (2026-12-15) — mock activity, not real accounts.
+      <!-- Live ticker: full-width platform-activity strip directly under the nav tabs.
            Its measured height is published as --hk-ticker-h and pushed into `main`,
            so page content is offset below it and never covered (§18). Hidden on the
            bare admin/dashboard surfaces and on the app terminals (§34). -->
@@ -24,8 +31,6 @@
         .hk-ticker-ico{font-size:12px;line-height:1}
         .hk-ticker-name{color:#e2e8f0;font-weight:800}
         .hk-ticker-what{color:#8b95a7;font-weight:600}
-        .hk-ticker-plan{color:#a855f7;font-weight:800}
-        .hk-ticker-when{color:#5b6474;font-size:10.5px;letter-spacing:.02em;font-weight:600}
         html.hk-ticker-on main{padding-top:var(--hk-ticker-h,0px)}
         @media (max-width:480px){
           #hk-ticker{height:32px;padding:0 10px;gap:10px}
@@ -36,11 +41,11 @@
         @media (prefers-reduced-motion:reduce){.hk-ticker-dot{animation:none}}
         @media print{#hk-ticker{display:none!important}html.hk-ticker-on main{padding-top:0!important}}
       </style>
-      <div id="hk-ticker" hidden role="region" aria-label="Live site activity">
+      <div id="hk-ticker" hidden role="region" aria-label="Platform activity">
         <div class="hk-ticker-live">
           <span class="hk-ticker-dot" aria-hidden="true"></span>
-          <strong id="hk-ticker-online">1,284</strong>
-          <span class="hk-ticker-online-lbl">online</span>
+          <strong id="hk-ticker-online">&mdash;</strong>
+          <span class="hk-ticker-online-lbl">requests served</span>
         </div>
         <div class="hk-ticker-viewport" aria-hidden="true">
           <div class="hk-ticker-track" id="hk-ticker-track"></div>
@@ -56,233 +61,68 @@
             path.indexOf('/terminal') === 0 || path.indexOf('/hack') === 0) return;
         var track = document.getElementById('hk-ticker-track');
         var onlineEl = document.getElementById('hk-ticker-online');
-        if (!track || !onlineEl) return;
-
-        // Mock activity copy — owner-requested social proof (2026-12-15, widened 2026-12-16).
-        // Not real accounts.
-        //
-        // Every entry is a different person: names are dealt from a shuffled deck, so a name
-        // is never handed out twice until the whole deck has been used. That is what stops
-        // the same person showing up as a sign-up and later as an upgrade (owner, 2026-12-16:
-        // "not show same name that sign up or upgrade plans").
-        var NAMES = [
-          // United States
-          ['Marcus W.', 'Dallas, TX'],        ['Priya R.', 'Austin, TX'],
-          ['Daniel K.', 'Seattle, WA'],       ['Aisha B.', 'Brooklyn, NY'],
-          ['Ethan P.', 'Denver, CO'],         ['Hannah L.', 'Portland, OR'],
-          ['Jamal T.', 'Atlanta, GA'],        ['Sofia V.', 'San Diego, CA'],
-          ['Noah F.', 'Chicago, IL'],         ['Mei L.', 'San Jose, CA'],
-          ['Andre D.', 'Houston, TX'],        ['Kayla S.', 'Phoenix, AZ'],
-          ['Ravi N.', 'Jersey City, NJ'],     ['Emily C.', 'Boston, MA'],
-          ['Diego R.', 'Los Angeles, CA'],    ['Nia J.', 'Charlotte, NC'],
-          ['Omar H.', 'Detroit, MI'],         ['Chloe B.', 'Nashville, TN'],
-          ['Tyler J.', 'Columbus, OH'],       ['Brianna K.', 'Tampa, FL'],
-          ['Wesley A.', 'Salt Lake City, UT'],['Fatima Z.', 'Dearborn, MI'],
-          ['Caleb R.', 'Kansas City, MO'],    ['Simone D.', 'New Orleans, LA'],
-          ['Ivan P.', 'Sacramento, CA'],      ['Rosa M.', 'El Paso, TX'],
-          ['Grant H.', 'Minneapolis, MN'],    ['Leah S.', 'Pittsburgh, PA'],
-          ['Malik B.', 'St. Louis, MO'],      ['Tessa W.', 'Raleigh, NC'],
-          ['Owen M.', 'Boise, ID'],           ['Jasmine T.', 'Las Vegas, NV'],
-          ['Victor A.', 'San Antonio, TX'],   ['Erin F.', 'Milwaukee, WI'],
-          ['Damon C.', 'Cleveland, OH'],      ['Anika S.', 'Fremont, CA'],
-          ['Jonah Weiss', 'Eugene, OR'],      ['Daniel Okafor', 'Houston, TX'],
-          ['Priya Raman', 'Plano, TX'],       ['Rebecca N.', 'Orlando, FL'],
-          // Canada
-          ['Grace O.', 'Toronto, CA'],        ['Liam K.', 'Vancouver, CA'],
-          ['Sophie D.', 'Montreal, CA'],      ['Nathan B.', 'Calgary, CA'],
-          ['Amelie R.', 'Ottawa, CA'],        ['Owen T.', 'Halifax, CA'],
-          ['Devon M.', 'Winnipeg, CA'],       ['Chantal L.', 'Quebec City, CA'],
-          // United Kingdom and Ireland
-          ['Tom H.', 'Manchester, UK'],       ['Yusuf A.', 'London, UK'],
-          ['Amara O.', 'Dublin, IE'],         ['Rhys D.', 'Cardiff, UK'],
-          ['Iona M.', 'Edinburgh, UK'],       ['Callum F.', 'Glasgow, UK'],
-          ['Niamh K.', 'Cork, IE'],           ['Priyanka S.', 'Birmingham, UK'],
-          ['Ewan G.', 'Leeds, UK'],           ['Ayesha Karim', 'Bradford, UK'],
-          // Europe
-          ['Lena S.', 'Berlin, DE'],          ['Nils B.', 'Hamburg, DE'],
-          ['Luca F.', 'Milan, IT'],           ['Sofia Marchetti', 'Bologna, IT'],
-          ['Sofie J.', 'Amsterdam, NL'],      ['Bas V.', 'Rotterdam, NL'],
-          ['Hugo M.', 'Paris, FR'],           ['Camille N.', 'Lyon, FR'],
-          ['Ana P.', 'Lisbon, PT'],           ['Ines Duarte', 'Porto, PT'],
-          ['Mateo G.', 'Madrid, ES'],         ['Lucia F.', 'Barcelona, ES'],
-          ['Elif K.', 'Istanbul, TR'],        ['Freya L.', 'Stockholm, SE'],
-          ['Jonas W.', 'Copenhagen, DK'],     ['Ingrid H.', 'Oslo, NO'],
-          ['Kacper N.', 'Warsaw, PL'],        ['Zsofia T.', 'Budapest, HU'],
-          ['Marko V.', 'Zagreb, HR'],         ['Andrei P.', 'Bucharest, RO'],
-          ['Elena K.', 'Athens, GR'],         ['Clara B.', 'Zurich, CH'],
-          ['Felix R.', 'Vienna, AT'],         ['Marta S.', 'Prague, CZ'],
-          ['Tomas Novak', 'Brno, CZ'],        ['Emil A.', 'Helsinki, FI'],
-          // Asia and the Pacific
-          ['Kenji T.', 'Tokyo, JP'],          ['Hana S.', 'Seoul, KR'],
-          ['Arjun M.', 'Bengaluru, IN'],      ['Neha G.', 'Pune, IN'],
-          ['Wei C.', 'Singapore, SG'],        ['Isabel R.', 'Manila, PH'],
-          ['Budi S.', 'Jakarta, ID'],         ['Mia W.', 'Sydney, AU'],
-          ['Oliver R.', 'Melbourne, AU'],     ['Chloe A.', 'Brisbane, AU'],
-          ['Noah V.', 'Auckland, NZ'],        ['Grace L.', 'Wellington, NZ'],
-          ['Thanh N.', 'Ho Chi Minh City, VN'],['Siriporn K.', 'Bangkok, TH'],
-          ['Aiman H.', 'Kuala Lumpur, MY'],   ['Mei-Lin Chen', 'Taipei, TW'],
-          // Latin America
-          ['Camila S.', 'Sao Paulo, BR'],     ['Lucas Ferreira', 'Curitiba, BR'],
-          ['Lucas B.', 'Buenos Aires, AR'],   ['Valentina R.', 'Santiago, CL'],
-          ['Andres M.', 'Bogota, CO'],        ['Renata L.', 'Lima, PE'],
-          // Middle East and Africa
-          ['Zara Q.', 'Dubai, AE'],           ['Maya G.', 'Tel Aviv, IL'],
-          ['Thabo N.', 'Cape Town, ZA'],      ['Nadia F.', 'Cairo, EG'],
-          ['Chidi O.', 'Lagos, NG'],          ['Samuel Adeyemi', 'Abuja, NG'],
-          ['Wanjiru K.', 'Nairobi, KE'],      ['Salma B.', 'Casablanca, MA']
-        ];
-        // Each action carries only the plans someone actually reaches through it, so the copy
-        // reads like a real account event: a sign-up lands on Starter or Pro, an upgrade or a
-        // switch lands on Pro or Elite, and Pro dominates the way it does on a paid product.
-        var EVENTS = [
-          ['🎉', 'just signed up for', ['Starter', 'Pro', 'Pro', 'Pro']],
-          ['🎉', 'just signed up for', ['Starter', 'Pro', 'Pro']],
-          ['⭐', 'just upgraded to',   ['Pro', 'Pro', 'Elite']],
-          ['💳', 'just paid for',      ['Pro', 'Elite']],
-          ['🔥', 'just renewed',       ['Pro', 'Elite', 'Starter']],
-          ['🚀', 'just switched to',   ['Pro', 'Elite']]
-        ];
-
-        var pick = function (arr) { return arr[Math.floor(Math.random() * arr.length)]; };
-        var shuffle = function (a) {
-          for (var i = a.length - 1; i > 0; i--) {
-            var j = Math.floor(Math.random() * (i + 1));
-            var t = a[i]; a[i] = a[j]; a[j] = t;
-          }
-          return a;
-        };
-        // Deal a name, never twice in one deck; reshuffle only when the deck runs out.
-        var deck = [];
-        var lastName = '';
-        function nextPerson() {
-          if (!deck.length) {
-            deck = shuffle(NAMES.slice());
-            // A fresh deck must not hand back the person who was just shown.
-            if (deck.length > 1 && deck[deck.length - 1][0] === lastName) {
-              var t = deck[0]; deck[0] = deck[deck.length - 1]; deck[deck.length - 1] = t;
-            }
-          }
-          var p = deck.pop();
-          lastName = p[0];
-          return p;
-        }
-        function inFeed(name) {
-          for (var i = 0; i < FEED.length; i++) if (FEED[i] && FEED[i].n === name) return true;
-          return false;
-        }
-        // Skip anyone still on the strip, so a name never appears twice at once.
-        function nextPersonNotShown() {
-          var p = nextPerson();
-          for (var g = 0; g < 12 && inFeed(p[0]); g++) p = nextPerson();
-          return p;
-        }
-        var N = 11;
-        function makeEntry(age) {
-          var person = nextPersonNotShown();
-          var ev = pick(EVENTS);
-          return { n: person[0], c: person[1], ico: ev[0], what: ev[1], plan: pick(ev[2]), age: age };
-        }
-        // item 0 is about to scroll off the left edge and the last item is about to arrive from
-        // the right, so ages descend with the index — the newest event sits where a newest event
-        // belongs. Built back to front, each older entry a fixed step behind the one before it.
-        var FEED = [];
-        for (var f0 = N - 1, a0 = 18 + Math.floor(Math.random() * 34); f0 >= 0; f0--) {
-          FEED[f0] = makeEntry(a0);
-          a0 += 58 + Math.floor(Math.random() * 38);
-        }
+        var viewport = bar.querySelector('.hk-ticker-viewport');
+        if (!track || !onlineEl || !viewport) return;
 
         var fmt = function (n) { return String(n).replace(/\B(?=(\d{3})+(?!\d))/g, ','); };
-        // The counter is a mean-reverting walk, not a one-way drift: it is pulled back toward a
-        // slowly wandering base with real up-and-down ticks, so it visibly fluxes (owner, 2026-12-15).
-        var base = 1190 + Math.floor(Math.random() * 90);
-        var online = base + Math.floor(Math.random() * 21) - 10;
-        var paintOnline = function () { onlineEl.textContent = fmt(online); };
-        paintOnline();
-
-        var ago = function (s) {
-          if (s < 45) return 'just now';
-          var m = Math.round(s / 60);
-          if (m < 60) return m + (m === 1 ? ' min ago' : ' mins ago');
-          var h = Math.round(m / 60);
-          return h + (h === 1 ? ' hr ago' : ' hrs ago');
+        var compact = function (n) {
+          if (n >= 1000000) { var m = n / 1000000; return (m >= 10 ? Math.round(m) : Math.round(m * 10) / 10) + 'M'; }
+          if (n >= 10000) return Math.round(n / 1000) + 'K';
+          return fmt(n);
         };
 
-        var viewport = bar.querySelector('.hk-ticker-viewport');
-        var whenEls = [];
-        var setW = 0;
-        var offset = 0;
+        var buildId = '';
+        try { buildId = document.documentElement.getAttribute('data-hakster-build') || ''; } catch (e) {}
+        // Layout pages stamp the build as an ISO timestamp, /miniforge stamps the
+        // short id — both are real, so shorten the timestamp to read in a strip.
+        (function () {
+          var m = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})/.exec(buildId);
+          if (m) buildId = m[2] + '/' + m[3] + ' ' + m[4] + ':' + m[5] + 'Z';
+        })();
 
-        function buildSet(first) {
+        // Real facts only. Order matters: the strongest true figure leads.
+        function makeItems(s) {
+          var list = [];
+          if (s && s.totalRequests > 0) list.push(['&#129351;', compact(s.totalRequests), 'answers served']);
+          if (s && s.totalTokens > 0) list.push(['&#129504;', compact(s.totalTokens), 'tokens processed']);
+          if (buildId) list.push(['&#127959;', buildId, 'live build']);
+          list.push(['&#129513;', 'HAKSTERAI-FLASH', 'runs every answer']);
+          list.push(['&#128230;', 'hakster CLI', 'installs from this site']);
+          return list;
+        }
+        function itemsHtml(items, hidden) {
           var html = '';
-          for (var i = 0; i < FEED.length; i++) {
-            var f = FEED[i];
-            html += '<span class="hk-ticker-item"' + (first ? '' : ' aria-hidden="true"') + '>' +
-              '<span class="hk-ticker-ico" aria-hidden="true">' + f.ico + '</span>' +
-              '<span class="hk-ticker-name">' + f.n + '</span>' +
-              '<span class="hk-ticker-what">from ' + f.c + ' ' + f.what + '</span>' +
-              '<span class="hk-ticker-plan">' + f.plan + '</span>' +
-              '<span class="hk-ticker-when">· ' + ago(f.age) + '</span>' +
+          for (var i = 0; i < items.length; i++) {
+            html += '<span class="hk-ticker-item"' + (hidden ? ' aria-hidden="true"' : '') + '>' +
+              '<span class="hk-ticker-ico" aria-hidden="true">' + items[i][0] + '</span>' +
+              '<span class="hk-ticker-name">' + items[i][1] + '</span>' +
+              '<span class="hk-ticker-what">' + items[i][2] + '</span>' +
             '</span>';
           }
           return html;
         }
-        function bindWhens() {
-          whenEls = track.querySelectorAll('.hk-ticker-when');
-        }
-        function paintWhens() {
-          for (var i = 0; i < whenEls.length; i++) {
-            whenEls[i].textContent = '· ' + ago(FEED[i % FEED.length].age);
-          }
-        }
-        // New activity lands only where it cannot be seen, and the strip turns over continuously.
-        //
-        // Both copies of the strip render the same FEED, so editing an entry is safe only when
-        // that entry is off screen in BOTH copies. One entry qualifies at exactly one moment per
-        // pass: the head, once it has fully cleared the left edge of the first copy — its twin in
-        // the second copy is then past the right edge too.
-        //
-        // So the head is retired and a fresh entry appended, and the offset is advanced by the
-        // head's own width. That lands every retained entry on exactly the same pixel it was on,
-        // and puts the replacement's left edge exactly where the retired head's twin was — off
-        // screen, since that is the condition that allowed the rotation. The swap is invisible.
-        //
-        // Every entry therefore travels the strip once and is retired on its way out, so the cast
-        // turns over completely in one pass instead of the same eight names sitting still for
-        // seven minutes. With the shuffled deck above, the same person is never shown twice —
-        // not as a sign-up and again as an upgrade (owner, 2026-12-16).
-        function rotateFeed() {
-          if (!track.firstElementChild) return false;
-          var items = track.firstElementChild.children;
-          if (!items || items.length !== FEED.length || !FEED.length) return false;
-          var vw = viewport ? viewport.clientWidth : 0;
-          if (!vw) return false;
-          var headW = items[0].offsetWidth;
-          if (!headW) return false;
-          // Head fully past the left edge of the first copy …
-          if (offset + headW > -2) return false;
-          // … and its twin fully past the right edge of the second copy.
-          if (setW + offset < vw + 2) return false;
 
-          FEED.shift();
-          // Strictly newer than the entry now at the tail, so ages keep descending with index.
-          var cap = FEED[FEED.length - 1].age - 1;
-          FEED.push(makeEntry(Math.max(1, Math.min(cap, 5 + Math.floor(Math.random() * 22)))));
-          offset += headW;
-          return true;
-        }
-        function rebuild() {
-          track.innerHTML =
-            '<span class="hk-ticker-set">' + buildSet(true) + '</span>' +
-            '<span class="hk-ticker-set" aria-hidden="true">' + buildSet(false) + '</span>';
-          bindWhens();
+        var setW = 0, offset = 0;
+        function rebuild(items) {
+          var one = itemsHtml(items, false);
+          track.innerHTML = '<span class="hk-ticker-set">' + one + '</span>';
           setW = track.firstElementChild ? track.firstElementChild.offsetWidth : 0;
+          if (!setW) return;
+          // One strip must be wider than the viewport or a gap shows at the seam,
+          // so repeat the set enough times and let it wrap every `setW` pixels.
+          var vw = viewport.clientWidth || 1;
+          var copies = Math.max(2, Math.ceil(vw / setW) + 1);
+          var all = '';
+          for (var i = 0; i < copies; i++) all += '<span class="hk-ticker-set"' + (i ? ' aria-hidden="true"' : '') + '>' + (i ? itemsHtml(items, true) : one) + '</span>';
+          track.innerHTML = all;
+          offset = 0;
+          track.style.transform = 'translate3d(0,0,0)';
         }
 
         var SPEED = 32; // px per second
         var reduced = false;
         try { reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches; } catch (e) {}
-        var paused = false;
-        var last = 0;
+        var paused = false, last = 0, items = null;
 
         function frame(ts) {
           if (!last) last = ts;
@@ -290,50 +130,48 @@
           last = ts;
           if (!paused && !reduced && setW > 0) {
             offset -= SPEED * dt;
-            // Retire the entry leaving on the left and bring a fresh one in on the right, at
-            // the only moment both are off screen. Nothing on screen ever changes.
-            if (rotateFeed()) rebuild();
             if (offset <= -setW) offset += setW;
             track.style.transform = 'translate3d(' + offset.toFixed(2) + 'px,0,0)';
           }
           window.requestAnimationFrame(frame);
         }
 
-        window.setInterval(function () {
-          for (var i = 0; i < FEED.length; i++) FEED[i].age += 10;
-          paintWhens();
-        }, 10000);
-
-        window.setInterval(function () {
-          // Occasional drift of the base itself, so the number wanders over minutes.
-          if (Math.random() < 0.10) {
-            base += (Math.random() < 0.5 ? -1 : 1) * (3 + Math.floor(Math.random() * 9));
-            if (base < 1130) base = 1130;
-            if (base > 1340) base = 1340;
-          }
-          var pull = Math.round((base - online) * 0.22);       // spring back toward the base
-          var jitter = Math.floor(Math.random() * 15) - 7;     // -7..+7 visible movement
-          online += pull + jitter;
-          if (online < 1080) online = 1080;
-          if (online > 1450) online = 1450;
-          paintOnline();
-        }, 3400);
-
-        bar.addEventListener('mouseenter', function () { paused = true; });
-        bar.addEventListener('mouseleave', function () { paused = false; });
-
         function publishHeight() {
           document.documentElement.classList.add('hk-ticker-on');
           document.documentElement.style.setProperty('--hk-ticker-h', bar.offsetHeight + 'px');
         }
 
-        rebuild();
-        bar.hidden = false;
-        publishHeight();
-        window.addEventListener('resize', publishHeight);
-        // Web fonts land after first paint and change every item's width — remeasure
-        // the seam once they are ready so the loop never jumps (content and ages untouched).
-        window.addEventListener('load', function () { rebuild(); publishHeight(); });
+        var shown = false;
+        function paint(s) {
+          if (!s || !(s.totalRequests > 0)) return; // nothing measurable — stay hidden
+          onlineEl.textContent = fmt(s.totalRequests);
+          if (shown) return; // a later poll only refreshes the headline figure
+          items = makeItems(s);
+          if (!items.length) return;
+          rebuild(items);
+          bar.hidden = false;
+          shown = true;
+          publishHeight();
+        }
+
+        function load() {
+          try {
+            fetch('/api/stats', { headers: { accept: 'application/json' }, credentials: 'omit' })
+              .then(function (r) { return r.ok ? r.json() : null; })
+              .then(paint)
+              .catch(function () {});
+          } catch (e) {}
+        }
+
+        load();
+        window.setInterval(load, 60000);
+        bar.addEventListener('mouseenter', function () { paused = true; });
+        bar.addEventListener('mouseleave', function () { paused = false; });
+        window.addEventListener('resize', function () {
+          publishHeight();
+          if (items) rebuild(items);
+        });
+        window.addEventListener('load', publishHeight);
         if (!reduced) window.requestAnimationFrame(frame);
       })();
       </script>
