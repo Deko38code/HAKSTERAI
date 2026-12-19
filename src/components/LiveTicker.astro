@@ -43,6 +43,14 @@
         .hk-ticker-what{color:#8b95a7;font-weight:600}
         .hk-ticker-flash{animation:hkTickFlash .65s ease-out}
         @keyframes hkTickFlash{0%{text-shadow:0 0 10px currentColor}100%{text-shadow:none}}
+        /* A new signup pops the figure and shows a short "+1" chip, so growth is
+           visibly a tick on the live counter rather than a silent re-render. */
+        #hk-ticker-online,#hk-ticker-signups{display:inline-block;transform-origin:center center}
+        .hk-ticker-pop{animation:hkTickPop .85s cubic-bezier(.16,1,.3,1)}
+        @keyframes hkTickPop{0%{transform:scale(1)}18%{transform:scale(1.42)}46%{transform:scale(.94)}100%{transform:scale(1)}}
+        .hk-ticker-bump{display:none;color:#22c55e;font-weight:900;font-size:10.5px;line-height:1;letter-spacing:.02em;text-shadow:0 0 10px rgba(34,197,94,.7)}
+        .hk-ticker-bump-show{display:inline-block;animation:hkTickBump 1.8s ease-out both}
+        @keyframes hkTickBump{0%{opacity:0;transform:translateY(5px) scale(.8)}14%{opacity:1;transform:translateY(0) scale(1.15)}34%{opacity:1;transform:translateY(0) scale(1)}80%{opacity:1}100%{opacity:0;transform:translateY(-3px)}}
         .hk-ticker-ago{color:#64748b;font-weight:700;margin-left:4px}
         html.hk-ticker-on main{padding-top:var(--hk-ticker-h,0px)}
         @media (max-width:560px){
@@ -60,7 +68,7 @@
           .hk-ticker-online-lbl{font-size:8.5px;letter-spacing:0}
           #hk-ticker{padding:0 8px;gap:8px}
         }
-        @media (prefers-reduced-motion:reduce){.hk-ticker-dot{animation:none}}
+        @media (prefers-reduced-motion:reduce){.hk-ticker-dot{animation:none}.hk-ticker-pop{animation:none}.hk-ticker-bump-show{animation:none}}
         @media print{#hk-ticker{display:none!important}html.hk-ticker-on main{padding-top:0!important}}
       </style>
       <div id="hk-ticker" hidden role="region" aria-label="Platform activity">
@@ -71,6 +79,7 @@
           <span class="hk-ticker-signups" id="hk-ticker-signups-wrap" hidden>
             <span class="hk-ticker-sep" aria-hidden="true">&middot;</span>
             <strong id="hk-ticker-signups">&mdash;</strong>
+            <span class="hk-ticker-bump" id="hk-ticker-bump" aria-hidden="true"></span>
             <span class="hk-ticker-online-lbl">signups</span>
           </span>
         </div>
@@ -91,6 +100,7 @@
         var onlineLbl = document.getElementById('hk-ticker-online-lbl');
         var signupsEl = document.getElementById('hk-ticker-signups');
         var signupsWrap = document.getElementById('hk-ticker-signups-wrap');
+        var bumpChip = document.getElementById('hk-ticker-bump');
         var viewport = bar.querySelector('.hk-ticker-viewport');
         if (!track || !onlineEl || !viewport) return;
 
@@ -178,7 +188,26 @@
         // rendered is always the value the server measured, never a made-up one.
         var nowFn = (window.performance && performance.now) ? function () { return performance.now(); } : function () { return Date.now(); };
         var raf = window.requestAnimationFrame ? function (f) { window.requestAnimationFrame(f); } : function (f) { setTimeout(function () { f(nowFn()); }, 16); };
-        function setNum(el, target, fn) {
+        // A rise in a real counter is announced: the figure pops and a short
+        // "+N" chip fades in beside it. Only an actual increase on a value the
+        // page already showed triggers it, so the first paint (0 -> N) is silent.
+        function tickUp(el, delta) {
+          if (!el || !(delta > 0)) return;
+          if (!reduced) {
+            el.classList.remove('hk-ticker-pop');
+            void el.offsetWidth;
+            el.classList.add('hk-ticker-pop');
+          }
+          if (bumpChip && !reduced) {
+            bumpChip.textContent = '+' + delta;
+            bumpChip.classList.remove('hk-ticker-bump-show');
+            void bumpChip.offsetWidth;
+            bumpChip.classList.add('hk-ticker-bump-show');
+            clearTimeout(bumpChip._t);
+            bumpChip._t = setTimeout(function () { bumpChip.classList.remove('hk-ticker-bump-show'); }, 1900);
+          }
+        }
+        function setNum(el, target, fn, announce) {
           if (!el) return;
           var from = parseFloat(el.getAttribute('data-v') || '0') || 0;
           if (!el.textContent || el.textContent === '—') el.textContent = fn(from);
@@ -187,6 +216,7 @@
           el.classList.remove('hk-ticker-flash');
           void el.offsetWidth;
           el.classList.add('hk-ticker-flash');
+          if (announce && from > 0 && target > from) tickUp(el, target - from);
           var start = nowFn();
           function step() {
             var p = Math.min(1, (nowFn() - start) / 650);
@@ -235,7 +265,9 @@
             if (onlineLbl) onlineLbl.textContent = 'requests served';
           }
           if (signupsEl && s.users && typeof s.users.total === 'number') {
-            setNum(signupsEl, s.users.total, fmt);
+            // A new signup raises the account total — announce that tick, it is
+            // the one figure a visitor is meant to see move (owner, 2026-12-19).
+            setNum(signupsEl, s.users.total, fmt, true);
             if (signupsWrap) signupsWrap.hidden = false;
           }
           var items = makeItems(s);
