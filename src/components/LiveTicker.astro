@@ -11,6 +11,13 @@
 // site's own public /api/stats aggregate and from the build id this page was
 // served with — nothing is synthesised, and if the stats call fails the bar
 // simply never appears (§10, §13).
+//
+// Signups + online restored (owner, 2026-12-19: "you changed the banner dosent
+// show signups and users online you can add request to is fine but fix"). The
+// headline now carries both measured figures — distinct accounts active in the
+// last 15 minutes (plus a CLI holding a live /api/tui/status poll) and the
+// real account count — while requests, tokens and the build stay in the
+// marquee. Counts only: no name, email or id is ever put on a public page.
 ---
       <!-- Live ticker: full-width platform-activity strip directly under the nav tabs.
            Its measured height is published as --hk-ticker-h and pushed into `main`,
@@ -24,6 +31,9 @@
         @keyframes hkTickPulse{0%{box-shadow:0 0 0 0 rgba(0,255,65,.55)}70%{box-shadow:0 0 0 7px rgba(0,255,65,0)}100%{box-shadow:0 0 0 0 rgba(0,255,65,0)}}
         #hk-ticker-online{color:#00ff41;font-weight:800;letter-spacing:0;font-size:12px}
         .hk-ticker-online-lbl{color:#8b95a7;font-size:10px;letter-spacing:.08em;text-transform:uppercase}
+        .hk-ticker-signups{display:flex;align-items:center;gap:6px;white-space:nowrap}
+        #hk-ticker-signups{color:#c084fc;font-weight:800;letter-spacing:0;font-size:12px}
+        .hk-ticker-sep{color:#3f4757;font-weight:700}
         .hk-ticker-viewport{position:relative;flex:1 1 auto;min-width:0;overflow:hidden;height:100%;-webkit-mask-image:linear-gradient(90deg,transparent,#000 18px,#000 calc(100% - 24px),transparent);mask-image:linear-gradient(90deg,transparent,#000 18px,#000 calc(100% - 24px),transparent)}
         .hk-ticker-track{position:absolute;left:0;top:0;height:100%;display:flex;align-items:center;will-change:transform;transform:translate3d(0,0,0)}
         .hk-ticker-set{display:flex;align-items:center;flex:none;height:100%}
@@ -32,12 +42,21 @@
         .hk-ticker-name{color:#e2e8f0;font-weight:800}
         .hk-ticker-what{color:#8b95a7;font-weight:600}
         html.hk-ticker-on main{padding-top:var(--hk-ticker-h,0px)}
-        @media (max-width:480px){
+        @media (max-width:560px){
           #hk-ticker{height:32px;padding:0 10px;gap:10px}
-          .hk-ticker-live{padding-right:10px}
+          .hk-ticker-live{padding-right:10px;gap:5px}
           .hk-ticker-item{padding:0 18px;font-size:11px}
+          .hk-ticker-online-lbl{font-size:9px;letter-spacing:.04em}
         }
-        @media (max-width:400px){.hk-ticker-online-lbl{display:none}}
+        /* Phone widths keep BOTH figures labelled — a bare "6 · 6" would not say
+           which number is which — so the labels shrink instead of disappearing
+           and the live block stays one short row above the marquee (§18). */
+        @media (max-width:380px){
+          .hk-ticker-live{gap:4px;padding-right:8px}
+          #hk-ticker-online,#hk-ticker-signups{font-size:11.5px}
+          .hk-ticker-online-lbl{font-size:8.5px;letter-spacing:0}
+          #hk-ticker{padding:0 8px;gap:8px}
+        }
         @media (prefers-reduced-motion:reduce){.hk-ticker-dot{animation:none}}
         @media print{#hk-ticker{display:none!important}html.hk-ticker-on main{padding-top:0!important}}
       </style>
@@ -45,7 +64,12 @@
         <div class="hk-ticker-live">
           <span class="hk-ticker-dot" aria-hidden="true"></span>
           <strong id="hk-ticker-online">&mdash;</strong>
-          <span class="hk-ticker-online-lbl">requests served</span>
+          <span class="hk-ticker-online-lbl" id="hk-ticker-online-lbl">online</span>
+          <span class="hk-ticker-signups" id="hk-ticker-signups-wrap" hidden>
+            <span class="hk-ticker-sep" aria-hidden="true">&middot;</span>
+            <strong id="hk-ticker-signups">&mdash;</strong>
+            <span class="hk-ticker-online-lbl">signups</span>
+          </span>
         </div>
         <div class="hk-ticker-viewport" aria-hidden="true">
           <div class="hk-ticker-track" id="hk-ticker-track"></div>
@@ -61,6 +85,9 @@
             path.indexOf('/terminal') === 0 || path.indexOf('/hack') === 0) return;
         var track = document.getElementById('hk-ticker-track');
         var onlineEl = document.getElementById('hk-ticker-online');
+        var onlineLbl = document.getElementById('hk-ticker-online-lbl');
+        var signupsEl = document.getElementById('hk-ticker-signups');
+        var signupsWrap = document.getElementById('hk-ticker-signups-wrap');
         var viewport = bar.querySelector('.hk-ticker-viewport');
         if (!track || !onlineEl || !viewport) return;
 
@@ -83,6 +110,7 @@
         // Real facts only. Order matters: the strongest true figure leads.
         function makeItems(s) {
           var list = [];
+          if (s && s.users && s.users.signups7d > 0) list.push(['&#127881;', fmt(s.users.signups7d), 'new accounts this week']);
           if (s && s.totalRequests > 0) list.push(['&#129351;', compact(s.totalRequests), 'answers served']);
           if (s && s.totalTokens > 0) list.push(['&#129504;', compact(s.totalTokens), 'tokens processed']);
           if (buildId) list.push(['&#127959;', buildId, 'live build']);
@@ -143,9 +171,26 @@
 
         var shown = false;
         function paint(s) {
-          if (!s || !(s.totalRequests > 0)) return; // nothing measurable — stay hidden
-          onlineEl.textContent = fmt(s.totalRequests);
-          if (shown) return; // a later poll only refreshes the headline figure
+          if (!s || typeof s !== 'object') return;
+          var hasOnline = !!(s.online && typeof s.online.now === 'number');
+          var hasSignups = !!(s.users && typeof s.users.total === 'number');
+          // Until the running API process picks up the new counters (it serves
+          // the old /api/stats shape until its next natural restart), fall back
+          // to the one figure it has always returned — a real measured number,
+          // never a placeholder. No figure at all means the bar stays hidden.
+          if (!hasOnline && !(s.totalRequests > 0)) return;
+          if (hasOnline) {
+            onlineEl.textContent = fmt(s.online.now);
+            if (onlineLbl) onlineLbl.textContent = 'online now';
+          } else {
+            onlineEl.textContent = fmt(s.totalRequests);
+            if (onlineLbl) onlineLbl.textContent = 'requests served';
+          }
+          if (hasSignups && signupsEl) {
+            signupsEl.textContent = fmt(s.users.total);
+            if (signupsWrap) signupsWrap.hidden = false;
+          }
+          if (shown) return; // a later poll only refreshes the figures
           items = makeItems(s);
           if (!items.length) return;
           rebuild(items);
