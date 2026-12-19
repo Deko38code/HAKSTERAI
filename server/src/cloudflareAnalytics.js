@@ -137,4 +137,20 @@ async function getSummary() {
   return inflight;
 }
 
-module.exports = { getSummary };
+/** The last summary already in hand, without awaiting anything.
+ *  `fresh` marks a reading inside the 60 s window; `null` means no reading was
+ *  ever taken. A missing token/zone is answered here without a network call, so
+ *  an unconfigured box still explains itself instantly. The admin route uses
+ *  this so its response never sits on Cloudflare: a request held open for
+ *  seconds is what the failover router reads as a dead server, and that is what
+ *  made the traffic card time out and then reconnect. */
+function peek() {
+  const { token, zone } = config();
+  if (!token) return { connected: false, configured: false, fresh: true, message: 'No Cloudflare API token on the server; first-party traffic is shown instead.' };
+  if (!zone) return { connected: false, configured: false, fresh: true, message: 'Cloudflare token found but no zone ID configured; first-party traffic is shown instead.' };
+  if (!cached) return null;
+  const ageMs = Date.now() - cachedAt;
+  return { ...cached, ageMs, fresh: ageMs < 60000 };
+}
+
+module.exports = { getSummary, peek };

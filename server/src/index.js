@@ -17238,9 +17238,20 @@ app.post('/api/analytics/track', express.text({ type: ['text/plain', 'applicatio
   res.sendStatus(204);
 });
 
-app.get('/api/admin/site-analytics', requireOwner, async (_req, res) => {
+app.get('/api/admin/site-analytics', requireOwner, (_req, res) => {
   res.set('Cache-Control', 'no-store, no-cache, must-revalidate');
-  const [cloudflare] = await Promise.all([cloudflareAnalytics.getSummary()]);
+  // Answer at once; never hold this response open on Cloudflare. The card polls
+  // every 15 s, so a cold Analytics read that took seconds used to keep the
+  // request in flight — and the failover router reads a multi-second request as
+  // "node DOWN" and moves /api/ to the standby, which is exactly the
+  // timeout-then-reconnect the owner saw. Refresh in the background; the next
+  // poll carries the result, and the last good reading is served until then.
+  let last = null;
+  try { last = cloudflareAnalytics.peek(); } catch (_) {}
+  try { Promise.resolve(cloudflareAnalytics.getSummary()).catch(() => {}); } catch (_) {}
+  const cloudflare = last
+    ? { ...last, stale: !last.fresh }
+    : { connected: false, configured: true, pending: true, message: 'reading Cloudflare edge — the next refresh carries it' };
   res.json({ local: siteAnalytics.summary(), cloudflare });
 });
 

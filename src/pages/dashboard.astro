@@ -1884,6 +1884,16 @@ import Layout from '../layouts/Layout.astro';
         // server answers 401 and the card read "analytics unavailable · 401".
         const res = await liveFetch('/api/admin/site-analytics', { headers: authHeaders() });
         if (res.status === 401 || res.status === 403) {
+          // The failover router can serve /api/ from the standby for a few
+          // seconds; that box has no owner session and answers 403 even for a
+          // valid key. That is a transient read, not a sign-in problem — retry
+          // once before telling the owner anything.
+          if (!loadSiteAnalytics._retry) {
+            loadSiteAnalytics._retry = true;
+            setText('site-analytics-state', 'reconnecting · retrying');
+            setTimeout(() => { loadSiteAnalytics._retry = false; loadSiteAnalytics(); }, 1200);
+            return;
+          }
           setText('site-analytics-state', 'owner sign-in required');
           return;
         }
@@ -1924,12 +1934,19 @@ import Layout from '../layouts/Layout.astro';
             agentBox.append(note);
           }
         }
-        setText('analytics-cf-visits', cf.connected ? fmtNum(cf.visits15m) : '—');
-        setText('analytics-cf-requests', cf.connected ? fmtNum(cf.requests15m) : '—');
+        if (cf.connected) {
+          setText('analytics-cf-visits', fmtNum(cf.visits15m));
+          setText('analytics-cf-requests', fmtNum(cf.requests15m));
+        } else if (!cf.pending) {
+          setText('analytics-cf-visits', '—');
+          setText('analytics-cf-requests', '—');
+        }
         setText('site-analytics-state', 'First-party · rolling 5m/24h · persists across restarts');
         setText('analytics-cf-state', cf.connected
-          ? 'Cloudflare Analytics connected · ' + (cf.window || 'rolling 15m')
-          : (cf.configured ? 'Cloudflare needs setup: ' : 'Cloudflare setup required: ') + (cf.message || 'server-side token and zone ID are not configured'));
+          ? 'Cloudflare Analytics connected · ' + (cf.window || 'rolling 15m') + (cf.stale ? ' · refreshing' : '')
+          : (cf.pending
+              ? 'Cloudflare Analytics · first read in progress — the next refresh carries it'
+              : (cf.configured ? 'Cloudflare needs setup: ' : 'Cloudflare setup required: ') + (cf.message || 'server-side token and zone ID are not configured')));
         setText('site-analytics-updated', 'updated ' + new Date().toLocaleTimeString());
         const list = document.getElementById('analytics-top-pages');
         if (list) {
@@ -1949,7 +1966,18 @@ import Layout from '../layouts/Layout.astro';
           }
         }
       } catch (error) {
-        setText('site-analytics-state', 'analytics unavailable · ' + String(error.message || 'retrying'));
+        // A timed-out or aborted poll is transient — the router can move /api/
+        // to the standby for a few seconds. Keep the last good tiles on screen,
+        // say "reconnecting", and poll again shortly rather than dropping the card.
+        const shown = document.getElementById('analytics-visitors');
+        const hadData = shown && shown.textContent !== '—' && shown.textContent !== '';
+        setText('site-analytics-state', hadData
+          ? 'reconnecting · last reading kept · retrying'
+          : 'connecting · ' + String((error && error.message) || 'retrying'));
+        if (!loadSiteAnalytics._retry) {
+          loadSiteAnalytics._retry = true;
+          setTimeout(() => { loadSiteAnalytics._retry = false; loadSiteAnalytics(); }, 1500);
+        }
       }
     }
     // Small per-card cache pill: live · cache cleared · stale.
