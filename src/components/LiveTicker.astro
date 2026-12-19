@@ -305,18 +305,29 @@ const cliVersion = readCliVersion();
           if (sig !== lastSig) { lastSig = sig; rebuild(items); }
         }
 
-        // This tab's own random id: it makes an open page a counted visitor, so
-        // "online now" reflects real people on the site instead of only accounts
-        // with a logged action. Nothing is stored on the visitor or persisted —
-        // the id lives in memory for this page view and expires on the server
-        // 45 s after the last poll (§9, §25, §34).
+        // This browser TAB's own random id: it makes an open page a counted
+        // visitor, so "online now" reflects real people on the site instead of
+        // only accounts with a logged action. The id is kept in sessionStorage,
+        // which is scoped to one browser tab and one origin — so navigating the
+        // nav tabs keeps ONE id and the count stays flat, while a genuinely new
+        // tab is a genuinely new open page and counts once (owner, 2026-12-19:
+        // "each time i click tab the user counter goes up"). A fresh id per page
+        // load inflated the figure by one per click until it aged out. Nothing
+        // personal is stored — a random hex string with no name, address,
+        // cookie or IP — and the server forgets it 45 s after the last poll
+        // (§9, §25, §34).
+        var LIVE_TAB_KEY = 'hk_live_tab_id';
         var tabId = '';
-        try {
-          var buf = new Uint8Array(9);
-          if (window.crypto && window.crypto.getRandomValues) window.crypto.getRandomValues(buf);
-          else for (var bi = 0; bi < buf.length; bi++) buf[bi] = Math.floor(Math.random() * 256);
-          tabId = Array.prototype.map.call(buf, function (b) { return ('0' + b.toString(16)).slice(-2); }).join('');
-        } catch (e) { tabId = ''; }
+        try { tabId = String(sessionStorage.getItem(LIVE_TAB_KEY) || ''); } catch (e) { tabId = ''; }
+        if (!/^[A-Za-z0-9_-]{6,64}$/.test(tabId)) {
+          try {
+            var buf = new Uint8Array(9);
+            if (window.crypto && window.crypto.getRandomValues) window.crypto.getRandomValues(buf);
+            else for (var bi = 0; bi < buf.length; bi++) buf[bi] = Math.floor(Math.random() * 256);
+            tabId = Array.prototype.map.call(buf, function (b) { return ('0' + b.toString(16)).slice(-2); }).join('');
+            sessionStorage.setItem(LIVE_TAB_KEY, tabId);
+          } catch (e) { tabId = ''; }
+        }
 
         function load() {
           try {
