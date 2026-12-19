@@ -93,3 +93,9 @@ outputs/abel-sessions/
 # (server/src/winnerWatchScheduler.js, 30 min), so they are state, not source.
 # The append-only record is data/winner-watch/ (covered by `data/`).
 outputs/winner-watch-*.md
+
+# Scratch patch/screenshot dirs (may hold client-view captures and PII) — never source.
+/.tmp-patch/
+
+# Generated images written by the app's image tools, not source.
+/outputs/images/
