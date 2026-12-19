@@ -2906,7 +2906,14 @@ app.post('/api/stripe/webhook', express.raw({ type: 'application/json' }), (req,
                 // The first invoice is a sale, not a renewal — it carries the
                 // same description the checkout branch writes so the two can
                 // never be counted as separate revenue.
-                const paymentDescription = isInitialInvoice ? 'Stripe checkout' : 'Stripe renewal';
+                // An invoice the owner raised by hand from /admin/billing is
+                // neither a sale nor a scheduled renewal: it is a manual charge
+                // and is labelled as one, so the renewal count and the revenue
+                // line stay truthful (§10, §13, §59).
+                const isManualCharge = invoice.billing_reason === 'manual'
+                  && Boolean(invoice.metadata && invoice.metadata.admin_manual_charge === 'true');
+                const paymentDescription = isInitialInvoice ? 'Stripe checkout'
+                  : (isManualCharge ? 'Manual charge' : 'Stripe renewal');
                 const inserted = alreadyRecorded ? { changes: 0 } : db.prepare(`INSERT INTO payments (id, user_id, amount, currency, plan, billing_cycle, status, payment_method, provider_id, description, metadata, completed_at)
                   SELECT ?, ?, ?, ?, ?, ?, 'completed', 'stripe', ?, '${paymentDescription}', ?, unixepoch()
                   WHERE NOT EXISTS (SELECT 1 FROM payments WHERE provider_id = ?)`)
@@ -2918,21 +2925,22 @@ app.post('/api/stripe/webhook', express.raw({ type: 'application/json' }), (req,
                       stripe_customer_id: invoice.customer || null,
                       stripe_amount_cents: invoice.amount_paid || 0,
                       email: user?.email || '',
-                      kind: isInitialInvoice ? 'checkout' : 'renewal',
+                      kind: isInitialInvoice ? 'checkout' : (isManualCharge ? 'manual' : 'renewal'),
                       billing_reason: invoice.billing_reason || null,
                       paid_at: new Date().toISOString(),
                     }), invoice.id);
                 if (inserted.changes === 1) {
                   const amountText = `${(invoice.currency || 'usd').toUpperCase()} ${((invoice.amount_paid || 0) / 100).toFixed(2)}`;
-                  const kindLabel = isInitialInvoice ? 'new subscription' : 'renewal';
+                  const kindLabel = isInitialInvoice ? 'new subscription' : (isManualCharge ? 'manual charge' : 'renewal');
                   logStripeEvent(db, {
                     eventId: event.id, eventType: event.type,
-                    outcome: isInitialInvoice ? 'initial-invoice-recorded' : 'renewal-paid',
+                    outcome: isInitialInvoice ? 'initial-invoice-recorded'
+                      : (isManualCharge ? 'manual-charge-paid' : 'renewal-paid'),
                     userId: ownerId, plan: sub?.plan || user?.plan || 'unknown',
                     amountCents: invoice.amount_paid || 0,
                     message: `${kindLabel} ${amountText} on invoice ${invoice.id}`,
                   });
-                  notifPush(`💰 ${isInitialInvoice ? 'New subscription' : 'Renewal'} ${amountText} · ${sub?.plan || user?.plan || ''} · ${user?.email || user?.username || ownerId}`, { type: 'notify', priority: 'high', source: 'stripe' });
+                  notifPush(`💰 ${isInitialInvoice ? 'New subscription' : (isManualCharge ? 'Manual charge' : 'Renewal')} ${amountText} · ${sub?.plan || user?.plan || ''} · ${user?.email || user?.username || ownerId}`, { type: 'notify', priority: 'high', source: 'stripe' });
                   await telegramBots.sendPaymentAlert([
                     `Amount: *${amountText}* (${kindLabel})`,
                     `Plan: ${sub?.plan || user?.plan || 'unknown'} (${sub?.billing_cycle || 'monthly'})`,
@@ -11284,6 +11292,137 @@ app.post('/api/admin/billing/reconcile', express.json({ limit: '4kb' }), require
   } catch (err) {
     console.error('[billing] reconcile failed:', err.message);
     res.status(500).json({ error: 'reconcile unavailable', detail: err.message });
+  }
+});
+
+// Charge a card on demand (owner 2026-12-19: "add charge button in admin to
+// manually charge if needed"). Owner-only, and a dry run unless the caller
+// sends `confirm: true` with the amount it just showed: a stray request or a
+// page load can never move money (§10, §13).
+//
+// It raises a real Stripe invoice and pays it with the customer's card on
+// file, so `invoice.payment_succeeded` records it here exactly like any other
+// payment — no parallel ledger, and the row is labelled "Manual charge" rather
+// than counted as a renewal. Nothing here changes a plan, price, subscription
+// state or route (§19.3, §22.4, §26), and no key is ever printed (§9, §23).
+app.post('/api/admin/billing/charge', express.json({ limit: '8kb' }), requireOwner, async (req, res) => {
+  res.set('Cache-Control', 'no-store, no-cache, must-revalidate');
+  const body = req.body || {};
+  try {
+    const stripe = getStripe();
+    if (!stripe) return res.status(503).json({ error: 'Stripe is not configured on this server' });
+    const db = getDb();
+
+    // 1. Resolve the customer from what the owner named — never a guess.
+    let user = null;
+    if (body.userId) user = db.prepare('SELECT * FROM users WHERE id = ?').get(String(body.userId)) || null;
+    if (!user && body.email) user = db.prepare('SELECT * FROM users WHERE lower(email) = lower(?)').get(String(body.email)) || null;
+
+    let subscription = null;
+    let customerId = (user && user.stripe_customer_id) || null;
+    if (body.subscriptionId) {
+      subscription = await stripe.subscriptions.retrieve(String(body.subscriptionId));
+      const subCustomer = typeof subscription.customer === 'string'
+        ? subscription.customer : (subscription.customer && subscription.customer.id) || null;
+      if (customerId && subCustomer && customerId !== subCustomer) {
+        return res.status(400).json({ error: 'that subscription belongs to a different customer' });
+      }
+      customerId = customerId || subCustomer;
+    }
+    if (!customerId && body.email) {
+      const found = await stripe.customers.list({ email: String(body.email), limit: 1 });
+      customerId = (found.data[0] && found.data[0].id) || null;
+    }
+    if (!customerId) return res.status(400).json({ error: 'no Stripe customer for that account' });
+
+    const customer = await stripe.customers.retrieve(customerId);
+    if (!customer || customer.deleted) return res.status(400).json({ error: 'that Stripe customer was deleted' });
+
+    // 2. The amount is the owner's, defaulting to the plan's own price when a
+    //    subscription is named. Bounded so a typo cannot charge a card a
+    //    five-figure sum.
+    const price = subscription && subscription.items && subscription.items.data && subscription.items.data[0]
+      ? subscription.items.data[0].price : null;
+    let amountCents = Number.isFinite(Number(body.amountCents)) ? Math.round(Number(body.amountCents)) : null;
+    if (!amountCents && price && price.unit_amount) amountCents = price.unit_amount;
+    if (!amountCents) return res.status(400).json({ error: 'amountCents is required (there is no plan price to default to)' });
+    if (amountCents < 50 || amountCents > 1000000) {
+      return res.status(400).json({ error: 'amount must be between $0.50 and $10,000' });
+    }
+    const currency = String(body.currency || (price && price.currency) || 'usd').toLowerCase();
+    const description = String(body.description || '').trim().slice(0, 200)
+      || `Manual charge${subscription && subscription.metadata && subscription.metadata.planId ? ' · ' + subscription.metadata.planId : ''}`;
+
+    // The instrument Stripe would actually use, so the owner confirms against
+    // the real thing. The subscription's own saved method comes first — a
+    // subscription can carry one independently of the customer (the live one
+    // carries a Link wallet), and ignoring it would report "no card" on an
+    // account that pays every month. Read once, never stored, never logged.
+    const subPm = subscription ? subscription.default_payment_method : null;
+    const custPm = (customer.invoice_settings && customer.invoice_settings.default_payment_method)
+      || customer.default_source || null;
+    const pmRef = subPm || custPm || null;
+    const pmId = pmRef ? (typeof pmRef === 'string' ? pmRef : pmRef.id) : null;
+    let cardLine = null;
+    if (pmId) {
+      try {
+        const pm = await stripe.paymentMethods.retrieve(pmId);
+        if (pm.card) cardLine = `${pm.card.brand} ····${pm.card.last4} exp ${pm.card.exp_month}/${pm.card.exp_year}`;
+        else cardLine = pm.type === 'link' ? 'Link saved payment method' : `${pm.type} payment method`;
+      } catch (_) { cardLine = null; }
+    }
+
+    if (body.confirm !== true) {
+      return res.json({
+        ok: true, dryRun: true, customerId,
+        email: (user && user.email) || customer.email || null,
+        amountCents, currency, description,
+        card: cardLine, hasCard: Boolean(pmId),
+        subscriptionId: subscription ? subscription.id : null,
+      });
+    }
+    if (!pmId) return res.status(400).json({ error: 'that customer has no card on file — nothing was charged' });
+
+    // 3. A real invoice, paid now. The idempotency key makes a double-click or
+    //    a retried request land once, not twice.
+    const key = String(body.idempotencyKey || '').trim().slice(0, 100)
+      || `manual-${customerId}-${amountCents}-${Date.now()}`;
+    // The invoice is created first and the line is attached to it by id, so
+    // the charge can never be swept into the customer's next scheduled
+    // subscription invoice instead of being collected now.
+    const invoice = await stripe.invoices.create({
+      customer: customerId, collection_method: 'charge_automatically', auto_advance: false,
+      description, metadata: { admin_manual_charge: 'true', admin_note: description },
+    }, { idempotencyKey: `${key}:invoice` });
+    await stripe.invoiceItems.create({
+      customer: customerId, invoice: invoice.id, amount: amountCents, currency, description,
+      metadata: { admin_manual_charge: 'true' },
+    }, { idempotencyKey: `${key}:item` });
+    await stripe.invoices.finalizeInvoice(invoice.id, {}, { idempotencyKey: `${key}:finalize` });
+    let paid;
+    try {
+      // The saved method is named explicitly: a standalone invoice does not
+      // inherit a subscription's method on its own.
+      paid = await stripe.invoices.pay(invoice.id, { payment_method: pmId }, { idempotencyKey: `${key}:pay` });
+    } catch (payErr) {
+      // A declined card is reported as a decline — with the invoice it left
+      // open — never as a success (§10, §13).
+      console.error(`[billing] manual charge declined on ${customerId} · invoice ${invoice.id}: ${payErr.message}`);
+      return res.status(402).json({
+        error: 'the card was declined', detail: payErr.message,
+        invoiceId: invoice.id, amountCents, currency, card: cardLine,
+        email: (user && user.email) || customer.email || null,
+      });
+    }
+    console.log(`[billing] manual charge ${(amountCents / 100).toFixed(2)} ${currency.toUpperCase()} on ${customerId} · invoice ${invoice.id} · ${paid.status}`);
+    return res.json({
+      ok: true, charged: paid.status === 'paid', status: paid.status,
+      invoiceId: invoice.id, amountCents, currency,
+      card: cardLine, email: (user && user.email) || customer.email || null,
+    });
+  } catch (err) {
+    console.error('[billing] manual charge failed:', err.message);
+    return res.status(500).json({ error: 'charge failed', detail: err.message });
   }
 });
 

@@ -33,6 +33,8 @@ import Layout from '../../layouts/Layout.astro';
     .bl-btn.primary{background:#7c3aed;border-color:#7c3aed;color:#fff;}
     .bl-btn.primary:hover{background:#8b4df0;}
     .bl-btn[disabled]{opacity:.55;cursor:default;}
+    .bl-btn.sm{min-height:38px;padding:8px 12px;font-size:11.5px;border-radius:8px;gap:5px;}
+    .bl-act{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px;}
     .bl-stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,150px),1fr));gap:10px;margin-top:20px;}
     .bl-stat{background:#111118;border:1px solid #1e1e2e;border-radius:12px;padding:13px 14px;min-width:0;}
     .bl-stat b{display:block;font:800 25px/1.05 ui-monospace,SFMono-Regular,Menlo,monospace;color:#f1f5f9;font-variant-numeric:tabular-nums;overflow-wrap:anywhere;}
@@ -77,6 +79,8 @@ import Layout from '../../layouts/Layout.astro';
     }
     @media (max-width:480px){
       .bl-wrap{padding-left:20px;padding-right:20px;}
+      .bl-btn.sm{min-height:44px;font-size:12px;}
+      .bl-act .bl-btn{flex:1 1 auto;}
     }
   </style>
 
@@ -95,6 +99,7 @@ import Layout from '../../layouts/Layout.astro';
       <div class="bl-actions">
         <button type="button" class="bl-btn primary" id="bl-refresh">↻ Refresh</button>
         <button type="button" class="bl-btn" id="bl-repair">⟳ Repair mirror</button>
+        <button type="button" class="bl-btn" id="bl-charge-any">💳 Charge a card…</button>
       </div>
     </header>
 
@@ -221,7 +226,17 @@ import Layout from '../../layouts/Layout.astro';
             + '<div class="bl-cell bl-when">' + nextLine + '</div>'
             + '<div class="bl-cell bl-when"><b>' + (s.recent && s.recent.renewals && s.recent.renewals.length ? num(s.recent.renewals.length) + ' renewal' + (s.recent.renewals.length === 1 ? '' : 's') : 'none recorded')
             + '</b><em>' + esc(s.recent && s.recent.lastPaidAt ? 'last payment ' + when(s.recent.lastPaidAt) : 'no payment on record')
-            + (s.recent && s.recent.failed ? ' · ' + num(s.recent.failed) + ' failed' : '') + '</em></div>'
+            + (s.recent && s.recent.failed ? ' · ' + num(s.recent.failed) + ' failed' : '') + '</em>'
+            // A charge on this customer's own card, raised by hand. The
+            // button carries only what the owner can already see on the row;
+            // the amount is never assumed, it is asked for and previewed.
+            + '<div class="bl-act"><button type="button" class="bl-btn sm bl-charge"'
+            + ' data-email="' + esc(s.email || '') + '"'
+            + ' data-user="' + esc(s.userId == null ? '' : s.userId) + '"'
+            + ' data-sub="' + esc(s.providerSubId || '') + '"'
+            + ' data-amt="' + (s.amount != null ? Math.round(Number(s.amount) * 100) : '') + '"'
+            + ' data-currency="' + esc(s.currency || 'usd') + '">💳 Charge now…</button></div>'
+            + '</div>'
             + '</div>';
         });
         subsEl.innerHTML = html;
@@ -376,6 +391,115 @@ import Layout from '../../layouts/Layout.astro';
           btn.disabled = false;
         }
       }
+
+      // Charge a card by hand. Nothing is charged until the owner has seen
+      // Stripe's answer about which card and how much, and confirmed it: the
+      // first request is a dry run, the second carries `confirm: true` — so a
+      // misclick, a reload or a stale tab cannot move money (§10, §13).
+      async function charge(prefill) {
+        if (!token) {
+          metaEl.className = 'bl-meta bad';
+          metaEl.textContent = 'owner sign-in required';
+          return;
+        }
+        var email = (prefill && prefill.email) || '';
+        if (!email) {
+          email = window.prompt('Charge which account? Enter the customer email:', '');
+          if (!email) return;
+        }
+        email = String(email).trim();
+        if (!email) return;
+
+        var defaultAmt = prefill && prefill.amountCents ? (prefill.amountCents / 100).toFixed(2) : '';
+        var amtIn = window.prompt(
+          'Amount to charge ' + email + ' (in dollars, e.g. 249 or 12.50):',
+          defaultAmt
+        );
+        if (amtIn == null) return;
+        var dollars = Number(String(amtIn).replace(/[$,]/g, '').trim());
+        if (!isFinite(dollars) || dollars <= 0) {
+          metaEl.className = 'bl-meta bad';
+          metaEl.textContent = 'that amount is not a number — nothing was charged';
+          return;
+        }
+        var amountCents = Math.round(dollars * 100);
+
+        var payload = { email: email, amountCents: amountCents };
+        if (prefill && prefill.subscriptionId) payload.subscriptionId = prefill.subscriptionId;
+        if (prefill && prefill.currency) payload.currency = prefill.currency;
+
+        metaEl.className = 'bl-meta';
+        metaEl.textContent = 'Checking the card on Stripe (no charge yet)…';
+        try {
+          var r = await fetch('/api/admin/billing/charge', {
+            method: 'POST',
+            headers: { 'content-type': 'application/json', 'x-api-key': token },
+            cache: 'no-store',
+            body: JSON.stringify(payload)
+          });
+          if (r.status === 404) {
+            metaEl.className = 'bl-meta bad';
+            metaEl.textContent = '/api/admin/billing/charge is not on the running server yet (restart pending, §45)';
+            return;
+          }
+          var d = await r.json().catch(function () { return {}; });
+          if (!r.ok) throw new Error(d.error || ('HTTP ' + r.status));
+
+          var cardLine = d.card ? ('Card: ' + d.card) : (d.hasCard ? 'Card: on file (details unreadable)' : 'Card: NONE on file');
+          var go = window.confirm(
+            'Charge ' + (d.email || email) + '\n\n'
+            + 'Amount: ' + money(d.amountCents, d.currency) + '\n'
+            + cardLine + '\n'
+            + 'Reason: ' + (d.description || 'Manual charge') + '\n\n'
+            + 'This charges the card now. Continue?'
+          );
+          if (!go) {
+            metaEl.className = 'bl-meta';
+            metaEl.textContent = 'nothing charged — you cancelled the confirmation';
+            return;
+          }
+
+          payload.confirm = true;
+          // One key per confirmed attempt, so a double-click or a retried
+          // request lands once, not twice.
+          payload.idempotencyKey = 'manual-' + Date.now() + '-' + Math.random().toString(36).slice(2, 8);
+          metaEl.textContent = 'Charging ' + money(d.amountCents, d.currency) + '…';
+          var w = await fetch('/api/admin/billing/charge', {
+            method: 'POST',
+            headers: { 'content-type': 'application/json', 'x-api-key': token },
+            cache: 'no-store',
+            body: JSON.stringify(payload)
+          });
+          var wd = await w.json().catch(function () { return {}; });
+          if (w.status === 402) {
+            metaEl.className = 'bl-meta bad';
+            metaEl.textContent = 'card declined — nothing was collected' + (wd.invoiceId ? ' · invoice ' + wd.invoiceId + ' left open on Stripe' : '');
+            return;
+          }
+          if (!w.ok) throw new Error(wd.error || ('HTTP ' + w.status));
+          metaEl.className = 'bl-meta good';
+          metaEl.textContent = (wd.charged ? 'charged ' : 'charge returned ') + money(wd.amountCents, wd.currency)
+            + ' · ' + (wd.card || 'card on file') + ' · invoice ' + (wd.invoiceId || '—');
+          await load();
+        } catch (e) {
+          metaEl.className = 'bl-meta bad';
+          metaEl.textContent = 'charge failed: ' + ((e && e.message) || 'unknown error');
+        }
+      }
+
+      // Delegated, so the button works on rows rendered after the first read.
+      subsEl.addEventListener('click', function (ev) {
+        var btn = ev.target && ev.target.closest ? ev.target.closest('.bl-charge') : null;
+        if (!btn) return;
+        charge({
+          email: btn.getAttribute('data-email') || '',
+          userId: btn.getAttribute('data-user') || '',
+          subscriptionId: btn.getAttribute('data-sub') || '',
+          amountCents: Number(btn.getAttribute('data-amt')) || null,
+          currency: btn.getAttribute('data-currency') || 'usd'
+        });
+      });
+      $('bl-charge-any').addEventListener('click', function () { charge(null); });
 
       $('bl-refresh').addEventListener('click', load);
       $('bl-repair').addEventListener('click', repair);
