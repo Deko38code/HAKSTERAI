@@ -12835,11 +12835,20 @@ function persistUserTurn(sessionId, provider, model, messages) {
 // user turns only — see persistUserTurn). Lets a Telegram conversation and a
 // website chat tab pointed at the same sessionId see each other's prompts.
 app.get('/api/sessions/:id/messages', (req, res) => {
-  const db = getDb();
-  const session = db.prepare('SELECT * FROM sessions WHERE id = ?').get(req.params.id);
-  if (!session) return res.status(404).json({ ok: false, error: 'Session not found' });
-  const messages = db.prepare('SELECT role, content, created_at, provider, model FROM messages WHERE session_id = ? ORDER BY created_at ASC').all(req.params.id);
-  res.json({ ok: true, session, messages });
+  // Always answer JSON (2026-12-19): a synchronous throw here fell through to
+  // Express's default handler, which emits an HTML error page — the browser's
+  // res.json() then failed with "JSON.parse: unexpected character at line 1
+  // column 1". Matches the /api/admin/skills house pattern.
+  try {
+    const db = getDb();
+    const session = db.prepare('SELECT * FROM sessions WHERE id = ?').get(req.params.id);
+    if (!session) return res.status(404).json({ ok: false, error: 'Session not found' });
+    const messages = db.prepare('SELECT role, content, created_at, provider, model FROM messages WHERE session_id = ? ORDER BY created_at ASC').all(req.params.id);
+    res.json({ ok: true, session, messages });
+  } catch (err) {
+    console.error('[session-messages] load failed:', err.message);
+    res.status(500).json({ ok: false, error: 'Could not load this conversation.' });
+  }
 });
 
 // ── Admin: Telegram message center — list bot conversations and reply from
@@ -12872,14 +12881,23 @@ app.put('/api/admin/skills', requireOwner, (req, res) => {
 });
 
 app.get('/api/admin/telegram/sessions', requireOwner, (_req, res) => {
-  const db = getDb();
-  const sessions = db.prepare("SELECT * FROM sessions WHERE id LIKE 'telegram-%' ORDER BY updated_at DESC LIMIT 200").all();
-  const withPreview = sessions.map(s => {
-    const last = db.prepare('SELECT role, content, created_at FROM messages WHERE session_id = ? ORDER BY created_at DESC LIMIT 1').get(s.id);
-    const count = db.prepare('SELECT COUNT(*) as n FROM messages WHERE session_id = ?').get(s.id).n;
-    return { ...s, chatId: s.id.replace('telegram-', ''), lastMessage: last || null, messageCount: count };
-  });
-  res.json({ ok: true, sessions: withPreview });
+  // Always answer JSON (2026-12-19): this is the Bots page's first data call,
+  // and a synchronous DB throw used to reach the client as Express's HTML
+  // error page, surfacing as "JSON.parse: unexpected character at line 1
+  // column 1" in the panel instead of an error message.
+  try {
+    const db = getDb();
+    const sessions = db.prepare("SELECT * FROM sessions WHERE id LIKE 'telegram-%' ORDER BY updated_at DESC LIMIT 200").all();
+    const withPreview = sessions.map(s => {
+      const last = db.prepare('SELECT role, content, created_at FROM messages WHERE session_id = ? ORDER BY created_at DESC LIMIT 1').get(s.id);
+      const count = db.prepare('SELECT COUNT(*) as n FROM messages WHERE session_id = ?').get(s.id).n;
+      return { ...s, chatId: s.id.replace('telegram-', ''), lastMessage: last || null, messageCount: count };
+    });
+    res.json({ ok: true, sessions: withPreview });
+  } catch (err) {
+    console.error('[telegram-sessions] load failed:', err.message);
+    res.status(500).json({ ok: false, error: 'Could not load bot conversations.' });
+  }
 });
 
 // POST /api/admin/telegram/send  { chatId, text }  — admin reply, via the
@@ -16681,6 +16699,21 @@ app.use('/miniforge', (req, res, next) => {
         // proxy does not cut a live build stream off at the default limit.
         signal: AbortSignal.timeout(pathname === '/api/build/stream' ? 600000 : 120000),
       });
+      // Never hand an HTML page back as an API answer (2026-12-19). Miniforge's
+      // SPA catch-all (app.get('/{*splat}')) answers any unmatched GET with
+      // public/index.html, so an owner-authenticated /api/* path that Miniforge
+      // does not route arrives here as 200 text/html — and the caller's
+      // res.json() dies with "JSON.parse: unexpected character at line 1
+      // column 1". Convert that one case into a readable JSON error so the UI
+      // can say what happened; every real JSON answer is untouched.
+      if (pathname.startsWith('/api/')) {
+        const upstreamType = String(upstream.headers.get('content-type') || '').toLowerCase();
+        if (upstreamType.includes('text/html')) {
+          try { await upstream.body.cancel(); } catch (_) {}
+          console.warn('[miniforge-proxy] non-JSON API answer for ' + pathname + ' (HTTP ' + upstream.status + ')');
+          return res.status(502).json({ error: 'Miniforge answered ' + pathname + ' with its app page instead of data. Nothing was saved; try again in a moment.' });
+        }
+      }
       res.status(upstream.status);
       upstream.headers.forEach((value, key) => {
         if (!['transfer-encoding', 'connection', 'content-length', 'content-encoding', 'access-control-allow-origin'].includes(key.toLowerCase())) res.setHeader(key, value);
