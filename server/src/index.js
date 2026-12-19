@@ -12267,6 +12267,38 @@ app.get('/api/crush-update', async (_req, res) => {
   }
 });
 
+// Live visitor presence for the activity strip (owner, 2026-12-19: "more
+// online users to attract users"). The ticker on every page sends its own random
+// tab id with each 8 s poll; a tab that stops polling drops out after 45 s. This
+// is a measured count of real open pages — never a padded or synthesised figure —
+// and no name, address, cookie or IP is stored: just an in-memory id and a
+// timestamp that expire on their own (§10, §13, §25, §34).
+const liveTabs = new Map(); // tab id -> last seen (unix seconds)
+const LIVE_TAB_WINDOW = 45;
+const LIVE_TAB_MAX = 5000;
+function touchLiveTab(id) {
+  const key = String(id || '').slice(0, 64);
+  if (!/^[A-Za-z0-9_-]{6,64}$/.test(key)) return;
+  const now = Math.floor(Date.now() / 1000);
+  liveTabs.set(key, now);
+  if (liveTabs.size > LIVE_TAB_MAX) {
+    for (const [k, ts] of liveTabs) if (now - ts > LIVE_TAB_WINDOW) liveTabs.delete(k);
+    // Still over the cap (every entry fresh): drop the oldest ids so a flood can
+    // never grow this map without bound. It is a display counter, not a log.
+    if (liveTabs.size > LIVE_TAB_MAX) {
+      for (const k of liveTabs.keys()) { if (liveTabs.size <= LIVE_TAB_MAX) break; liveTabs.delete(k); }
+    }
+  }
+}
+function liveTabCount() {
+  const now = Math.floor(Date.now() / 1000);
+  let n = 0;
+  for (const [k, ts] of liveTabs) {
+    if (now - ts <= LIVE_TAB_WINDOW) n++; else liveTabs.delete(k);
+  }
+  return n;
+}
+
 // First initial only, for the public signup ticker: "J•••". Keeps the
 // event visible without publishing a name, handle or address (§25, §34).
 function publicInitial(name) {
@@ -12275,7 +12307,10 @@ function publicInitial(name) {
   return s.charAt(0).toUpperCase() + '•••';
 }
 
-app.get('/api/stats', (_req, res) => {
+app.get('/api/stats', (req, res) => {
+  // The strip's own poll registers this tab, so an open page is a real visitor.
+  try { if (req.query && req.query.b) touchLiveTab(req.query.b); } catch (_) {}
+  res.set('Cache-Control', 'no-store');
   const db = getDb();
   const totalRequests = db.prepare(`SELECT COUNT(*) as count FROM requests`).get().count;
   const totalTokens = db.prepare(`SELECT SUM(input_tokens + output_tokens) as total FROM requests`).get().total || 0;
@@ -12324,10 +12359,15 @@ app.get('/api/stats', (_req, res) => {
     // signed-in session the activity log has not written a row for yet.
     let cliAttached = 0;
     try { if (serverBuild.status().cliAttached) cliAttached = 1; } catch (_) {}
+    // Signed-in accounts and open page tabs are two measured populations; "now"
+    // takes the larger of them plus a live CLI attach, so it is a floor that is
+    // never larger than what was actually observed (§10, §13).
+    const tabs = liveTabCount();
     online = {
-      now: Math.max(Number(row.now5m) || 0, cliAttached),
+      now: Math.max(Number(row.now5m) || 0, cliAttached, tabs),
       last15m: Math.max(Number(row.now15m) || 0, cliAttached),
       lastHour: Math.max(Number(row.hour1) || 0, cliAttached),
+      tabs,
     };
   } catch (e) {
     console.error('[stats] presence counter failed:', e.message);

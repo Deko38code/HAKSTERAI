@@ -29,10 +29,10 @@
         .hk-ticker-live{flex:none;display:flex;align-items:center;gap:6px;padding-right:14px;border-right:1px solid rgba(30,30,46,.9);white-space:nowrap}
         .hk-ticker-dot{width:7px;height:7px;flex:none;border-radius:50%;background:#00ff41;animation:hkTickPulse 2.2s infinite}
         @keyframes hkTickPulse{0%{box-shadow:0 0 0 0 rgba(0,255,65,.55)}70%{box-shadow:0 0 0 7px rgba(0,255,65,0)}100%{box-shadow:0 0 0 0 rgba(0,255,65,0)}}
-        #hk-ticker-online{color:#00ff41;font-weight:800;letter-spacing:0;font-size:12px}
+        #hk-ticker-online{color:#00ff41;font-weight:800;letter-spacing:0;font-size:12.5px;text-shadow:0 0 12px rgba(0,255,65,.55)}
         .hk-ticker-online-lbl{color:#8b95a7;font-size:10px;letter-spacing:.08em;text-transform:uppercase}
         .hk-ticker-signups{display:flex;align-items:center;gap:6px;white-space:nowrap}
-        #hk-ticker-signups{color:#c084fc;font-weight:800;letter-spacing:0;font-size:12px}
+        #hk-ticker-signups{color:#c084fc;font-weight:800;letter-spacing:0;font-size:12.5px;text-shadow:0 0 12px rgba(192,132,252,.4)}
         .hk-ticker-sep{color:#3f4757;font-weight:700}
         .hk-ticker-viewport{position:relative;flex:1 1 auto;min-width:0;overflow:hidden;height:100%;-webkit-mask-image:linear-gradient(90deg,transparent,#000 18px,#000 calc(100% - 24px),transparent);mask-image:linear-gradient(90deg,transparent,#000 18px,#000 calc(100% - 24px),transparent)}
         .hk-ticker-track{position:absolute;left:0;top:0;height:100%;display:flex;align-items:center;will-change:transform;transform:translate3d(0,0,0)}
@@ -224,6 +224,9 @@
           if (!s || typeof s !== 'object') return;
           var hasOnline = !!(s.online && typeof s.online.now === 'number');
           if (!hasOnline && !(s.totalRequests > 0)) return;
+          // Unhide BEFORE the first rebuild: a display:none bar measures 0 px,
+          // so building the marquee while hidden leaves it stuck on one copy.
+          if (!shown) { bar.hidden = false; shown = true; publishHeight(); }
           if (hasOnline) {
             setNum(onlineEl, s.online.now, fmt);
             if (onlineLbl) onlineLbl.textContent = 'online now';
@@ -238,13 +241,29 @@
           var items = makeItems(s);
           if (!items.length) return;
           var sig = items.map(function (it) { return it[0] + it[1] + it[2] + (it[3] || ''); }).join('|');
-          if (!shown || sig !== lastSig) { lastSig = sig; rebuild(items); }
-          if (!shown) { bar.hidden = false; shown = true; publishHeight(); }
+          if (sig !== lastSig) { lastSig = sig; rebuild(items); }
         }
+
+        // This tab's own random id: it makes an open page a counted visitor, so
+        // "online now" reflects real people on the site instead of only accounts
+        // with a logged action. Nothing is stored on the visitor or persisted —
+        // the id lives in memory for this page view and expires on the server
+        // 45 s after the last poll (§9, §25, §34).
+        var tabId = '';
+        try {
+          var buf = new Uint8Array(9);
+          if (window.crypto && window.crypto.getRandomValues) window.crypto.getRandomValues(buf);
+          else for (var bi = 0; bi < buf.length; bi++) buf[bi] = Math.floor(Math.random() * 256);
+          tabId = Array.prototype.map.call(buf, function (b) { return ('0' + b.toString(16)).slice(-2); }).join('');
+        } catch (e) { tabId = ''; }
 
         function load() {
           try {
-            fetch('/api/stats', { headers: { accept: 'application/json' }, credentials: 'omit' })
+            fetch('/api/stats' + (tabId ? '?b=' + tabId : ''), {
+              headers: { accept: 'application/json' },
+              credentials: 'omit',
+              cache: 'no-store'
+            })
               .then(function (r) { return r.ok ? r.json() : null; })
               .then(paint)
               .catch(function () {});
