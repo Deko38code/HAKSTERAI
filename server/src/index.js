@@ -11162,6 +11162,75 @@ app.get('/api/admin/stripe-webhook-log', requireOwner, (req, res) => {
   }
 });
 
+// ── Recurring billing: is the card actually going to be charged? ──
+// 2026-12-19 (owner): "make sure haksterai.com payments are charging cards
+// monthy ... it works when sighning up but fails to charge user again at the
+// correct time we need to build that part into our admin sys".
+//
+// Stripe charges a subscription on its own schedule; the webhook handlers only
+// record what it did. So this reads the truth from Stripe (subscription status,
+// item-level period, and a preview of the next charge) and shows it beside this
+// box's own mirror and ledger. Owner-only, read-only, and it never prints a key
+// or a signing secret (§9, §23, §31, §52).
+app.get('/api/admin/billing/subscriptions', requireOwner, async (req, res) => {
+  res.set('Cache-Control', 'no-store, no-cache, must-revalidate');
+  try {
+    const billing = require('./billingReconcile');
+    const stripe = getStripe();
+    if (!stripe) return res.status(503).json({ error: 'Stripe is not configured on this server' });
+    const db = getDb();
+    const snap = await billing.snapshot({ db, stripe });
+
+    // The ledger this box owns: every renewal it ever recorded, and every failed
+    // charge. `renewals.total === 0` is the honest answer to "has a card ever
+    // been charged on schedule?" — not an inference from an active status.
+    let ledger = { renewals: [], failures: [], totals: { renewals: 0, renewedCents: 0, failures: 0, lastRenewalAt: null } };
+    try {
+      const renewals = db.prepare(`SELECT p.id, p.user_id, u.email AS user_email, p.amount, p.currency, p.completed_at
+        FROM payments p LEFT JOIN users u ON u.id = p.user_id
+        WHERE p.description = 'Stripe renewal' ORDER BY p.completed_at DESC LIMIT 25`).all();
+      const failures = db.prepare(`SELECT event_id, event_type, outcome, user_id, plan, amount_cents, message, created_at
+        FROM stripe_webhook_events WHERE outcome IN ('payment-failed','acknowledged-failure')
+        ORDER BY created_at DESC LIMIT 25`).all();
+      const now = Math.floor(Date.now() / 1000);
+      ledger = {
+        renewals: renewals.map(r => ({ ...r, at: r.completed_at ? new Date(r.completed_at * 1000).toISOString() : null })),
+        failures: failures.map(f => ({ ...f, createdAt: f.created_at ? new Date(f.created_at * 1000).toISOString() : null, secondsAgo: f.created_at ? Math.max(0, now - Number(f.created_at)) : null })),
+        totals: {
+          renewals: renewals.length,
+          renewedCents: renewals.reduce((n, r) => n + Number(r.amount || 0), 0),
+          failures: failures.length,
+          lastRenewalAt: renewals.length && renewals[0].completed_at ? new Date(renewals[0].completed_at * 1000).toISOString() : null,
+        },
+      };
+    } catch (err) {
+      ledger.error = err.message; // reported, never guessed
+    }
+    res.json({ ...snap, ledger });
+  } catch (err) {
+    console.error('[billing] snapshot failed:', err.message);
+    res.status(500).json({ error: 'billing snapshot unavailable', detail: err.message });
+  }
+});
+
+// Repair the local mirror from Stripe. Dry run unless the caller explicitly
+// asks for a write, so a page load or a stray POST can never change rows.
+app.post('/api/admin/billing/reconcile', express.json({ limit: '4kb' }), requireOwner, async (req, res) => {
+  res.set('Cache-Control', 'no-store, no-cache, must-revalidate');
+  try {
+    const billing = require('./billingReconcile');
+    const stripe = getStripe();
+    if (!stripe) return res.status(503).json({ error: 'Stripe is not configured on this server' });
+    const apply = req.body && req.body.apply === true;
+    const result = await billing.reconcile({ db: getDb(), stripe, dryRun: !apply });
+    if (apply && result.drift) console.log(`[billing] reconciled ${result.changes.filter(c => c.action === 'updated').length} subscription row(s) from Stripe`);
+    res.json(result);
+  } catch (err) {
+    console.error('[billing] reconcile failed:', err.message);
+    res.status(500).json({ error: 'reconcile unavailable', detail: err.message });
+  }
+});
+
 app.get('/api/admin/ip-guard', requireOwner, (req, res) => {
   res.set('Cache-Control', 'no-store, no-cache, must-revalidate');
   try {
@@ -12173,7 +12242,51 @@ app.get('/api/stats', (_req, res) => {
     `SELECT provider, COUNT(*) as requests, SUM(input_tokens) as inputTokens, SUM(output_tokens) as outputTokens, SUM(cost) as cost FROM requests GROUP BY provider`
   ).all();
 
-  res.json({ totalRequests, totalTokens, totalCost, byProvider });
+  // Public platform counters for the site's activity strip (owner, 2026-12-19:
+  // "the banner dosent show signups and users online"). Counts only — never an
+  // email, username, id or IP reaches this anonymous endpoint (§9, §25, §34).
+  // Each block is guarded so a missing table can never take the request figures
+  // down with it, and a real zero is reported as zero, never padded (§10, §13).
+  const nowSec = Math.floor(Date.now() / 1000);
+  let users = null;
+  let online = null;
+  try {
+    const row = db.prepare(
+      `SELECT COUNT(*) AS total,
+              SUM(CASE WHEN created_at >= ? THEN 1 ELSE 0 END) AS signups24h,
+              SUM(CASE WHEN created_at >= ? THEN 1 ELSE 0 END) AS signups7d
+         FROM users
+        WHERE COALESCE(email, '') <> ''
+          AND lower(email) NOT LIKE '%@hakster.ai'
+          AND lower(email) NOT LIKE '%@haksterai.com'`
+    ).get(nowSec - 86400, nowSec - 604800) || {};
+    users = {
+      total: Number(row.total) || 0,
+      signups24h: Number(row.signups24h) || 0,
+      signups7d: Number(row.signups7d) || 0,
+    };
+  } catch (e) {
+    console.error('[stats] user counters failed:', e.message);
+  }
+  try {
+    const row = db.prepare(
+      `SELECT COUNT(DISTINCT CASE WHEN created_at >= ? THEN user_id END) AS now15m,
+              COUNT(DISTINCT CASE WHEN created_at >= ? THEN user_id END) AS hour1
+         FROM user_activity`
+    ).get(nowSec - 900, nowSec - 3600) || {};
+    // A CLI that is polling /api/tui/status inside its attach window is a live
+    // signed-in session the activity log has not written a row for yet.
+    let cliAttached = 0;
+    try { if (serverBuild.status().cliAttached) cliAttached = 1; } catch (_) {}
+    online = {
+      now: Math.max(Number(row.now15m) || 0, cliAttached),
+      lastHour: Math.max(Number(row.hour1) || 0, cliAttached),
+    };
+  } catch (e) {
+    console.error('[stats] presence counter failed:', e.message);
+  }
+
+  res.json({ totalRequests, totalTokens, totalCost, byProvider, users, online });
 });
 
 // ── Users, Logs & Audit API ────────────────────────────────────────
@@ -16603,6 +16716,11 @@ const ADMIN_PAGES = {
   // 2026-12-06 (owner): "add to admin" — the build-notes email list. Owner-only
   // like every page in this map; the public signup form is a separate page.
   leads: 'admin/leads/index.html',
+  // 2026-12-19 (owner): "make sure haksterai.com payments are charging cards
+  // monthy ... build that part into our admin sys". The recurring-billing page:
+  // Stripe's live subscription state beside this box's mirror, plus this box's
+  // own renewal ledger. Owner-only like every page in this map.
+  billing: 'admin/billing/index.html',
 };
 app.get('/api/admin/page/:page', requireOwner, (req, res) => {
   const page = String(req.params.page || '').toLowerCase();

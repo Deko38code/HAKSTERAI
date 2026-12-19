@@ -1,0 +1,386 @@
+---
+import Layout from '../../layouts/Layout.astro';
+// Recurring billing — owner only (2026-12-19).
+//
+// Why: owner, 2026-12-19 ("make sure haksterai.com payments are charging cards
+// monthy ... it works when sighning up but fails to charge user again at the
+// correct time we need to build that part into our admin sys").
+//
+// This page answers three questions and nothing else:
+//   1. Is this card actually going to be charged, and when?  (Stripe's own
+//      subscription status, item-level period, and an invoice preview.)
+//   2. Does this box agree with Stripe?                      (local mirror vs live)
+//   3. Has a scheduled renewal ever actually happened?      (this box's ledger)
+//
+// It is owner-gated by the server's own requireOwner check; there is no token in
+// a URL. Read-only: the repair action is a separate, explicit POST that is a dry
+// run unless the owner confirms, so loading the page can never write a row
+// (§10, §13, §25). No profit figure lives here — this is billing, not margin.
+---
+
+<Layout title="Admin — Billing | haksterAi">
+  <style is:global>
+    .bl-wrap{max-width:1180px;margin:0 auto;padding:26px max(20px,env(safe-area-inset-left,0px)) 92px;color:#e2e8f0;}
+    .bl-head{display:flex;flex-wrap:wrap;align-items:flex-end;justify-content:space-between;gap:12px;}
+    .bl-eyebrow{font:600 10.5px/1 ui-monospace,SFMono-Regular,Menlo,monospace;letter-spacing:.16em;text-transform:uppercase;color:#64748b;margin:0 0 8px;}
+    .bl-title{font-size:clamp(23px,4vw,32px);font-weight:800;letter-spacing:-.02em;margin:0;}
+    .bl-sub{max-width:82ch;color:#94a3b8;font-size:12.5px;line-height:1.6;margin:8px 0 0;}
+    .bl-sub a{color:#a78bfa;}
+    .bl-actions{display:flex;flex-wrap:wrap;gap:8px;}
+    .bl-btn{min-height:44px;display:inline-flex;align-items:center;justify-content:center;gap:7px;padding:10px 15px;border-radius:10px;border:1px solid #2a2a3d;background:#14141f;color:#e2e8f0;font:700 12.5px/1 ui-monospace,SFMono-Regular,Menlo,monospace;letter-spacing:.02em;cursor:pointer;text-decoration:none;}
+    .bl-btn:hover{border-color:#4b4b68;background:#1a1a28;}
+    .bl-btn:focus-visible{outline:2px solid #7c3aed;outline-offset:2px;}
+    .bl-btn.primary{background:#7c3aed;border-color:#7c3aed;color:#fff;}
+    .bl-btn.primary:hover{background:#8b4df0;}
+    .bl-btn[disabled]{opacity:.55;cursor:default;}
+    .bl-stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,150px),1fr));gap:10px;margin-top:20px;}
+    .bl-stat{background:#111118;border:1px solid #1e1e2e;border-radius:12px;padding:13px 14px;min-width:0;}
+    .bl-stat b{display:block;font:800 25px/1.05 ui-monospace,SFMono-Regular,Menlo,monospace;color:#f1f5f9;font-variant-numeric:tabular-nums;overflow-wrap:anywhere;}
+    .bl-stat span{display:block;margin-top:6px;font:600 9.5px/1.35 ui-monospace,monospace;letter-spacing:.11em;text-transform:uppercase;color:#64748b;}
+    .bl-stat.warn b{color:#fbbf24;}
+    .bl-stat.bad b{color:#fb7185;}
+    .bl-stat.good b{color:#4ade80;}
+    .bl-toolbar{display:flex;flex-wrap:wrap;gap:10px 14px;align-items:center;margin-top:22px;}
+    .bl-meta{font:500 11.5px/1.5 ui-monospace,monospace;color:#64748b;margin:0;}
+    .bl-meta.bad{color:#fb7185;}
+    .bl-meta.good{color:#4ade80;}
+    .bl-h2{margin:30px 0 0;font:700 13px/1.2 ui-monospace,monospace;letter-spacing:.1em;text-transform:uppercase;color:#94a3b8;}
+    .bl-list{display:flex;flex-direction:column;gap:7px;margin-top:12px;}
+    .bl-row{display:grid;grid-template-columns:minmax(0,2fr) minmax(0,1.15fr) minmax(0,1.35fr) minmax(0,1.35fr);gap:6px 14px;align-items:center;background:#0e0e16;border:1px solid #1b1b28;border-radius:10px;padding:11px 13px;min-width:0;text-align:left;color:inherit;font:inherit;}
+    .bl-row:hover{border-color:#343450;}
+    .bl-row.drift{border-color:#7c2d12;background:#150f0b;}
+    .bl-cell{min-width:0;overflow-wrap:anywhere;}
+    .bl-mail{font:700 13px/1.35 ui-monospace,SFMono-Regular,Menlo,monospace;color:#f1f5f9;}
+    .bl-mail small{display:block;font:500 10.5px/1.4 ui-monospace,monospace;color:#64748b;margin-top:3px;}
+    .bl-chips{display:flex;flex-wrap:wrap;gap:5px;margin-top:5px;}
+    .bl-chip{font:600 9.5px/1 ui-monospace,monospace;letter-spacing:.05em;padding:5px 7px;border-radius:5px;background:#171722;border:1px solid #262636;color:#94a3b8;white-space:nowrap;max-width:100%;overflow-wrap:anywhere;}
+    .bl-chip.ok{background:#052e16;border-color:#166534;color:#86efac;}
+    .bl-chip.warn{background:#3b2f05;border-color:#854d0e;color:#fcd34d;}
+    .bl-chip.bad{background:#3f0a12;border-color:#7f1d1d;color:#fda4af;}
+    .bl-chip.plan{background:#2e1065;border-color:#4c1d95;color:#c4b5fd;}
+    .bl-when{font:500 11px/1.5 ui-monospace,monospace;color:#94a3b8;}
+    .bl-when b{display:block;color:#e2e8f0;font:700 12px/1.4 ui-monospace,monospace;}
+    .bl-when em{font-style:normal;color:#64748b;font-size:10.5px;}
+    .bl-empty{padding:26px 4px;color:#94a3b8;font-size:13px;line-height:1.6;}
+    .bl-empty b{color:#e2e8f0;}
+    .bl-ep{display:grid;grid-template-columns:minmax(0,2.6fr) minmax(0,1fr) minmax(0,1.2fr);gap:6px 14px;background:#0e0e16;border:1px solid #1b1b28;border-radius:10px;padding:11px 13px;min-width:0;}
+    .bl-ep.dup{border-color:#7f1d1d;background:#150b0d;}
+    .bl-ep small{display:block;font:500 10.5px/1.45 ui-monospace,monospace;color:#64748b;margin-top:4px;overflow-wrap:anywhere;}
+    .bl-foot{margin-top:28px;padding-top:16px;border-top:1px solid #1b1b28;color:#64748b;font:500 11.5px/1.6 ui-monospace,monospace;}
+    .bl-foot a{color:#a78bfa;}
+    .bl-foot code{color:#cbd5e1;}
+    @media (max-width:860px){
+      .bl-row{grid-template-columns:1fr;}
+      .bl-ep{grid-template-columns:1fr;}
+      .bl-head{align-items:stretch;}
+      .bl-actions .bl-btn{flex:1 1 150px;}
+    }
+    @media (max-width:480px){
+      .bl-wrap{padding-left:20px;padding-right:20px;}
+    }
+  </style>
+
+  <div class="bl-wrap">
+    <header class="bl-head">
+      <div>
+        <p class="bl-eyebrow">Owner only · recurring billing</p>
+        <h1 class="bl-title">Cards &amp; renewals</h1>
+        <p class="bl-sub">
+          Stripe charges a subscription on its own schedule — our webhooks only record what it did.
+          So this page reads the truth from Stripe (status, the billing period, and a preview of the
+          next charge) and shows it beside this box's own mirror and ledger. Read-only until you press
+          <b>Repair mirror</b> and confirm.
+        </p>
+      </div>
+      <div class="bl-actions">
+        <button type="button" class="bl-btn primary" id="bl-refresh">↻ Refresh</button>
+        <button type="button" class="bl-btn" id="bl-repair">⟳ Repair mirror</button>
+      </div>
+    </header>
+
+    <section class="bl-stats" aria-label="Billing totals">
+      <div class="bl-stat"><b id="bl-active">—</b><span>Active cards on file</span></div>
+      <div class="bl-stat" id="bl-sync-wrap"><b id="bl-sync">—</b><span>Out of sync with Stripe</span></div>
+      <div class="bl-stat"><b id="bl-renewals">—</b><span>Renewals recorded here</span></div>
+      <div class="bl-stat" id="bl-fail-wrap"><b id="bl-fail">—</b><span>Failed charges logged</span></div>
+      <div class="bl-stat"><b id="bl-next">—</b><span>Next charge in</span></div>
+    </section>
+
+    <div class="bl-toolbar">
+      <p class="bl-meta" id="bl-meta">Waiting for the first read…</p>
+    </div>
+
+    <h2 class="bl-h2">Subscriptions</h2>
+    <div class="bl-list" id="bl-subs" aria-live="polite">
+      <p class="bl-empty">Loading…</p>
+    </div>
+
+    <h2 class="bl-h2">Webhook destinations</h2>
+    <div class="bl-list" id="bl-eps" aria-live="polite">
+      <p class="bl-empty">Loading…</p>
+    </div>
+
+    <p class="bl-foot">
+      A renewal that this box never recorded is a mirror gap, not proof the card was not charged —
+      Stripe owns the schedule and this ledger only sees what reached us. Two destinations on one URL
+      deliver every event twice; which one to remove is your call, and nothing here changes it.
+      See <a href="/admin/stripe">/admin/stripe</a> for the raw webhook log.
+    </p>
+  </div>
+
+  <script>
+    (function () {
+      var token = '';
+      try { token = localStorage.getItem('hakster_google_token') || localStorage.getItem('hakster_api_key') || ''; } catch (e) {}
+
+      var $ = function (id) { return document.getElementById(id); };
+      var subsEl = $('bl-subs');
+      var epsEl = $('bl-eps');
+      var metaEl = $('bl-meta');
+      var inflight = false;
+      var lastSnapshot = null;
+
+      function esc(s) {
+        return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) {
+          return ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c];
+        });
+      }
+      function num(n) { return n == null ? '—' : Number(n).toLocaleString('en-US'); }
+      function money(cents, currency) {
+        if (cents == null) return '—';
+        var cur = String(currency || 'usd').toUpperCase();
+        try {
+          return new Intl.NumberFormat('en-US', { style: 'currency', currency: cur }).format(Number(cents) / 100);
+        } catch (e) { return (Number(cents) / 100).toFixed(2) + ' ' + cur; }
+      }
+      function when(iso) {
+        if (!iso) return '—';
+        var d = new Date(iso);
+        if (isNaN(d.getTime())) return String(iso);
+        return d.toLocaleString('en-US', { month: 'short', day: 'numeric', year: 'numeric', hour: '2-digit', minute: '2-digit' });
+      }
+      function days(iso) {
+        if (!iso) return null;
+        var d = new Date(iso);
+        if (isNaN(d.getTime())) return null;
+        return Math.round((d.getTime() - Date.now()) / 86400000);
+      }
+      function hostOf(url) {
+        try { return new URL(url).hostname; } catch (e) { return String(url || ''); }
+      }
+
+      function statusChip(local, stripeStatus, inSync) {
+        var label = esc(local || '—');
+        if (stripeStatus == null) return '<span class="bl-chip">' + label + ' · no Stripe match</span>';
+        if (inSync === false) {
+          return '<span class="bl-chip bad">' + label + ' here · ' + esc(stripeStatus) + ' on Stripe</span>';
+        }
+        return '<span class="bl-chip ok">' + label + ' · agrees with Stripe</span>';
+      }
+
+      function renderSubs(subs) {
+        if (!subs || !subs.length) {
+          subsEl.innerHTML = '<p class="bl-empty"><b>No subscription rows.</b> A subscription appears here once a checkout creates one.</p>';
+          return;
+        }
+        var html = '';
+        subs.forEach(function (s) {
+          var n = s.nextCharge || {};
+          var nextLine;
+          if (n.error) {
+            nextLine = '<b>preview failed</b><em>' + esc(n.error) + '</em>';
+          } else if (n.at) {
+            nextLine = '<b>' + esc(when(n.at)) + '</b><em>next charge · ' + esc(money(n.amount, n.currency)) + '</em>';
+          } else if (s.periodEnd && (s.localStatus === 'active' || s.localStatus === 'trialing')) {
+            nextLine = '<b>' + esc(when(s.periodEnd)) + '</b><em>period ends · preview not requested</em>';
+          } else {
+            nextLine = '<b>no scheduled charge</b><em>status ' + esc(s.localStatus || '—') + '</em>';
+          }
+          var d = days(n.at || s.periodEnd);
+          if (d != null && (s.localStatus === 'active' || s.localStatus === 'trialing')) {
+            nextLine += '<em>' + (d >= 0 ? 'in ' + d + ' day' + (d === 1 ? '' : 's') : Math.abs(d) + ' day' + (d === -1 ? '' : 's') + ' ago') + '</em>';
+          }
+
+          var priceShown = money(s.amount, s.currency);
+          var intervalShown = s.interval ? ('every ' + (s.intervalCount && s.intervalCount > 1 ? s.intervalCount + ' ' : '') + s.interval + (s.intervalCount > 1 ? 's' : '')) : '';
+          var mismatch = (s.amount != null && n.amount != null && Math.abs(Number(s.amount) - Number(n.amount)) > 0.004);
+
+          html += '<div class="bl-row' + (s.inSync === false ? ' drift' : '') + '">'
+            + '<div class="bl-cell bl-mail">' + esc(s.email || ('user ' + s.userId))
+            + '<small>' + esc(s.providerSubId || 'no Stripe subscription id') + '</small>'
+            + '<div class="bl-chips">'
+            + '<span class="bl-chip plan">' + esc(s.plan || '—') + '</span>'
+            + (intervalShown ? '<span class="bl-chip">' + esc(intervalShown) + '</span>' : '')
+            + (s.cancelAtPeriodEnd ? '<span class="bl-chip warn">cancels at period end</span>' : '')
+            + '</div></div>'
+            + '<div class="bl-cell">' + statusChip(s.localStatus, s.stripeStatus, s.inSync)
+            + '<div class="bl-chips">'
+            + '<span class="bl-chip">list ' + esc(priceShown) + '</span>'
+            + (mismatch ? '<span class="bl-chip warn">preview ' + esc(money(n.amount, n.currency)) + ' ≠ list</span>' : '')
+            + '</div></div>'
+            + '<div class="bl-cell bl-when">' + nextLine + '</div>'
+            + '<div class="bl-cell bl-when"><b>' + (s.recent && s.recent.renewals && s.recent.renewals.length ? num(s.recent.renewals.length) + ' renewal' + (s.recent.renewals.length === 1 ? '' : 's') : 'none recorded')
+            + '</b><em>' + esc(s.recent && s.recent.lastPaidAt ? 'last payment ' + when(s.recent.lastPaidAt) : 'no payment on record')
+            + (s.recent && s.recent.failed ? ' · ' + num(s.recent.failed) + ' failed' : '') + '</em></div>'
+            + '</div>';
+        });
+        subsEl.innerHTML = html;
+      }
+
+      function renderEndpoints(eps) {
+        if (!eps || !eps.length) {
+          epsEl.innerHTML = '<p class="bl-empty">No webhook destinations were readable — either none exist or the Stripe read failed.</p>';
+          return;
+        }
+        var byUrl = {};
+        eps.forEach(function (e) { var u = e.url || ''; byUrl[u] = (byUrl[u] || 0) + 1; });
+        var html = '';
+        eps.forEach(function (e) {
+          var dup = byUrl[e.url] > 1;
+          html += '<div class="bl-ep' + (dup ? ' dup' : '') + '">'
+            + '<div><b>' + esc(e.url) + '</b><small>' + esc(hostOf(e.url)) + ' · ' + esc(e.id) + '</small></div>'
+            + '<div><span class="bl-chip ' + (e.status === 'enabled' ? 'ok' : 'warn') + '">' + esc(e.status) + '</span>'
+            + (dup ? '<span class="bl-chip bad">duplicate URL</span>' : '') + '</div>'
+            + '<div class="bl-when"><b>' + num((e.events || []).length) + ' events</b><em>' + esc((e.events || []).join(', ') || '—') + '</em></div>'
+            + '</div>';
+        });
+        epsEl.innerHTML = html;
+      }
+
+      function renderStats(d) {
+        var c = d.counts || {};
+        var l = d.ledger || {};
+        var t = l.totals || {};
+        $('bl-active').textContent = num(c.active);
+        $('bl-sync').textContent = num(c.outOfSync);
+        $('bl-sync-wrap').className = 'bl-stat' + (c.outOfSync ? ' bad' : ' good');
+        $('bl-renewals').textContent = num(t.renewals);
+        $('bl-fail').textContent = num(t.failures);
+        $('bl-fail-wrap').className = 'bl-stat' + (t.failures ? ' warn' : '');
+        var soonest = null;
+        (d.subscriptions || []).forEach(function (s) {
+          if (!s.nextCharge || !s.nextCharge.at) return;
+          if (s.localStatus !== 'active' && s.localStatus !== 'trialing') return;
+          var at = new Date(s.nextCharge.at).getTime();
+          if (!isNaN(at) && (soonest === null || at < soonest)) soonest = at;
+        });
+        $('bl-next').textContent = soonest === null ? '—' : (function () {
+          var dd = Math.round((soonest - Date.now()) / 86400000);
+          return dd >= 0 ? dd + 'd' : Math.abs(dd) + 'd late';
+        })();
+      }
+
+      async function load() {
+        if (inflight) return;
+        if (!token) {
+          metaEl.className = 'bl-meta bad';
+          metaEl.textContent = 'owner sign-in required';
+          subsEl.innerHTML = '<p class="bl-empty">Sign in with the owner account to read billing.</p>';
+          epsEl.innerHTML = '<p class="bl-empty">Owner sign-in required.</p>';
+          return;
+        }
+        inflight = true;
+        metaEl.className = 'bl-meta';
+        metaEl.textContent = 'Reading Stripe…';
+        try {
+          var r = await fetch('/api/admin/billing/subscriptions', { headers: { 'x-api-key': token }, cache: 'no-store' });
+          if (r.status === 401 || r.status === 403) {
+            metaEl.className = 'bl-meta bad';
+            metaEl.textContent = 'owner sign-in required';
+            subsEl.innerHTML = '<p class="bl-empty">This area is owner-only.</p>';
+            epsEl.innerHTML = '<p class="bl-empty">This area is owner-only.</p>';
+            return;
+          }
+          if (r.status === 404) {
+            metaEl.className = 'bl-meta bad';
+            metaEl.textContent = 'not live on this running server yet';
+            subsEl.innerHTML = '<p class="bl-empty"><b>NOT LIVE</b> &middot; /api/admin/billing/subscriptions is not on the running server yet (restart pending, &sect;45). The page, the store and the backfill are in place.</p>';
+            epsEl.innerHTML = '<p class="bl-empty">Pending the same restart.</p>';
+            return;
+          }
+          var d = await r.json().catch(function () { return {}; });
+          if (!r.ok) throw new Error(d.error || ('HTTP ' + r.status));
+          lastSnapshot = d;
+          renderSubs(d.subscriptions);
+          renderEndpoints(d.endpoints);
+          renderStats(d);
+          var bits = ['read ' + when(d.generatedAt)];
+          if (d.stripeError) bits.push('Stripe read failed: ' + d.stripeError);
+          else bits.push('Stripe read ok');
+          metaEl.className = 'bl-meta' + (d.stripeError ? ' bad' : '');
+          metaEl.textContent = bits.join(' · ');
+        } catch (e) {
+          metaEl.className = 'bl-meta bad';
+          metaEl.textContent = 'unavailable';
+          subsEl.innerHTML = '<p class="bl-empty">Billing could not be read: ' + esc((e && e.message) || 'unknown error') + '</p>';
+        } finally {
+          inflight = false;
+        }
+      }
+
+      async function repair() {
+        if (!token) return;
+        // Dry run first, always. The owner sees the diff and confirms before any row moves.
+        var btn = $('bl-repair');
+        btn.disabled = true;
+        metaEl.className = 'bl-meta';
+        metaEl.textContent = 'Checking the mirror against Stripe (no writes)…';
+        try {
+          var r = await fetch('/api/admin/billing/reconcile', {
+            method: 'POST',
+            headers: { 'content-type': 'application/json', 'x-api-key': token },
+            cache: 'no-store',
+            body: JSON.stringify({ apply: false })
+          });
+          if (r.status === 404) {
+            metaEl.className = 'bl-meta bad';
+            metaEl.textContent = '/api/admin/billing/reconcile is not on the running server yet (restart pending, §45)';
+            return;
+          }
+          var d = await r.json().catch(function () { return {}; });
+          if (!r.ok) throw new Error(d.error || ('HTTP ' + r.status));
+          if (!d.drift) {
+            metaEl.className = 'bl-meta good';
+            metaEl.textContent = 'mirror already matches Stripe — nothing to write (' + num(d.checked) + ' checked)';
+            return;
+          }
+          var lines = (d.changes || []).map(function (c) {
+            if (c.action === 'no-local-row') {
+              return '· ' + c.providerSubId + ' (' + (c.customer || 'unknown') + ') is ' + c.stripeStatus + ' on Stripe with no local row — left alone';
+            }
+            return '· ' + c.providerSubId + ' · plan ' + c.plan + ': ' + (c.diffs || []).map(function (x) {
+              return x.field + ' ' + (x.from == null ? 'null' : x.from) + ' → ' + (x.to == null ? 'null' : x.to);
+            }).join(', ');
+          });
+          var go = window.confirm('Dry run found ' + d.drift + ' difference(s):\n\n' + lines.join('\n') + '\n\nWrite these to the local mirror now?');
+          if (!go) {
+            metaEl.className = 'bl-meta';
+            metaEl.textContent = 'dry run only — nothing written (' + num(d.drift) + ' difference' + (d.drift === 1 ? '' : 's') + ' found)';
+            return;
+          }
+          var w = await fetch('/api/admin/billing/reconcile', {
+            method: 'POST',
+            headers: { 'content-type': 'application/json', 'x-api-key': token },
+            cache: 'no-store',
+            body: JSON.stringify({ apply: true })
+          });
+          var wd = await w.json().catch(function () { return {}; });
+          if (!w.ok) throw new Error(wd.error || ('HTTP ' + w.status));
+          metaEl.className = 'bl-meta good';
+          metaEl.textContent = 'repaired — ' + num((wd.changes || []).filter(function (c) { return c.action === 'updated'; }).length) + ' row(s) written';
+          await load();
+        } catch (e) {
+          metaEl.className = 'bl-meta bad';
+          metaEl.textContent = 'repair failed: ' + ((e && e.message) || 'unknown error');
+        } finally {
+          btn.disabled = false;
+        }
+      }
+
+      $('bl-refresh').addEventListener('click', load);
+      $('bl-repair').addEventListener('click', repair);
+
+      load();
+    })();
+  </script>
+</Layout>
