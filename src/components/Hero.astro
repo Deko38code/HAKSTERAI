@@ -31,7 +31,14 @@ function readCliVersion() {
   return '';
 }
 const cliVersion = readCliVersion();
-const cliLabel = cliVersion ? `v${cliVersion} · always running` : 'always running';
+// A version chip, not a live banner (owner, 2026-12-19: "live banner has dupe
+// banner", then "why is it still 2 banners come on bro"). This pill carried a
+// pulsing dot and the words "always running", so it read as a second live
+// banner beside the one activity ticker — exactly the dupe the owner keeps
+// seeing. The live claim now lives only in the ticker (which is on every page
+// and carries the same version), and this is a plain build stamp: no pulse,
+// no "live", no glow. Nothing about the CLI, the model or the build changes.
+const cliLabel = cliVersion ? `CLI v${cliVersion}` : 'CLI';
 ---
 
 <section class="relative min-h-screen flex flex-col items-center justify-center px-6 pt-24 pb-16 overflow-hidden">
@@ -62,13 +69,9 @@ const cliLabel = cliVersion ? `v${cliVersion} · always running` : 'always runni
         fetchpriority="high"
       />
       <!-- hakster bubble badge -->
-      <div class="inline-flex items-center gap-2 rounded-full border border-[#7c3aed]/50 bg-[#080911]/70 px-5 py-2.5 backdrop-blur-md shadow-lg shadow-[#7c3aed]/10">
-        <span class="relative flex h-2 w-2">
-          <span class="animate-ping absolute inline-flex h-full w-full rounded-full bg-[#a855f7] opacity-75"></span>
-          <span class="relative inline-flex rounded-full h-2 w-2 bg-[#7c3aed]"></span>
-        </span>
-        <span class="text-sm font-semibold tracking-widest text-[#a855f7] uppercase">hakster</span>
-        <span id="hero-cli-version" class="text-xs text-[#64748b] border-l border-[#7c3aed]/30 pl-2">{cliLabel}</span>
+      <div class="inline-flex items-center gap-2 rounded-full border border-[#7c3aed]/30 bg-[#080911]/60 px-3.5 py-1.5 backdrop-blur-md">
+        <span class="text-[11px] font-semibold tracking-[.18em] text-[#a855f7]/90 uppercase">hakster</span>
+        <span id="hero-cli-version" class="text-[11px] tracking-wide text-[#64748b] border-l border-[#7c3aed]/25 pl-2">{cliLabel}</span>
       </div>
 
       <!-- Heading -->
@@ -238,7 +241,9 @@ npm link</code></pre>
         .then(function (j) {
           var v = j && j.version ? String(j.version) : '';
           if (!/^\d+\.\d+\.\d+/.test(v)) return; // never print a guess
-          var next = 'v' + v + ' · always running';
+          // The chip shows the version only — the live wording belongs to the
+          // one activity ticker, so this can never re-grow into a banner.
+          var next = 'CLI v' + v;
           if (next !== shown) { el.textContent = next; shown = next; }
         })
         .catch(function () {}); // offline: the build-time label stands

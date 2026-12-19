@@ -18,6 +18,32 @@
 // last 15 minutes (plus a CLI holding a live /api/tui/status poll) and the
 // real account count — while requests, tokens and the build stay in the
 // marquee. Counts only: no name, email or id is ever put on a public page.
+//
+// CLI version moved in here (2026-12-19). The hero's "HAKSTER · vX · always
+// running" pill carried its own pulsing dot and read as a second live banner;
+// the version it showed now rides the marquee of this one banner instead, so
+// the version is still on the page — and on every page, since this strip is
+// in the header — without a second live claim (owner: "get rid of one banner
+// dont need 2"). Read from cli/package.json at build time; absent is fine.
+import fs from 'node:fs';
+import path from 'node:path';
+function readCliVersion() {
+  let dir = process.cwd();
+  for (let depth = 0; depth < 4; depth += 1) {
+    try {
+      const pkg = JSON.parse(fs.readFileSync(path.join(dir, 'cli', 'package.json'), 'utf8'));
+      const v = String(pkg.version || '').trim();
+      if (/^\d+\.\d+\.\d+/.test(v)) return v;
+    } catch {
+      /* not here — try the parent */
+    }
+    const up = path.dirname(dir);
+    if (up === dir) break;
+    dir = up;
+  }
+  return '';
+}
+const cliVersion = readCliVersion();
 ---
       <!-- Live ticker: full-width platform-activity strip directly under the nav tabs.
            Its measured height is published as --hk-ticker-h and pushed into `main`,
@@ -71,7 +97,7 @@
         @media (prefers-reduced-motion:reduce){.hk-ticker-dot{animation:none}.hk-ticker-pop{animation:none}.hk-ticker-bump-show{animation:none}}
         @media print{#hk-ticker{display:none!important}html.hk-ticker-on main{padding-top:0!important}}
       </style>
-      <div id="hk-ticker" hidden role="region" aria-label="Platform activity">
+      <div id="hk-ticker" hidden role="region" aria-label="Platform activity" data-cli-version={cliVersion}>
         <div class="hk-ticker-live">
           <span class="hk-ticker-dot" aria-hidden="true"></span>
           <strong id="hk-ticker-online">&mdash;</strong>
@@ -111,6 +137,8 @@
           return fmt(n);
         };
 
+        var cliVersion = '';
+        try { cliVersion = bar.getAttribute('data-cli-version') || ''; } catch (e) {}
         var buildId = '';
         try { buildId = document.documentElement.getAttribute('data-hakster-build') || ''; } catch (e) {}
         (function () {
@@ -144,6 +172,7 @@
           if (s && s.totalRequests > 0) list.push(['&#129351;', compact(s.totalRequests), 'answers served']);
           if (buildId) list.push(['&#127959;', buildId, 'live build']);
           list.push(['&#129513;', 'HAKSTERAI-FLASH', 'runs every answer']);
+          if (cliVersion) list.push(['&#9000;', 'hakster CLI', 'v' + cliVersion + ' &middot; always running']);
           list.push(['&#128230;', 'hakster CLI', 'installs from this site']);
           return list;
         }
