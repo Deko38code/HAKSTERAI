@@ -50,7 +50,7 @@ const cliVersion = readCliVersion();
            so page content is offset below it and never covered (§18). Hidden on the
            bare admin/dashboard surfaces and on the app terminals (§34). -->
       <style is:inline>
-        #hk-ticker{display:flex;align-items:center;gap:14px;height:34px;padding:0 14px;box-sizing:border-box;background:linear-gradient(90deg,rgba(0,255,65,.07),rgba(10,10,15,.98) 22%,rgba(10,10,15,.98) 78%,rgba(124,58,237,.08));border-top:1px solid rgba(30,30,46,.9);color:#cbd5e1;font:600 11.5px/1 'JetBrains Mono',ui-monospace,monospace;overflow:hidden;user-select:none;-webkit-user-select:none}
+        #hk-ticker{display:flex;align-items:center;gap:14px;height:34px;padding:0 14px;box-sizing:border-box;background:linear-gradient(90deg,rgba(0,255,65,.07),rgba(10,10,15,.98) 22%,rgba(10,10,15,.98) 78%,rgba(124,58,237,.08));border-top:0;border-bottom:1px solid rgba(30,30,46,.9);color:#cbd5e1;font:600 11.5px/1 'JetBrains Mono',ui-monospace,monospace;overflow:hidden;user-select:none;-webkit-user-select:none}
         #hk-ticker[hidden]{display:none}
         .hk-ticker-live{flex:none;display:flex;align-items:center;gap:6px;padding-right:14px;border-right:1px solid rgba(30,30,46,.9);white-space:nowrap}
         .hk-ticker-dot{width:7px;height:7px;flex:none;border-radius:50%;background:#00ff41;animation:hkTickPulse 2.2s infinite}

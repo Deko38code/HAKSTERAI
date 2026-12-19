@@ -135,6 +135,10 @@ const haksterBuildId = typeof __HAKSTER_BUILD_ID__ !== 'undefined' ? __HAKSTER_B
   <body>
     <!-- Navbar -->
     <header id="navbar" class="fixed top-0 left-0 right-0 z-50 border-b border-[#1e1e2e] bg-[#0a0a0f]/80 backdrop-blur-md transition-shadow duration-300">
+      <!-- Live activity strip: first element in the fixed header, so it sits on top of
+           the page above the nav row and the hero below it (owner, 2026-12-19: "move
+           banner on top of hero"). Still one banner, still measured. -->
+      <LiveTicker />
       <nav class="mx-auto flex max-w-6xl items-center justify-between px-6 py-4">
 
         <!-- Logo -->
@@ -305,7 +309,6 @@ const haksterBuildId = typeof __HAKSTER_BUILD_ID__ !== 'undefined' ? __HAKSTER_B
         </div>
       </div>
       </div>
-      <LiveTicker />
 
     </header>
 
