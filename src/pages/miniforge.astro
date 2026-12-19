@@ -139,6 +139,20 @@ const haksterBuildId = typeof __HAKSTER_BUILD_ID__ !== 'undefined' ? __HAKSTER_B
               }
             } catch (e) {}
           }
+          // One live banner, not two (owner, 2026-12-19: "still have 2 banner
+          // showing haksterai.com/miniforge show dupes bqanners"). The app's home
+          // hero carries its own "Now Live — 10,000+ HaksterAI-Bots" pill that sits
+          // directly under this page's live ticker and states a different number —
+          // the same dupe the ticker was fixed for. This page's ticker is the one
+          // live banner on this mount, so the app's pill is hidden here, from this
+          // page's own same-origin style. The miniforge project's source is never
+          // touched (§16) and its pill still renders wherever else it is served.
+          if (!doc.getElementById('mf-one-live-banner')) {
+            const noDupe = doc.createElement('style');
+            noDupe.id = 'mf-one-live-banner';
+            noDupe.textContent = '.hero .hero-badge{display:none !important}';
+            (doc.head || doc.documentElement).appendChild(noDupe);
+          }
           if (doc.getElementById('mf-nav-brand-line')) return;
           const style = doc.createElement('style');
           style.id = 'mf-nav-brand-line';
