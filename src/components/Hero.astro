@@ -1,44 +1,13 @@
 ---
-// Hero section with hakster bubble + scramble-decode terminal
-import fs from 'node:fs';
-import path from 'node:path';
-
-// The CLI version in "v… · always running" is read from cli/package.json at
-// build time and, once the page is open, kept in step with /cli/latest.json —
-// the same file a running CLI updates itself from. Owner, 2026-11-25: "when
-// haksters cli version changes need to update our main haksterai.com where it
-// says hakster always running with version etc". The badge had been pinned to
-// "v1.0" since before the CLI had versions at all, so it stopped being true the
-// moment 0.3.1 shipped. A missing or unreadable package.json is not an error
-// here: the badge simply says "always running" without claiming a version.
-// Resolved by walking up from the build's working directory rather than from
-// import.meta.url: Astro's frontmatter module does not carry a usable URL during
-// a build, and that silently produced an empty version on the first attempt.
-function readCliVersion() {
-  let dir = process.cwd();
-  for (let depth = 0; depth < 4; depth += 1) {
-    try {
-      const pkg = JSON.parse(fs.readFileSync(path.join(dir, 'cli', 'package.json'), 'utf8'));
-      const v = String(pkg.version || '').trim();
-      if (/^\d+\.\d+\.\d+/.test(v)) return v;
-    } catch {
-      /* not here — try the parent */
-    }
-    const up = path.dirname(dir);
-    if (up === dir) break;
-    dir = up;
-  }
-  return '';
-}
-const cliVersion = readCliVersion();
-// A version chip, not a live banner (owner, 2026-12-19: "live banner has dupe
-// banner", then "why is it still 2 banners come on bro"). This pill carried a
-// pulsing dot and the words "always running", so it read as a second live
-// banner beside the one activity ticker — exactly the dupe the owner keeps
-// seeing. The live claim now lives only in the ticker (which is on every page
-// and carries the same version), and this is a plain build stamp: no pulse,
-// no "live", no glow. Nothing about the CLI, the model or the build changes.
-const cliLabel = cliVersion ? `CLI v${cliVersion}` : 'CLI';
+// Hero section with hakster bubble + scramble-decode terminal.
+//
+// No version chip here (owner, 2026-12-19: "yeah its on top of logo and under
+// it dupe"). The hero's "HAKSTER | CLI vX" pill sat directly under the logo and
+// read as a second live banner beside the header ticker, even after it stopped
+// pulsing. The version it carried already rides that ticker's marquee
+// (LiveTicker.astro reads cli/package.json at build time and keeps itself live
+// from /cli/latest.json), so this section renders the logo and the copy and
+// nothing banner-shaped. Nothing about the CLI, the model or the build changes.
 ---
 
 <section class="relative min-h-screen flex flex-col items-center justify-center px-6 pt-24 pb-16 overflow-hidden">
@@ -68,12 +37,6 @@ const cliLabel = cliVersion ? `CLI v${cliVersion}` : 'CLI';
         class="h-32 w-32 rounded-3xl border border-[#7c3aed]/30 object-contain shadow-2xl shadow-[#7c3aed]/20 md:h-36 md:w-36"
         fetchpriority="high"
       />
-      <!-- hakster bubble badge -->
-      <div class="inline-flex items-center gap-2 rounded-full border border-[#7c3aed]/30 bg-[#080911]/60 px-3.5 py-1.5 backdrop-blur-md">
-        <span class="text-[11px] font-semibold tracking-[.18em] text-[#a855f7]/90 uppercase">hakster</span>
-        <span id="hero-cli-version" class="text-[11px] tracking-wide text-[#64748b] border-l border-[#7c3aed]/25 pl-2">{cliLabel}</span>
-      </div>
-
       <!-- Heading -->
       <h1 class="text-5xl md:text-7xl font-bold leading-tight tracking-tight">
         <span class="text-[#f8fafc] drop-shadow-[0_2px_18px_rgba(0,0,0,0.85)]">The agent that</span><br />
@@ -221,40 +184,6 @@ npm link</code></pre>
 </section>
 
 <script is:inline src="https://telegram.org/js/telegram-widget.js?22"></script>
-
-<script is:inline>
-  // ── The CLI version in the "hakster" badge, kept true ──────────────────
-  // The badge is rendered from cli/package.json at build time; this keeps an
-  // already-open page in step with the live package, so a CLI release shows on
-  // haksterai.com straight away instead of waiting for the next site build
-  // (owner, 2026-11-25: "when haksters cli version changes need to update our
-  // main haksterai.com where it says hakster always running with version etc").
-  // /cli/latest.json is the same no-store endpoint a running CLI checks, so the
-  // page and the installed CLI can never disagree about which version exists.
-  (function () {
-    var el = document.getElementById('hero-cli-version');
-    if (!el || typeof fetch !== 'function') return;
-    var shown = el.textContent || '';
-    function apply() {
-      fetch('/cli/latest.json', { cache: 'no-store' })
-        .then(function (r) { return r.ok ? r.json() : null; })
-        .then(function (j) {
-          var v = j && j.version ? String(j.version) : '';
-          if (!/^\d+\.\d+\.\d+/.test(v)) return; // never print a guess
-          // The chip shows the version only — the live wording belongs to the
-          // one activity ticker, so this can never re-grow into a banner.
-          var next = 'CLI v' + v;
-          if (next !== shown) { el.textContent = next; shown = next; }
-        })
-        .catch(function () {}); // offline: the build-time label stands
-    }
-    apply();
-    // A tab left open overnight should notice a release too, without polling
-    // a hidden tab.
-    setInterval(function () { if (!document.hidden) apply(); }, 60000);
-    document.addEventListener('visibilitychange', function () { if (!document.hidden) apply(); });
-  })();
-</script>
 
 <script>
   // ── HAKSTER HERO — Big-Chunk Scramble & Decode Engine ────────────
