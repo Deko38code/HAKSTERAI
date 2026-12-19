@@ -234,7 +234,7 @@ async function snapshot({ db, stripe, previewLimit = 20 }) {
     let recent = { renewals: [], failed: 0, lastPaidAt: null };
     try {
       const renewals = db.prepare(`SELECT id, amount, currency, completed_at, metadata FROM payments
-        WHERE user_id = ? AND description = 'Stripe renewal'
+        WHERE user_id = ? AND description = 'Stripe renewal' AND COALESCE(duplicate_of, '') = ''
         ORDER BY completed_at DESC LIMIT 5`).all(row.user_id);
       recent.renewals = renewals.map(r => ({
         id: r.id, amount: r.amount, currency: r.currency,

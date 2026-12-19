@@ -2597,9 +2597,20 @@ app.post('/api/stripe/webhook', express.raw({ type: 'application/json' }), (req,
             // payments.amount is REAL in dollars, so convert Stripe's cents.
             // The raw cents stay in metadata so nothing is lost in the round trip.
             const amountDollars = (session.amount_total || 0) / 100;
+            // Two rows for one charge is the failure this guards (2026-12-19):
+            // `invoice.payment_succeeded` can land while this handler is still
+            // awaiting `stripe.subscriptions.retrieve` above, record the first
+            // invoice itself, and then this insert would add a second row for
+            // the same money. So the insert is skipped when ANY completed
+            // payment already exists for this subscription — a checkout
+            // session's subscription is brand new, so the only payment that can
+            // be there is the initial invoice this same charge created.
             const paymentInsert = db.prepare(`INSERT INTO payments (id, user_id, amount, currency, plan, billing_cycle, status, payment_method, provider_id, description, metadata, completed_at)
               SELECT ?, ?, ?, ?, ?, ?, 'completed', 'stripe', ?, 'Stripe checkout', ?, unixepoch()
-              WHERE NOT EXISTS (SELECT 1 FROM payments WHERE provider_id = ?)`)
+              WHERE NOT EXISTS (SELECT 1 FROM payments WHERE provider_id = ?)
+                AND NOT EXISTS (SELECT 1 FROM payments
+                                 WHERE status = 'completed' AND COALESCE(duplicate_of, '') = ''
+                                   AND metadata LIKE ?)`)
               .run(receiptId, userId, amountDollars, session.currency || 'usd', planId, billingCycle, session.id,
                 JSON.stringify({
                   stripe_session_id: session.id,
@@ -2609,7 +2620,7 @@ app.post('/api/stripe/webhook', express.raw({ type: 'application/json' }), (req,
                   email: user.email || '', plan: planId, billing_cycle: billingCycle,
                   account: user.adopted ? 'existing' : 'new_guest',
                   paid_at: new Date().toISOString(),
-                }), session.id);
+                }), session.id, '%"stripe_subscription_id":"' + subId + '"%');
             // A redelivered event must not announce the same sale twice: only the
             // delivery that actually inserted the payments row owns the alert.
             firstApplication = paymentInsert.changes > 0;
@@ -2814,13 +2825,27 @@ app.post('/api/stripe/webhook', express.raw({ type: 'application/json' }), (req,
           const invoice = event.data.object;
           const invoiceSubId = invoiceSubscriptionId(invoice);
           // The first invoice (billing_reason 'subscription_create') is the
-          // same money as the checkout session handled above, which already
-          // wrote a payments row. Recording it again as a renewal doubled
-          // revenue and the payment count (seen on the 2026-11-20 lite
-          // purchase). Suppress only when that checkout row really exists
-          // for this subscription, so a missed checkout event still records.
-          const initialInvoiceAlreadyRecorded = invoice.billing_reason === 'subscription_create' && invoiceSubId
-            ? db.prepare("SELECT id FROM payments WHERE status = 'completed' AND description = 'Stripe checkout' AND metadata LIKE ?")
+          // same money as the checkout session handled above, which wrote a
+          // payments row. Recording it again as a renewal doubled revenue and
+          // the payment count (seen on the 2026-11-20 lite purchase). Suppress
+          // only when that checkout row really exists for this subscription,
+          // so a missed checkout event still records.
+          //
+          // 2026-12-19: the two events raced. `checkout.session.completed`
+          // waits on stripe.subscriptions.retrieve before inserting, so this
+          // handler could check before that row committed and insert its own —
+          // two rows, one charge (the $3 lite renewal). The guards are now
+          // symmetric and keyed on the invoice itself: the checkout branch
+          // skips when any payment exists for the subscription, and this
+          // branch skips when this invoice id is already recorded. Whichever
+          // event lands first owns the single row, and the first invoice is
+          // logged under the checkout identity, not as a renewal.
+          const isInitialInvoice = invoice.billing_reason === 'subscription_create';
+          const invoiceRowAlreadyRecorded = db.prepare(
+            "SELECT id FROM payments WHERE status = 'completed' AND COALESCE(duplicate_of, '') = '' AND provider_id = ?",
+          ).get(invoice.id);
+          const initialInvoiceAlreadyRecorded = isInitialInvoice && invoiceSubId
+            ? db.prepare("SELECT id FROM payments WHERE status = 'completed' AND COALESCE(duplicate_of, '') = '' AND description = 'Stripe checkout' AND metadata LIKE ?")
                 .get('%"stripe_subscription_id":"' + invoiceSubId + '"%')
             : null;
           if (invoiceSubId) {
@@ -2855,8 +2880,13 @@ app.post('/api/stripe/webhook', express.raw({ type: 'application/json' }), (req,
                     message: `initial invoice ${invoice.id} already recorded by checkout ${initialInvoiceAlreadyRecorded.id}; not counted twice`,
                   });
                 }
-                const inserted = initialInvoiceAlreadyRecorded ? { changes: 0 } : db.prepare(`INSERT INTO payments (id, user_id, amount, currency, plan, billing_cycle, status, payment_method, provider_id, description, metadata, completed_at)
-                  SELECT ?, ?, ?, ?, ?, ?, 'completed', 'stripe', ?, 'Stripe renewal', ?, unixepoch()
+                const alreadyRecorded = Boolean(initialInvoiceAlreadyRecorded || invoiceRowAlreadyRecorded);
+                // The first invoice is a sale, not a renewal — it carries the
+                // same description the checkout branch writes so the two can
+                // never be counted as separate revenue.
+                const paymentDescription = isInitialInvoice ? 'Stripe checkout' : 'Stripe renewal';
+                const inserted = alreadyRecorded ? { changes: 0 } : db.prepare(`INSERT INTO payments (id, user_id, amount, currency, plan, billing_cycle, status, payment_method, provider_id, description, metadata, completed_at)
+                  SELECT ?, ?, ?, ?, ?, ?, 'completed', 'stripe', ?, '${paymentDescription}', ?, unixepoch()
                   WHERE NOT EXISTS (SELECT 1 FROM payments WHERE provider_id = ?)`)
                   .run('rcpt_' + crypto.randomBytes(16).toString('hex'), ownerId, (invoice.amount_paid || 0) / 100,
                     invoice.currency || 'usd', sub?.plan || user?.plan || 'unknown', sub?.billing_cycle || 'monthly',
@@ -2865,20 +2895,24 @@ app.post('/api/stripe/webhook', express.raw({ type: 'application/json' }), (req,
                       stripe_subscription_id: invoiceSubId,
                       stripe_customer_id: invoice.customer || null,
                       stripe_amount_cents: invoice.amount_paid || 0,
-                      email: user?.email || '', kind: 'renewal',
+                      email: user?.email || '',
+                      kind: isInitialInvoice ? 'checkout' : 'renewal',
+                      billing_reason: invoice.billing_reason || null,
                       paid_at: new Date().toISOString(),
                     }), invoice.id);
                 if (inserted.changes === 1) {
                   const amountText = `${(invoice.currency || 'usd').toUpperCase()} ${((invoice.amount_paid || 0) / 100).toFixed(2)}`;
+                  const kindLabel = isInitialInvoice ? 'new subscription' : 'renewal';
                   logStripeEvent(db, {
-                    eventId: event.id, eventType: event.type, outcome: 'renewal-paid',
+                    eventId: event.id, eventType: event.type,
+                    outcome: isInitialInvoice ? 'initial-invoice-recorded' : 'renewal-paid',
                     userId: ownerId, plan: sub?.plan || user?.plan || 'unknown',
                     amountCents: invoice.amount_paid || 0,
-                    message: `renewal ${amountText} on invoice ${invoice.id}`,
+                    message: `${kindLabel} ${amountText} on invoice ${invoice.id}`,
                   });
-                  notifPush(`💰 Renewal ${amountText} · ${sub?.plan || user?.plan || ''} · ${user?.email || user?.username || ownerId}`, { type: 'notify', priority: 'high', source: 'stripe' });
+                  notifPush(`💰 ${isInitialInvoice ? 'New subscription' : 'Renewal'} ${amountText} · ${sub?.plan || user?.plan || ''} · ${user?.email || user?.username || ownerId}`, { type: 'notify', priority: 'high', source: 'stripe' });
                   await telegramBots.sendPaymentAlert([
-                    `Amount: *${amountText}* (renewal)`,
+                    `Amount: *${amountText}* (${kindLabel})`,
                     `Plan: ${sub?.plan || user?.plan || 'unknown'} (${sub?.billing_cycle || 'monthly'})`,
                     `Customer: ${user?.email || user?.username || ownerId}`,
                     `User ID: ${ownerId}`,
