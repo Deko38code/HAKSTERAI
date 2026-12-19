@@ -12468,11 +12468,16 @@ function publicInitial(name) {
   return s.charAt(0).toUpperCase() + '•••';
 }
 
-app.get('/api/stats', (req, res) => {
-  // The strip's own poll registers this tab, so an open page is a real visitor.
-  try { if (req.query && req.query.b) touchLiveTab(req.query.b); } catch (_) {}
-  res.set('Cache-Control', 'no-store');
-  const db = getDb();
+// The activity strip polls this from every open tab, so the DB-derived figures
+// — which move slowly — are shared across polling tabs for a few seconds while
+// the in-memory presence of open tabs is read live on every request (owner,
+// 2026-12-19: "make sure the live banner runs smooth not making server lag").
+// Caching only removes duplicate work: every number returned is one the server
+// measured, never padded or synthesised (§10, §13).
+const STATS_CACHE_MS = 5000;
+let _statsCache = { at: 0, data: null };
+
+function computeStatsBlocks(db, nowSec) {
   const totalRequests = db.prepare(`SELECT COUNT(*) as count FROM requests`).get().count;
   const totalTokens = db.prepare(`SELECT SUM(input_tokens + output_tokens) as total FROM requests`).get().total || 0;
   const totalCost = db.prepare(`SELECT SUM(cost) as total FROM requests`).get().total || 0;
@@ -12485,9 +12490,7 @@ app.get('/api/stats', (req, res) => {
   // email, username, id or IP reaches this anonymous endpoint (§9, §25, §34).
   // Each block is guarded so a missing table can never take the request figures
   // down with it, and a real zero is reported as zero, never padded (§10, §13).
-  const nowSec = Math.floor(Date.now() / 1000);
   let users = null;
-  let online = null;
   try {
     const row = db.prepare(
       `SELECT COUNT(*) AS total,
@@ -12506,33 +12509,32 @@ app.get('/api/stats', (req, res) => {
   } catch (e) {
     console.error('[stats] user counters failed:', e.message);
   }
+
+  // Presence from the activity log is measured, never padded: distinct accounts
+  // with a logged action in a window. The live tab count is added by the caller
+  // on each poll, so this half can safely be cached with the rest.
+  let presence = { now5m: 0, now15m: 0, hour1: 0 };
   try {
-    // Presence is measured, never padded: distinct accounts with a logged action
-    // in a 5-minute window is "on now", and the wider windows are reported beside
-    // it so the display can never imply a bigger figure than the log holds.
     const row = db.prepare(
       `SELECT COUNT(DISTINCT CASE WHEN created_at >= ? THEN user_id END) AS now5m,
               COUNT(DISTINCT CASE WHEN created_at >= ? THEN user_id END) AS now15m,
               COUNT(DISTINCT CASE WHEN created_at >= ? THEN user_id END) AS hour1
          FROM user_activity`
     ).get(nowSec - 300, nowSec - 900, nowSec - 3600) || {};
-    // A CLI that is polling /api/tui/status inside its attach window is a live
-    // signed-in session the activity log has not written a row for yet.
-    let cliAttached = 0;
-    try { if (serverBuild.status().cliAttached) cliAttached = 1; } catch (_) {}
-    // Signed-in accounts and open page tabs are two measured populations; "now"
-    // takes the larger of them plus a live CLI attach, so it is a floor that is
-    // never larger than what was actually observed (§10, §13).
-    const tabs = liveTabCount();
-    online = {
-      now: Math.max(Number(row.now5m) || 0, cliAttached, tabs),
-      last15m: Math.max(Number(row.now15m) || 0, cliAttached),
-      lastHour: Math.max(Number(row.hour1) || 0, cliAttached),
-      tabs,
+    presence = {
+      now5m: Number(row.now5m) || 0,
+      now15m: Number(row.now15m) || 0,
+      hour1: Number(row.hour1) || 0,
     };
   } catch (e) {
     console.error('[stats] presence counter failed:', e.message);
   }
+
+  // A CLI that is polling /api/tui/status inside its attach window is a live
+  // signed-in session the activity log has not written a row for yet.
+  let cliAttached = 0;
+  try { if (serverBuild.status().cliAttached) cliAttached = 1; } catch (_) {}
+
   // Live signup feed for the activity strip. A signup is a real event, but a
   // name is personal data: only the FIRST INITIAL, the plan and the timestamp
   // leave the box. No username, email, id or IP ever reaches this anonymous
@@ -12559,14 +12561,41 @@ app.get('/api/stats', (req, res) => {
     console.error('[stats] signup feed failed:', e.message);
   }
 
+  return { totalRequests, totalTokens, totalCost, byProvider, users, presence, cliAttached, recent };
+}
+
+app.get('/api/stats', (req, res) => {
+  // The strip's own poll registers this tab, so an open page is a real visitor.
+  try { if (req.query && req.query.b) touchLiveTab(req.query.b); } catch (_) {}
+  res.set('Cache-Control', 'no-store');
+  const nowSec = Math.floor(Date.now() / 1000);
+  const db = getDb();
+  let blocks = _statsCache.data;
+  if (!blocks || (Date.now() - _statsCache.at) >= STATS_CACHE_MS) {
+    blocks = computeStatsBlocks(db, nowSec);
+    _statsCache = { at: Date.now(), data: blocks };
+  }
+  // Open tabs are counted fresh on every poll (in-memory, no query), so the
+  // strip still registers this tab the moment it asks.
+  const tabs = liveTabCount();
+  // Signed-in accounts and open page tabs are two measured populations; "now"
+  // takes the larger of them plus a live CLI attach, so it is a floor that is
+  // never larger than what was actually observed (§10, §13).
+  const online = {
+    now: Math.max(blocks.presence.now5m, blocks.cliAttached, tabs),
+    last15m: Math.max(blocks.presence.now15m, blocks.cliAttached),
+    lastHour: Math.max(blocks.presence.hour1, blocks.cliAttached),
+    tabs,
+  };
+
   res.json({
-    totalRequests,
-    totalTokens,
-    totalCost,
-    byProvider,
-    users,
+    totalRequests: blocks.totalRequests,
+    totalTokens: blocks.totalTokens,
+    totalCost: blocks.totalCost,
+    byProvider: blocks.byProvider,
+    users: blocks.users,
     online,
-    recent,
+    recent: blocks.recent,
     servedAt: nowSec,
   });
 });

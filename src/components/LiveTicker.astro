@@ -260,12 +260,22 @@ const cliVersion = readCliVersion();
         var reduced = false;
         try { reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches; } catch (e) {}
         var paused = false, lastT = 0;
+        // The marquee only paints while the bar is on screen and the tab is
+        // visible — a scrolled-away or background strip costs no frames.
+        var inView = true;
+        try {
+          if (window.IntersectionObserver) {
+            new IntersectionObserver(function (entries) {
+              for (var ii = 0; ii < entries.length; ii++) inView = !!entries[ii].isIntersecting;
+            }, { threshold: 0 }).observe(bar);
+          }
+        } catch (e) {}
 
         function frame(ts) {
           if (!lastT) lastT = ts;
           var dt = Math.min(0.1, (ts - lastT) / 1000);
           lastT = ts;
-          if (!paused && !reduced && setW > 0) {
+          if (!paused && !reduced && setW > 0 && inView && !document.hidden) {
             offset -= SPEED * dt;
             if (offset <= -setW) offset += setW;
             track.style.transform = 'translate3d(' + offset.toFixed(2) + 'px,0,0)';
@@ -329,7 +339,9 @@ const cliVersion = readCliVersion();
           } catch (e) { tabId = ''; }
         }
 
+        var lastLoad = 0;
         function load() {
+          lastLoad = Date.now();
           try {
             fetch('/api/stats' + (tabId ? '?b=' + tabId : ''), {
               headers: { accept: 'application/json' },
@@ -343,9 +355,19 @@ const cliVersion = readCliVersion();
         }
 
         load();
-        // Live: figures refresh every 8 s; the ages tick every second.
-        window.setInterval(load, 8000);
+        // Live: figures refresh every 8 s while the page is visible; a hidden
+        // tab backs off to one poll every ~32 s, which keeps the tab inside the
+        // server's 45 s presence window (so the online count stays honest)
+        // while cutting background traffic by about three quarters (owner,
+        // 2026-12-19: "the live banner runs smooth not making server lag").
+        // Coming back to the tab refreshes at once. The ages are rendered from
+        // local state, so the 1 s ticker pauses while hidden too.
         window.setInterval(function () {
+          if (document.hidden && Date.now() - lastLoad < 30000) return;
+          load();
+        }, 8000);
+        window.setInterval(function () {
+          if (document.hidden) return;
           var nodes = track.querySelectorAll('.hk-ticker-ago[data-ts]');
           for (var i = 0; i < nodes.length; i++) {
             var ts = parseInt(nodes[i].getAttribute('data-ts'), 10);
