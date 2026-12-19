@@ -140,17 +140,22 @@ const haksterBuildId = typeof __HAKSTER_BUILD_ID__ !== 'undefined' ? __HAKSTER_B
             } catch (e) {}
           }
           // One live banner, not two (owner, 2026-12-19: "still have 2 banner
-          // showing haksterai.com/miniforge show dupes bqanners"). The app's home
-          // hero carries its own "Now Live — 10,000+ HaksterAI-Bots" pill that sits
-          // directly under this page's live ticker and states a different number —
-          // the same dupe the ticker was fixed for. This page's ticker is the one
-          // live banner on this mount, so the app's pill is hidden here, from this
-          // page's own same-origin style. The miniforge project's source is never
-          // touched (§16) and its pill still renders wherever else it is served.
+          // showing haksterai.com/miniforge show dupes bqanners", then "on diff
+          // pages it does"). The app carries its own "Now Live — 10,000+
+          // HaksterAI-Bots" pill that states a different number from this page's
+          // live ticker — the same dupe the ticker was fixed for. The first rule
+          // hid only `.hero .hero-badge`, which covers the Discover home view;
+          // any other app view that renders the pill under a different wrapper
+          // (or a signed-in home) slipped past it, which is what "on diff pages"
+          // describes. The class itself is the app's one live claim, so the rule
+          // is keyed on the class, not on one container. This page's ticker is
+          // the only live banner on this mount; the miniforge project's source is
+          // never touched (§16) and its pill still renders wherever else it is
+          // served. Re-applied on every dress, so a view swap cannot drop it.
           if (!doc.getElementById('mf-one-live-banner')) {
             const noDupe = doc.createElement('style');
             noDupe.id = 'mf-one-live-banner';
-            noDupe.textContent = '.hero .hero-badge{display:none !important}';
+            noDupe.textContent = '.hero-badge{display:none !important}';
             (doc.head || doc.documentElement).appendChild(noDupe);
           }
           if (doc.getElementById('mf-nav-brand-line')) return;
