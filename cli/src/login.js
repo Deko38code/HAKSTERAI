@@ -196,6 +196,10 @@ async function login(opts = {}) {
     }
     saveConfig(cfg);
     const me = await getMe(cfg.server, cfg.apiKey);
+    // The account is remembered by profile (email + handle + plan), not only by
+    // its key, so a later `hakster ports` knows whose projects these are and
+    // which fresh port block belongs to them (owner, 2026-12-20).
+    if (me && me.user) rememberProfile(me.user);
     return {
       ok: true,
       server: cfg.server,
@@ -216,6 +220,31 @@ function logout() {
   return had;
 }
 
+/** The account's profile, kept locally so the CLI knows WHO it is signed in as
+ *  even before it reaches the server — id, email, handle, plan, role. This is
+ *  the user's own data in their own 0600 config; it is never a key (§9, §23). */
+function rememberProfile(user) {
+  if (!user || typeof user !== 'object') return null;
+  const cfg = loadConfig();
+  cfg.profile = {
+    id: user.id ? String(user.id) : null,
+    username: user.username ? String(user.username) : null,
+    email: user.email ? String(user.email) : null,
+    plan: user.plan ? String(user.plan) : null,
+    role: user.role ? String(user.role) : null,
+    isOwner: !!user.is_owner,
+    at: new Date().toISOString(),
+  };
+  saveConfig(cfg);
+  return cfg.profile;
+}
+
+/** The remembered profile, or null when this install has not signed in yet. */
+function profile() {
+  const cfg = loadConfig();
+  return cfg && cfg.profile && typeof cfg.profile === 'object' ? cfg.profile : null;
+}
+
 /** Who this session is, and whether the plan includes the CLI. */
 async function whoami(opts = {}) {
   const cfg = loadConfig();
@@ -228,7 +257,10 @@ async function whoami(opts = {}) {
     codex: !!(cfg.providerKeys && cfg.providerKeys.codex),
     deepseek: !!(cfg.providerKeys && cfg.providerKeys.deepseek),
   };
-  return { signedIn: true, server: origin, user: me.user, cli: me.cli, providerKeys };
+  // Refresh the remembered profile from the live answer; it is what a later
+  // offline command (ports, a TUI panel) reads to know whose projects these are.
+  if (me.user) rememberProfile(me.user);
+  return { signedIn: true, server: origin, user: me.user, cli: me.cli, providerKeys, profile: profile() };
 }
 
-module.exports = { login, logout, whoami, loadConfig, saveConfig, serverUrl, browserLink };
+module.exports = { login, logout, whoami, profile, rememberProfile, loadConfig, saveConfig, serverUrl, browserLink };

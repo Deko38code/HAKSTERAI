@@ -548,6 +548,467 @@ var require_secret_env = __commonJS({
   }
 });
 
+// ../src/login.js
+var require_login = __commonJS({
+  "../src/login.js"(exports, module) {
+    "use strict";
+    var fs13 = __require("fs");
+    var os2 = __require("os");
+    var path11 = __require("path");
+    var { haksterDir: haksterDir5 } = require_home_dir();
+    var { spawn: spawn2 } = __require("child_process");
+    var CONFIG_DIR2 = haksterDir5();
+    var CONFIG_FILE2 = path11.join(CONFIG_DIR2, "config.json");
+    function loadConfig() {
+      try {
+        const cfg = JSON.parse(fs13.readFileSync(CONFIG_FILE2, "utf8"));
+        return cfg && typeof cfg === "object" ? cfg : {};
+      } catch {
+        return {};
+      }
+    }
+    function saveConfig(cfg) {
+      if (!fs13.existsSync(CONFIG_DIR2)) fs13.mkdirSync(CONFIG_DIR2, { recursive: true, mode: 448 });
+      try {
+        fs13.chmodSync(CONFIG_DIR2, 448);
+      } catch {
+      }
+      const tmp = `${CONFIG_FILE2}.tmp-${process.pid}`;
+      fs13.writeFileSync(tmp, JSON.stringify(cfg, null, 2), { mode: 384 });
+      try {
+        fs13.chmodSync(tmp, 384);
+      } catch {
+      }
+      fs13.renameSync(tmp, CONFIG_FILE2);
+    }
+    function serverUrl(explicit) {
+      const cfg = loadConfig();
+      return String(explicit || cfg.server || process.env.HAKSTER_SERVER || "https://haksterai.com").replace(/\/+$/, "");
+    }
+    var sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+    function openBrowser(url) {
+      const cmd = process.platform === "darwin" ? "open" : process.platform === "win32" ? "cmd" : "xdg-open";
+      const args = process.platform === "win32" ? ["/c", "start", "", url] : [url];
+      try {
+        const child = spawn2(cmd, args, { stdio: "ignore", detached: true });
+        child.on("error", () => {
+        });
+        child.unref();
+        return true;
+      } catch {
+        return false;
+      }
+    }
+    function siteOrigin(explicit) {
+      return String(explicit || process.env.HAKSTER_SITE || "https://haksterai.com").replace(/\/+$/, "");
+    }
+    function isPrivateOrigin(url) {
+      try {
+        const host = new URL(url).hostname.toLowerCase().replace(/^\[|\]$/g, "");
+        if (host === "localhost" || host === "::1" || host === "0.0.0.0") return true;
+        return /^(127\.|10\.|192\.168\.|169\.254\.)/.test(host) || /^172\.(1[6-9]|2\d|3[01])\./.test(host);
+      } catch {
+        return false;
+      }
+    }
+    function browserLink(start2, opts) {
+      const fromServer = String(start2.browserUrl || "").trim();
+      if (fromServer) return { link: fromServer, substituted: false };
+      const verification = String(start2.verificationUrl || "").trim();
+      if (!verification || !isPrivateOrigin(verification)) return { link: verification, substituted: false };
+      try {
+        const u = new URL(verification);
+        const path12 = u.pathname + u.search;
+        if (path12.startsWith("/cli/authorize")) {
+          return { link: siteOrigin(opts.site) + path12, substituted: true };
+        }
+      } catch {
+      }
+      return { link: verification, substituted: false };
+    }
+    async function getMe(origin, apiKey) {
+      try {
+        const res = await fetch(`${origin}/api/auth/me`, { headers: { "x-api-key": apiKey } });
+        const body = await res.json().catch(() => null);
+        if (!res.ok || !body || !body.user) return null;
+        return body;
+      } catch {
+        return null;
+      }
+    }
+    async function login(opts = {}) {
+      const origin = serverUrl(opts.server);
+      const say = typeof opts.onPrompt === "function" ? opts.onPrompt : (line) => process.stdout.write(`${line}
+`);
+      let start2;
+      try {
+        const res = await fetch(`${origin}/api/cli/device/start`, {
+          method: "POST",
+          headers: { "content-type": "application/json", "x-hakster-client": "cli" },
+          body: JSON.stringify({ client: "cli" })
+        });
+        start2 = await res.json().catch(() => null);
+        if (!res.ok || !start2 || !start2.deviceCode) {
+          return { ok: false, reason: `the server did not start a sign-in (http ${res.status})` };
+        }
+      } catch (e) {
+        return { ok: false, reason: `cannot reach ${origin} (${e && e.message || e})` };
+      }
+      const { link, substituted: handedOver } = browserLink(start2, opts);
+      say("");
+      say(`  Open this link in your browser and press Allow:`);
+      say(`    ${link}`);
+      say(`  The page must show code  ${start2.userCode}  \u2014 if it does not, stop.`);
+      if (handedOver) {
+        say(`  (this CLI talks to ${origin}, where a browser has no session \u2014 the sign-in page is ${siteOrigin(opts.site)})`);
+      }
+      say("");
+      if (opts.open !== false) openBrowser(link);
+      say(`  Waiting for approval\u2026 (Ctrl+C stops this; nothing is changed)`);
+      const deadline = Date.now() + Math.max(30, Number(start2.expiresInSeconds) || 900) * 1e3;
+      const intervalMs = Math.max(1, Number(start2.intervalSeconds) || 2) * 1e3;
+      while (Date.now() < deadline) {
+        await sleep(intervalMs);
+        let poll = null;
+        try {
+          const res = await fetch(`${origin}/api/cli/device/token`, {
+            method: "POST",
+            headers: { "content-type": "application/json", "x-hakster-client": "cli" },
+            body: JSON.stringify({ deviceCode: start2.deviceCode })
+          });
+          poll = await res.json().catch(() => null);
+          if (res.status === 403) return { ok: false, reason: "the sign-in was denied in the browser" };
+          if (res.status === 404) return { ok: false, reason: "the code expired \u2014 run login again" };
+        } catch {
+          continue;
+        }
+        if (!poll || poll.status === "pending") continue;
+        if (poll.status !== "approved" || !poll.apiKey) {
+          return { ok: false, reason: poll && poll.error || `unexpected answer: ${poll && poll.status}` };
+        }
+        const cfg = loadConfig();
+        cfg.server = String(poll.server || origin).replace(/\/+$/, "");
+        cfg.apiKey = poll.apiKey;
+        if (poll.credentials && typeof poll.credentials === "object") {
+          cfg.providerKeys = {
+            codex: String(poll.credentials.codex || ""),
+            deepseek: String(poll.credentials.deepseek || "")
+          };
+          cfg.providerBaseUrl = String(poll.credentialsBaseUrl || "/api/provider/v1");
+        }
+        saveConfig(cfg);
+        const me = await getMe(cfg.server, cfg.apiKey);
+        if (me && me.user) rememberProfile(me.user);
+        return {
+          ok: true,
+          server: cfg.server,
+          user: me && me.user,
+          cli: me && me.cli || { included: !!poll.cliIncluded, minPriceCents: 2e3, upgrade: "/plans/" }
+        };
+      }
+      return { ok: false, reason: "timed out waiting for the browser" };
+    }
+    function logout() {
+      const cfg = loadConfig();
+      const had = !!cfg.apiKey;
+      delete cfg.apiKey;
+      saveConfig(cfg);
+      delete process.env.HAKSTER_API_KEY;
+      return had;
+    }
+    function rememberProfile(user) {
+      if (!user || typeof user !== "object") return null;
+      const cfg = loadConfig();
+      cfg.profile = {
+        id: user.id ? String(user.id) : null,
+        username: user.username ? String(user.username) : null,
+        email: user.email ? String(user.email) : null,
+        plan: user.plan ? String(user.plan) : null,
+        role: user.role ? String(user.role) : null,
+        isOwner: !!user.is_owner,
+        at: (/* @__PURE__ */ new Date()).toISOString()
+      };
+      saveConfig(cfg);
+      return cfg.profile;
+    }
+    function profile() {
+      const cfg = loadConfig();
+      return cfg && cfg.profile && typeof cfg.profile === "object" ? cfg.profile : null;
+    }
+    async function whoami(opts = {}) {
+      const cfg = loadConfig();
+      const origin = serverUrl(opts.server || cfg.server);
+      if (!cfg.apiKey) return { signedIn: false, server: origin };
+      const me = await getMe(origin, cfg.apiKey);
+      if (!me) return { signedIn: false, server: origin, reason: "stored key was refused" };
+      const providerKeys = {
+        codex: !!(cfg.providerKeys && cfg.providerKeys.codex),
+        deepseek: !!(cfg.providerKeys && cfg.providerKeys.deepseek)
+      };
+      if (me.user) rememberProfile(me.user);
+      return { signedIn: true, server: origin, user: me.user, cli: me.cli, providerKeys, profile: profile() };
+    }
+    module.exports = { login, logout, whoami, profile, rememberProfile, loadConfig, saveConfig, serverUrl, browserLink };
+  }
+});
+
+// ../src/user-ports.js
+var require_user_ports = __commonJS({
+  "../src/user-ports.js"(exports, module) {
+    "use strict";
+    var crypto2 = __require("crypto");
+    var fs13 = __require("fs");
+    var os2 = __require("os");
+    var path11 = __require("path");
+    var { haksterDir: haksterDir5 } = require_home_dir();
+    var BAND_START = 2e4;
+    var BAND_END = 29999;
+    var RESERVED_PORTS = Object.freeze([
+      22,
+      53,
+      80,
+      443,
+      3e3,
+      3001,
+      3002,
+      3306,
+      3579,
+      3580,
+      4e3,
+      4199,
+      5e3,
+      5006,
+      5432,
+      5555,
+      5556,
+      6379,
+      8e3,
+      8008,
+      8080,
+      8081,
+      8082,
+      8090,
+      8100,
+      8111,
+      8112,
+      8443,
+      8888,
+      9e3,
+      9090,
+      9999,
+      11434
+    ]);
+    var DEFAULT_SLOTS = 6;
+    var SLOT_NAMES = Object.freeze(["app", "web", "api", "admin", "worker", "preview"]);
+    var STORE_VERSION = 1;
+    function storePath() {
+      return path11.join(haksterDir5(), "ports.json");
+    }
+    var asSet = (v) => v instanceof Set ? v : new Set((Array.isArray(v) ? v : []).map(Number).filter(Boolean));
+    function identityKey(user) {
+      const u = user || {};
+      const id = String(u.id || u.userId || "").trim();
+      if (id) return `account:${id}`;
+      const email = String(u.email || "").trim().toLowerCase();
+      if (email) return `email:${email}`;
+      const username = String(u.username || u.slug || "").trim().toLowerCase();
+      if (username) return `user:${username}`;
+      return `host:${String(os2.hostname() || "local").trim().toLowerCase() || "local"}`;
+    }
+    function describeProfile(user) {
+      const u = user || {};
+      return {
+        id: u.id ? String(u.id) : null,
+        username: u.username ? String(u.username) : null,
+        email: u.email ? String(u.email) : null,
+        plan: u.plan ? String(u.plan) : null,
+        role: u.role ? String(u.role) : null,
+        isOwner: !!u.is_owner
+      };
+    }
+    function labelFor(user) {
+      const u = user || {};
+      return String(u.username || "").trim() || "account";
+    }
+    function baseFor(key, slots = DEFAULT_SLOTS, start2 = BAND_START, end = BAND_END) {
+      const width = Math.max(1, end - start2 + 1);
+      const room = Math.max(1, width - Math.max(1, slots) - 1);
+      const digest = crypto2.createHash("sha256").update(`hakster-user-ports:${key}`).digest();
+      return start2 + digest.readUInt32BE(0) % room;
+    }
+    function allocate({ key, slots = DEFAULT_SLOTS, busy, reserved = RESERVED_PORTS, start: start2 = BAND_START, end = BAND_END }) {
+      const used = asSet(busy);
+      const blocked = asSet(reserved);
+      const want = Math.max(1, Number(slots) || 1);
+      const width = end - start2 + 1;
+      if (want > width) return null;
+      const free = (p) => p >= start2 && p <= end && !used.has(p) && !blocked.has(p);
+      const origin = baseFor(key, want, start2, end);
+      for (let i = 0; i < width; i += 1) {
+        const candidate = start2 + (origin - start2 + i) % width;
+        let ok = true;
+        for (let k = 0; k < want; k += 1) {
+          const p = start2 + (candidate - start2 + k) % width;
+          if (!free(p)) {
+            ok = false;
+            break;
+          }
+        }
+        if (ok) {
+          return {
+            base: candidate,
+            ports: Array.from({ length: want }, (_, k) => start2 + (candidate - start2 + k) % width)
+          };
+        }
+      }
+      return null;
+    }
+    function readStore(file = storePath()) {
+      try {
+        const raw = JSON.parse(fs13.readFileSync(file, "utf8"));
+        if (!raw || typeof raw !== "object" || !raw.accounts || typeof raw.accounts !== "object") {
+          return { version: STORE_VERSION, accounts: {} };
+        }
+        return { version: raw.version || STORE_VERSION, accounts: raw.accounts };
+      } catch {
+        return { version: STORE_VERSION, accounts: {} };
+      }
+    }
+    function writeStore(store, file = storePath()) {
+      const dir = path11.dirname(file);
+      try {
+        if (!fs13.existsSync(dir)) fs13.mkdirSync(dir, { recursive: true, mode: 448 });
+        const tmp = `${file}.tmp-${process.pid}`;
+        fs13.writeFileSync(tmp, JSON.stringify(store, null, 2), { mode: 384 });
+        try {
+          fs13.chmodSync(tmp, 384);
+        } catch {
+        }
+        fs13.renameSync(tmp, file);
+        return true;
+      } catch {
+        return false;
+      }
+    }
+    function ensureUserPorts2(opts = {}) {
+      const user = opts.profile || opts.user || {};
+      const key = opts.key || identityKey(user);
+      const names = (Array.isArray(opts.names) && opts.names.length ? opts.names : SLOT_NAMES).map((n) => String(n));
+      const slots = names.length;
+      const busy = asSet(opts.busy);
+      const reserved = opts.reserved || RESERVED_PORTS;
+      const file = opts.file || storePath();
+      const persist = opts.persist !== false;
+      const store = readStore(file);
+      const prior = store.accounts[key] && typeof store.accounts[key] === "object" ? store.accounts[key] : null;
+      const priorPorts = Array.isArray(prior && prior.ports) ? prior.ports : [];
+      const priorByName = new Map(priorPorts.map((p) => [String(p.name), Number(p.port)]));
+      const blocked = asSet(reserved);
+      const kept = [];
+      const moved = [];
+      const used = new Set(busy);
+      let reused = 0;
+      for (const name of names) {
+        const want = priorByName.get(name);
+        const ok = Number.isInteger(want) && want >= BAND_START && want <= BAND_END && !busy.has(want) && !blocked.has(want) && !used.has(want);
+        if (ok) {
+          used.add(want);
+          kept.push({ name, port: want, free: true });
+          reused += 1;
+        } else {
+          kept.push({ name, port: null, free: false });
+          if (Number.isInteger(want)) moved.push({ name, from: want, to: null });
+        }
+      }
+      const holes = kept.filter((p) => p.port === null).map((p) => p.name);
+      if (holes.length) {
+        const run = allocate({ key, slots: holes.length, busy: [...used], reserved, start: opts.start, end: opts.end });
+        if (!run) {
+          for (const name of holes) {
+            const one = allocate({ key: `${key}:${name}`, slots: 1, busy: [...used], reserved, start: opts.start, end: opts.end });
+            if (!one) return { key, error: "no free port in the 20000\u201329999 band", band: [BAND_START, BAND_END] };
+            used.add(one.base);
+            const row = kept.find((p) => p.name === name);
+            row.port = one.base;
+            row.free = true;
+            const m = moved.find((x) => x.name === name);
+            if (m) m.to = one.base;
+          }
+        } else {
+          holes.forEach((name, i) => {
+            const row = kept.find((p) => p.name === name);
+            row.port = run.ports[i];
+            row.free = true;
+            const m = moved.find((x) => x.name === name);
+            if (m) m.to = run.ports[i];
+          });
+        }
+      }
+      const ports = kept.map((p) => ({ name: p.name, port: p.port }));
+      const base = ports.length ? Math.min(...ports.map((p) => Number(p.port))) : null;
+      const at = (/* @__PURE__ */ new Date()).toISOString();
+      const changed = !prior || priorPorts.length !== ports.length || priorPorts.some((p, i) => String(p.name) !== ports[i].name || Number(p.port) !== ports[i].port);
+      let saved = false;
+      if (persist && changed) {
+        const cleanMoved = moved.map((m) => ({ name: m.name, from: m.from, to: m.to }));
+        store.version = STORE_VERSION;
+        store.accounts[key] = {
+          label: labelFor(user),
+          base,
+          ports,
+          moved: cleanMoved,
+          at
+        };
+        saved = writeStore(store, file);
+      }
+      return {
+        key,
+        label: labelFor(user),
+        profile: describeProfile(user),
+        base,
+        band: [BAND_START, BAND_END],
+        slots,
+        ports: kept,
+        reused,
+        moved: moved.map((m) => ({ name: m.name, from: m.from, to: m.to })),
+        saved,
+        at
+      };
+    }
+    function peekUserPorts(opts = {}) {
+      const user = opts.profile || opts.user || {};
+      const key = opts.key || identityKey(user);
+      const store = readStore(opts.file || storePath());
+      const rec = store.accounts[key];
+      if (!rec || !Array.isArray(rec.ports)) return null;
+      return {
+        key,
+        label: rec.label || labelFor(user),
+        base: rec.base || (rec.ports.length ? Math.min(...rec.ports.map((p) => Number(p.port))) : null),
+        band: [BAND_START, BAND_END],
+        ports: rec.ports.map((p) => ({ name: String(p.name), port: Number(p.port) })),
+        at: rec.at || null
+      };
+    }
+    module.exports = {
+      BAND_START,
+      BAND_END,
+      RESERVED_PORTS,
+      DEFAULT_SLOTS,
+      SLOT_NAMES,
+      storePath,
+      identityKey,
+      describeProfile,
+      baseFor,
+      allocate,
+      ensureUserPorts: ensureUserPorts2,
+      peekUserPorts,
+      readStore,
+      writeStore
+    };
+  }
+});
+
 // ../src/kitty-graphics.js
 var require_kitty_graphics = __commonJS({
   "../src/kitty-graphics.js"(exports, module) {
@@ -3637,6 +4098,8 @@ function VaultScreen({
 
 // src/App.jsx
 var import_secret_env = __toESM(require_secret_env());
+var import_login = __toESM(require_login());
+var import_user_ports = __toESM(require_user_ports());
 
 // src/components/Composer.jsx
 import React8, { useEffect as useEffect3, useRef } from "react";
@@ -10443,6 +10906,26 @@ function App({ version = "0.1.0" }) {
         showNotice(
           `services ${up}/${services.length} online \xB7 ${otherPorts.length} other listening${otherPorts.length ? ` \xB7 ${otherPorts.slice(0, 10).map((p) => `:${p.port}`).join(" ")}${otherPorts.length > 10 ? " \u2026" : ""}` : ""}${scan.ok ? "" : " \xB7 scan unavailable"}`
         );
+        try {
+          const prof = (0, import_login.profile)() || {};
+          const alloc = (0, import_user_ports.ensureUserPorts)({ profile: prof, busy: scan.ports || [] });
+          if (alloc && !alloc.error) {
+            const who = prof.email || prof.username || "this machine (not signed in yet)";
+            const rows2 = alloc.ports.map((p) => `  ${p.free ? "\u25CF" : "\u25CB"} ${String(p.name).padEnd(8)} :${p.port}`);
+            const movedRow = alloc.moved && alloc.moved.length ? `  moved ${alloc.moved.map((m) => `${m.name} :${m.from}\u2192:${m.to}`).join(" ")}` : "";
+            agent.note([
+              `\u25A3 your project ports \u2014 ${who}`,
+              ...rows2,
+              `  band ${alloc.band[0]}\u2013${alloc.band[1]} \xB7 fresh for this account, never the owner's map`,
+              movedRow,
+              prof.email ? "" : "  run `hakster login` so this block stays keyed to your account",
+              `  ${alloc.saved ? "saved" : "kept"} \xB7 ${(0, import_user_ports.storePath)()}${alloc.reused ? ` \xB7 ${alloc.reused} kept as before` : ""}`
+            ].filter(Boolean).join("\n"), "notice");
+          } else if (alloc && alloc.error) {
+            agent.note(`\u25CB your project ports \u2014 ${alloc.error}`, "warn");
+          }
+        } catch {
+        }
         return;
       }
       case "/dashboard":

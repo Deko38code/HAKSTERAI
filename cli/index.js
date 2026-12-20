@@ -765,7 +765,13 @@ program
         signedIn: !!me.signedIn,
         server: me.server || null,
         reason: me.reason || null,
-        user: me.signedIn ? { username: u.username || null, plan: u.plan || null } : null,
+        // The account, by profile: handle, email and plan. The email is what
+        // the CLI keys a user's own port block and projects to; it is never a
+        // credential (§9, §23).
+        user: me.signedIn
+          ? { username: u.username || null, email: u.email || null, plan: u.plan || null }
+          : null,
+        profile: me.signedIn ? (me.profile || null) : null,
         cli: me.signedIn
           ? { included: !!cli.included, upgrade: cli.upgrade || '/plans/' }
           : null,
@@ -777,7 +783,7 @@ program
       return;
     }
     const u = me.user || {};
-    console.log(`${C.green}${u.username || u.email || 'account'}${C.reset} ${C.gray}· plan ${u.plan || 'free'} · ${me.server}${C.reset}`);
+    console.log(`${C.green}${u.username || u.email || 'account'}${C.reset}${u.email && u.username ? ` ${C.gray}· ${u.email}${C.reset}` : ''} ${C.gray}· plan ${u.plan || 'free'} · ${me.server}${C.reset}`);
     console.log((me.cli && me.cli.included)
       ? `${C.green}✓ the CLI is included on this plan${C.reset}`
       : `${C.yellow}⚠ the CLI is not included on this plan${C.reset} ${C.gray}— upgrade at ${me.server}${(me.cli && me.cli.upgrade) || '/plans/'}${C.reset}`);
@@ -2956,6 +2962,42 @@ program
       for (const port of listening) {
         console.log(`  ${C.green}●${C.reset} ${String(port).padEnd(6)} ${labels[port] ? labels[port] : `${C.gray}unmapped${C.reset}`}`);
       }
+    }
+
+    // ── Your projects' ports ──────────────────────────────────────────────
+    // The list above is THIS machine's. A user's own projects get their own
+    // block, out of a band no OS hands out for outbound connections and clear
+    // of the owner's map — derived from the signed-in account, then measured
+    // against the listeners we just scanned (§13: a port is not "free" until a
+    // scan says so). Recorded per account so a re-run keeps the same numbers.
+    try {
+      const login = require('./src/login');
+      const userPorts = require('./src/user-ports');
+      const prof = login.profile();
+      const alloc = userPorts.ensureUserPorts({ profile: prof || {}, busy: listening });
+      if (alloc && !alloc.error) {
+        const who = prof && (prof.email || prof.username)
+          ? `${prof.username ? `${prof.username} · ` : ''}${prof.email || ''}`.replace(/ · $/, '')
+          : 'this machine (not signed in yet)';
+        console.log(`${C.cyan}Your project ports${C.reset} ${C.gray}· ${who}${C.reset}`);
+        console.log(`  ${C.gray}band ${alloc.band[0]}–${alloc.band[1]} · never the owner's map, never an OS outbound port${C.reset}`);
+        for (const p of alloc.ports) {
+          const mark = p.port && !listening.includes(p.port) ? `${C.green}●${C.reset}` : `${C.red}○${C.reset}`;
+          const note = p.port && !listening.includes(p.port) ? '' : `${C.gray} in use — re-run to move it${C.reset}`;
+          console.log(`  ${mark} ${String(p.port || '—').padEnd(6)} ${p.name}${note}`);
+        }
+        console.log(`  ${C.gray}${alloc.saved ? 'saved' : 'kept'} · ${userPorts.storePath()}${alloc.reused ? ` · ${alloc.reused} kept as before` : ''}${C.reset}`);
+        if (alloc.moved && alloc.moved.length) {
+          console.log(`  ${C.gray}moved ${alloc.moved.map((m) => `${m.name} ${m.from}→${m.to || '?'}`).join(' · ')}${C.reset}`);
+        }
+        if (!prof) {
+          console.log(`  ${C.gray}run 'hakster login' so these stay keyed to your account${C.reset}`);
+        }
+      } else if (alloc && alloc.error) {
+        console.log(`${C.yellow}your project ports: ${alloc.error}${C.reset}`);
+      }
+    } catch (err) {
+      console.log(`${C.gray}your project ports: unavailable (${err.message})${C.reset}`);
     }
     console.log();
   });

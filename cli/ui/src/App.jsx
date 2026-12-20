@@ -16,6 +16,8 @@ import SecretPrompt from './components/SecretPrompt.jsx';
 import VaultScreen from './components/VaultScreen.jsx';
 import { secretsState, secretSlots, setSecret } from './utils/secrets.js';
 import { applySecretToEnv } from '../../src/secret-env.js';
+import { profile as cachedProfile } from '../../src/login.js';
+import { ensureUserPorts, storePath as userPortsStorePath } from '../../src/user-ports.js';
 import Composer from './components/Composer.jsx';
 import GridLayout from './components/GridLayout.jsx';
 import GridPanel, { Cell, Meter, Spark } from './components/GridPanel.jsx';
@@ -1071,6 +1073,31 @@ export default function App({ version = '0.1.0' }) {
           + `${otherPorts.length ? ` · ${otherPorts.slice(0, 10).map((p) => `:${p.port}`).join(' ')}${otherPorts.length > 10 ? ' …' : ''}` : ''}`
           + `${scan.ok ? '' : ' · scan unavailable'}`,
         );
+        // The user's OWN project ports — a fresh block from a band no OS uses
+        // for outbound ports, keyed to the account they signed in with and
+        // measured against this machine's live listener list (§13: never call
+        // a port free without a scan; owner, 2026-12-20).
+        try {
+          const prof = cachedProfile() || {};
+          const alloc = ensureUserPorts({ profile: prof, busy: scan.ports || [] });
+          if (alloc && !alloc.error) {
+            const who = prof.email || prof.username || 'this machine (not signed in yet)';
+            const rows = alloc.ports.map((p) => `  ${p.free ? '●' : '○'} ${String(p.name).padEnd(8)} :${p.port}`);
+            const movedRow = alloc.moved && alloc.moved.length
+              ? `  moved ${alloc.moved.map((m) => `${m.name} :${m.from}→:${m.to}`).join(' ')}`
+              : '';
+            agent.note([
+              `▣ your project ports — ${who}`,
+              ...rows,
+              `  band ${alloc.band[0]}–${alloc.band[1]} · fresh for this account, never the owner's map`,
+              movedRow,
+              prof.email ? '' : '  run `hakster login` so this block stays keyed to your account',
+              `  ${alloc.saved ? 'saved' : 'kept'} · ${userPortsStorePath()}${alloc.reused ? ` · ${alloc.reused} kept as before` : ''}`,
+            ].filter(Boolean).join('\n'), 'notice');
+          } else if (alloc && alloc.error) {
+            agent.note(`○ your project ports — ${alloc.error}`, 'warn');
+          }
+        } catch { /* no scan on this box: the notice above is still true */ }
         return;
       }
       case '/dashboard':
