@@ -438,16 +438,27 @@ export default function App({ version = '0.1.0' }) {
   }, [autoMode]);
 
   // ── Machine status: unchanged contract with the server's /api/tui/status ──
+  // A stall is not an outage. The server's event loop can freeze for seconds
+  // under disk/swap pressure (measured 2026-12-21: 65–380 s stalls), and a
+  // single 4 s timeout used to set `statusErr` at once — flipping the header to
+  // OFFLINE and drawing the red banner until the next poll cleared it. That is
+  // the "server keeps going in and out" the owner reported. The policy now
+  // matches useServerWatch: 8 s per request, and three consecutive failures
+  // before anything is called offline, so a genuine outage is still reported
+  // while a stall stays invisible and the last good reading stays on screen.
+  const statusFailsRef = useRef(0);
   const load = useCallback(async () => {
     try {
-      const r = await fetch(`${API}/api/tui/status`, { signal: AbortSignal.timeout(4000), headers: { ...(process.env.HAKSTER_API_KEY ? { 'x-api-key': process.env.HAKSTER_API_KEY } : {}) } });
+      const r = await fetch(`${API}/api/tui/status`, { signal: AbortSignal.timeout(8000), headers: { ...(process.env.HAKSTER_API_KEY ? { 'x-api-key': process.env.HAKSTER_API_KEY } : {}) } });
       if (!r.ok) throw new Error(`status ${r.status}`);
       const j = await r.json();
+      statusFailsRef.current = 0;
       setStatus(j);
       setStatusErr(null);
       setHistory((h) => [...h.slice(-59), Number(j.tokens || j.messages || 0)]);
     } catch (e) {
-      setStatusErr(e.message);
+      statusFailsRef.current += 1;
+      if (statusFailsRef.current >= 3) setStatusErr(e.message);
     }
   }, []);
   useEffect(() => {

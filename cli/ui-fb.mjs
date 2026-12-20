@@ -10493,16 +10493,19 @@ function App({ version = "0.1.0" }) {
   useEffect21(() => {
     writePrefs({ autoMode });
   }, [autoMode]);
+  const statusFailsRef = useRef17(0);
   const load = useCallback6(async () => {
     try {
-      const r = await fetch(`${API}/api/tui/status`, { signal: AbortSignal.timeout(4e3), headers: { ...process.env.HAKSTER_API_KEY ? { "x-api-key": process.env.HAKSTER_API_KEY } : {} } });
+      const r = await fetch(`${API}/api/tui/status`, { signal: AbortSignal.timeout(8e3), headers: { ...process.env.HAKSTER_API_KEY ? { "x-api-key": process.env.HAKSTER_API_KEY } : {} } });
       if (!r.ok) throw new Error(`status ${r.status}`);
       const j = await r.json();
+      statusFailsRef.current = 0;
       setStatus(j);
       setStatusErr(null);
       setHistory((h) => [...h.slice(-59), Number(j.tokens || j.messages || 0)]);
     } catch (e) {
-      setStatusErr(e.message);
+      statusFailsRef.current += 1;
+      if (statusFailsRef.current >= 3) setStatusErr(e.message);
     }
   }, []);
   useEffect21(() => {

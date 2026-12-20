@@ -62,7 +62,14 @@ const STATIC_MODE = process.env.ROUTER_STATIC || 'share';
 const LOG_FILE = process.env.ROUTER_LOG || '';
 
 const HEALTH_MS = 5000;
-const PROBE_TIMEOUT_MS = 2500;
+// 2026-12-21: 2.5 s per probe and two consecutive failures marked a node DOWN.
+// The server's event loop freezes for tens of seconds under disk/swap pressure
+// (measured: 65–380 s stalls, 298 of them in the owner's log), so every stall
+// read as "node DOWN" and the door failed /api/ traffic over to a standby that
+// runs no app — the CLI then showed the server going in and out. A probe now
+// outlasts a stall, and a node must fail DOWN_AFTER_FAILS times in a row.
+const PROBE_TIMEOUT_MS = 8000;
+const DOWN_AFTER_FAILS = 4;
 const UPSTREAM_TIMEOUT_MS = 30000;
 
 // Paths that must never be shared: they read or write account state.
@@ -169,54 +176,96 @@ function targetFor(side, index) {
   return { host: u.hostname, port: Number(u.port || 80) };
 }
 
+let probingPrimary = false;
+const probingPeers = new Map();
+
+/** A refusal proves the process is gone; a timeout only proves it is busy. */
+function isConnectRefusal(err) {
+  const code = err && err.code;
+  return code === 'ECONNREFUSED' || code === 'EHOSTUNREACH' || code === 'ENETUNREACH' || code === 'EADDRNOTAVAIL' || code === 'ENOTFOUND';
+}
+
 function probePrimary() {
+  // One probe at a time. A probe can now outlive the 5 s health tick, and two
+  // overlapping probes would each add a failure — inventing a DOWN from one
+  // slow read.
+  if (probingPrimary) return;
+  probingPrimary = true;
+  const done = () => { probingPrimary = false; };
   const started = Date.now();
   const req = http.request({
     host: PRIMARY.hostname, port: Number(PRIMARY.port || 80), path: '/api/version', method: 'GET',
-    timeout: PROBE_TIMEOUT_MS,
+    timeout: PROBE_TIMEOUT_MS, agent: false,
     headers: { 'user-agent': 'hakster-failover-router', 'x-forwarded-by': 'router' },
   }, (res) => {
     res.resume();
-    const ok = res.statusCode === 200;
+    // An HTTP answer of any status proves the process is alive and serving.
     const s = state.primary;
-    s.fails = ok ? 0 : s.fails + 1;
-    if (!ok && s.fails >= 2 && s.alive !== false) log(`node primary reported ${res.statusCode} - treating as DOWN`);
-    s.alive = ok ? true : (s.fails >= 2 ? false : s.alive);
+    s.fails = 0;
+    s.alive = true;
+    if (res.statusCode !== 200) log(`node primary answered ${res.statusCode} - alive`);
     s.checkedAt = Date.now();
     void started;
+    done();
   });
   req.on('timeout', () => req.destroy(new Error('probe timeout')));
-  req.on('error', () => {
+  req.on('error', (err) => {
     const s = state.primary;
-    s.fails += 1;
-    if (s.fails >= 2 && s.alive !== false) log('node primary unreachable - treating as DOWN');
-    if (s.fails >= 2) s.alive = false;
     s.checkedAt = Date.now();
+    // A dead process REFUSES the connection instantly; a stalled one accepts it
+    // and simply does not answer. Failing over on a stall is what put /api/
+    // traffic on a standby with no app; waiting it out is the honest move.
+    if (isConnectRefusal(err)) {
+      s.fails += 1;
+      if (s.fails >= DOWN_AFTER_FAILS && s.alive !== false) log(`node primary unreachable (${(err && err.code) || 'refused'}) - treating as DOWN`);
+      if (s.fails >= DOWN_AFTER_FAILS) s.alive = false;
+    } else {
+      // A stall repeats its message every tick; say it at most once a minute.
+      const now = Date.now();
+      if (!s.slowLoggedAt || now - s.slowLoggedAt >= 60000) {
+        s.slowLoggedAt = now;
+        log(`node primary slow (${(err && (err.code || err.message)) || 'timeout'}) - not treating as DOWN`);
+      }
+    }
+    done();
   });
   req.end();
 }
 
 function probePeer(i) {
+  if (probingPeers.get(i)) return;
+  probingPeers.set(i, true);
+  const done = () => { probingPeers.set(i, false); };
   const u = PEERS[i];
   const s = state.peers[i];
   const req = http.request({
     host: u.hostname, port: Number(u.port || 80), path: '/api/version', method: 'GET',
-    timeout: PROBE_TIMEOUT_MS,
+    timeout: PROBE_TIMEOUT_MS, agent: false,
     headers: { 'user-agent': 'hakster-failover-router', 'x-forwarded-by': 'router' },
   }, (res) => {
     res.resume();
-    const ok = res.statusCode === 200;
-    s.fails = ok ? 0 : s.fails + 1;
-    if (!ok && s.fails >= 2 && s.alive !== false) log(`peer ${i} (${base(u)}) reported ${res.statusCode} - DOWN`);
-    s.alive = ok ? true : (s.fails >= 2 ? false : s.alive);
+    // An HTTP answer of any status proves the peer is alive; only a refusal is DOWN.
+    s.fails = 0;
+    if (res.statusCode !== 200) log(`peer ${i} (${base(u)}) answered ${res.statusCode} - alive`);
+    s.alive = true;
     s.checkedAt = Date.now();
+    done();
   });
   req.on('timeout', () => req.destroy(new Error('probe timeout')));
-  req.on('error', () => {
-    s.fails += 1;
-    if (s.fails >= 2 && s.alive !== false) log(`peer ${i} (${base(u)}) unreachable - DOWN`);
-    if (s.fails >= 2) s.alive = false;
+  req.on('error', (err) => {
     s.checkedAt = Date.now();
+    if (isConnectRefusal(err)) {
+      s.fails += 1;
+      if (s.fails >= DOWN_AFTER_FAILS && s.alive !== false) log(`peer ${i} (${base(u)}) unreachable (${(err && err.code) || 'refused'}) - DOWN`);
+      if (s.fails >= DOWN_AFTER_FAILS) s.alive = false;
+    } else {
+      const now = Date.now();
+      if (!s.slowLoggedAt || now - s.slowLoggedAt >= 60000) {
+        s.slowLoggedAt = now;
+        log(`peer ${i} (${base(u)}) slow (${(err && (err.code || err.message)) || 'timeout'}) - not treating as DOWN`);
+      }
+    }
+    done();
   });
   req.end();
 }
@@ -266,6 +315,16 @@ function proxyHttp(req, res, side, index) {
     // consumed — and never once a response has already gone out to the client
     // (a retry after writeHead is the exact double-write that crashed the door).
     if (!res.headersSent && !res.writableEnded && (req.method === 'GET' || req.method === 'HEAD')) {
+      // Retry the SAME node once before changing sides (2026-12-21). A pooled
+      // keep-alive socket the upstream had just closed answers `socket hang up`,
+      // and changing sides on that transient sent /api/ traffic to a standby
+      // that runs no app. A node that is really gone fails twice and still
+      // fails over below.
+      if (!req.__sameSideRetry) {
+        req.__sameSideRetry = true;
+        proxyHttp(req, res, side, index);
+        return;
+      }
       if (side === 'primary') {
         const other = alivePeerIndex();
         if (other >= 0) { proxyHttp(req, res, 'peer', other); return; }
