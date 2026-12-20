@@ -119,7 +119,19 @@ test('the TUI reports no "installed" badge for a source checkout', () => {
   const diskNewer = src.slice(src.indexOf('const diskNewer'), src.indexOf('const diskNewer') + 900);
   assert.ok(/if \(isSourceCheckout\(\)\) return null;/.test(diskNewer),
     'the disk-newer probe must return nothing on a checkout (the Dell header rule)');
-  assert.ok(src.includes('applyPending'), 'and a verified stage is installed from the session');
+  // Owner, 2026-12-21: "only update … only when its starts". The session
+  // checks and stages; it never swaps files under the operator mid-run. The
+  // apply belongs to the start paths, pinned by the test below.
+  assert.ok(!src.includes('applyPending'), 'the session never installs an update mid-run');
+  assert.ok(src.includes('stageNeedsInstall'), 'and a dependency change is read, not applied');
+});
+
+test('the start path still applies the stage before the bundle loads', () => {
+  const entry = fs.readFileSync(path.join(here, '..', '..', 'tui-entry.mjs'), 'utf8');
+  assert.ok(entry.includes('promptStagedUpdate'), 'a start asks what to do with a stage');
+  assert.ok(entry.includes('applyPending'), 'and applies it');
+  assert.ok(entry.indexOf('applyPending') < entry.indexOf("await import('./ui-fb.mjs')"),
+    'before the bundle is imported, so the session runs the new code (§43)');
 });
 
 test('the backup keeps the install that was replaced, not the stage', async () => {

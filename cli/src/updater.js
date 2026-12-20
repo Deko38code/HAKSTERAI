@@ -489,6 +489,29 @@ function applyPending(explicitDir) {
 }
 
 /**
+ * Read-only: would this stage need dependencies the running install does not
+ * have? The TUI asks BEFORE a restart is promised, so a package that changes
+ * deps reads "re-run the installer" instead of "installs on restart" (§10,
+ * §38.6). It applies nothing and writes nothing — the session never installs an
+ * update while the operator is working (owner, 2026-12-21: "only update … only
+ * when its starts"); the start paths call applyPending themselves.
+ */
+function stageNeedsInstall(explicitDir) {
+  try {
+    const pending = pendingInfo(explicitDir);
+    if (!pending || pending.unknown || pending.appliedAt || pending.superseded) return false;
+    const target = cliDirOf(explicitDir);
+    if (isSourceCheckout(target)) return false;
+    const staged = stagedInfo();
+    if (!staged.version) return false; // nothing staged to compare against
+    const installedDeps = readJson(path.join(target, 'package.json'), {}).dependencies || {};
+    return !sameDeps(JSON.stringify(installedDeps), staged.deps);
+  } catch {
+    return false;
+  }
+}
+
+/**
  * The startup choice (owner, 2026-11-23: "it says install now or wait til next
  * one option on startup if update available").
  *
@@ -583,6 +606,7 @@ function readChoice(timeoutMs) {
 module.exports = {
   checkForUpdate,
   applyPending,
+  stageNeedsInstall,
   extractStaged,
   appliedNotice,
   pendingInfo,

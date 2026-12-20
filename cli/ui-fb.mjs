@@ -2050,7 +2050,7 @@ var require_updater = __commonJS({
         backupDir: pending.backupDir || ""
       };
     }
-    function applyPending2(explicitDir) {
+    function applyPending(explicitDir) {
       const pending = pendingInfo2(explicitDir);
       if (!pending) return null;
       const target = cliDirOf2(explicitDir);
@@ -2099,6 +2099,20 @@ var require_updater = __commonJS({
         backupDir
       });
       return { applied: true, version: pending.version, from: running.version, backupDir };
+    }
+    function stageNeedsInstall2(explicitDir) {
+      try {
+        const pending = pendingInfo2(explicitDir);
+        if (!pending || pending.unknown || pending.appliedAt || pending.superseded) return false;
+        const target = cliDirOf2(explicitDir);
+        if (isSourceCheckout3(target)) return false;
+        const staged = stagedInfo();
+        if (!staged.version) return false;
+        const installedDeps = readJson(path11.join(target, "package.json"), {}).dependencies || {};
+        return !sameDeps(JSON.stringify(installedDeps), staged.deps);
+      } catch {
+        return false;
+      }
     }
     async function promptStagedUpdate(opts = {}) {
       const pending = pendingInfo2();
@@ -2179,7 +2193,8 @@ var require_updater = __commonJS({
     }
     module.exports = {
       checkForUpdate: checkForUpdate2,
-      applyPending: applyPending2,
+      applyPending,
+      stageNeedsInstall: stageNeedsInstall2,
       extractStaged,
       appliedNotice: appliedNotice2,
       pendingInfo: pendingInfo2,
@@ -9884,29 +9899,11 @@ function useCliUpdate(intervalMs = null, sessionVersion = "") {
       try {
         const res = await (0, import_updater2.checkForUpdate)();
         if (!alive) return;
-        let installedNow = null;
-        if (res.status === "staged" && !applied) {
-          try {
-            const a = (0, import_updater2.applyPending)();
-            if (a && a.applied) installedNow = a;
-            else if (a && a.reason && /dependenc/i.test(String(a.reason))) {
-              installedNow = { needsInstall: true };
-            }
-          } catch {
-          }
-        }
+        const needsInstall = res.status === "staged" && !applied && (0, import_updater2.stageNeedsInstall)();
         setState((prev) => {
           if (applied) return prev;
           if (prev.status === "installed" && diskNewer()) return prev;
-          if (installedNow && installedNow.applied) {
-            return {
-              status: "installed",
-              version: installedNow.version,
-              from: installedNow.from,
-              checkedAt: (/* @__PURE__ */ new Date()).toISOString()
-            };
-          }
-          if (installedNow && installedNow.needsInstall) {
+          if (needsInstall) {
             return {
               status: "staged",
               version: res.version,
