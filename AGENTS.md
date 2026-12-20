@@ -2020,3 +2020,87 @@ origin/main`, and the tree re-read **clean** afterwards. The home repo `/home/gh
 and left untouched: it holds another session's staged `.venvs/`, `.muse-agent/`, `.log/` and `.gitignore`
 work from 2026-12-14, has no upstream by design, and its index is owned by the auto-backup — reported, not
 swept (§49.4, §67, §70.6).
+
+---
+
+## 72. Every Commit Reaches The Installed App — The Worker Version Is The Build, Never A Literal (2026-12-21)
+
+_Appended 2026-12-21 at the owner's direction ("its the pwa install make sure they get updates cinevauilt";
+"and make sure pwa always gets updates when we push and commit add rule"). Nothing above this line was
+rewritten, reordered or removed — an appended entry, exactly as §35–§71 were. Backups taken and
+hash-verified identical before the append: `CLAUDE.md.bak-20261220T164816Z` (212,433 B, sha256
+`405bcacfa06d…`), `AGENTS.md.bak-20261220T164816Z` (152,891 B, sha256 `cf00f09d02a5…`),
+`haksterAi/AGENTS.md.bak-20261220T164816Z` (153,208 B, sha256 `bff0b78f777c…`). The backup stamp is the
+box's UTC reading; the section date is its local date (2026-12-21, UTC+08:45)._
+
+**Why: an installed app is a separate delivery target, and it silently stopped being one.** On 2026-12-21
+an installed CineVault PWA had received none of the changes made since 2026-12-14. `sw.js` carried a
+literal `const VERSION = 'cv-pwa-v1'` while the page and every bundle moved on, so the worker's bytes never
+changed, `install` never re-ran, the install-day caches were never rotated, and nothing on the client asked
+for a new worker after first launch. The browser was told, correctly, that there was nothing new. A commit
+that reaches GitHub and the origin's disk has still reached nobody's installed app unless the worker moves.
+
+1. **The worker's version IS the build.** `/sw.js` is served by `server.js`, never as a static file. The
+   route (`server.js`, added 2026-12-21) reads the same composite stamp `cvBustIndexHtml()` renders the
+   page's `?v=` tags from — index.html's mtime/size plus every referenced asset's — hashes it together with
+   `sw.js`'s own mtime and size, and injects `const VERSION = 'cv-<10 hex>';` into the body. The page's asset
+   tag and the worker's version therefore come from one source and cannot disagree. There is no literal
+   version to forget, no manual bump, and no second release step.
+
+2. **Never cached, anywhere on the path.** The worker answers `Cache-Control: no-cache, no-store,
+   must-revalidate`, `Pragma: no-cache`, `Service-Worker-Allowed: /` and `X-CV-Build: cv-…`. Cloudflare is
+   not allowed to pin it (`cf-cache-status: BYPASS`). The static `sw.js` on disk is a template; the bytes a
+   browser receives are the stamped ones.
+
+3. **The client asks by itself, with no user step.** The page registers `/sw.js` with
+   `updateViaCache: 'none'` and re-checks with `reg.update()` at launch, every 30 minutes, and on every
+   return to the foreground (`visibilitychange`). An installed app left open for days without a navigation
+   still checks; there is no "click to update".
+
+4. **It lands without hurting the viewer.** A changed controller reloads the page — except while a picture
+   is playing, where the update is held and a chip is offered, and it lands when the film or episode
+   **ends** or is **paused**. The first install is never treated as an update (`cvSwHadController`), so a
+   first-time visitor is never reloaded under.
+
+5. **An installed copy rotates its caches.** A new version re-runs `install`, the install-day shell and
+   asset caches are deleted, and the newest navigation is kept as the offline shell. An offline copy is the
+   last version it actually installed — never the install-day snapshot.
+
+6. **A commit is not delivered until the origin serves the new bytes.** The Lenovo (`10.0.0.210`,
+   `/home/ghost/cine-vault-live-20261129`) is the origin `flixchill.link` serves from; the Dell is the source
+   (§68.1). Delivering therefore means: the changed served files are on the origin, `/` references the new
+   bundle, and `/sw.js` answers a **different** `VERSION` than it did before the change. Pushed to GitHub
+   and absent from the origin's disk has reached nobody's app (§50.2, §50.3).
+
+7. **A server-only change does not rotate the worker, and that is correct.** The stamp covers the served
+   page and its referenced assets; a commit touching only `server.js` — a route, a resolver, a proxy rule —
+   alters no client bytes, so there is nothing for an installed app to install. The report says which of
+   the two happened; it never claims a client update that did not occur (§10, §13, §50.1).
+
+8. **One restart to introduce the stamping route; none after that.** Served assets are read from disk per
+   request, so an asset change lands immediately. The `/sw.js` route lives in `server.js`, so the build that
+   introduced it reached clients on the origin's next idle-guarded restart (§57); from then on the version
+   rotates with the files and needs no bounce.
+
+9. **Pinned by a probe, not by a comment.** `node scripts/pwa-update-probe.mjs [--live]` proves all three
+   layers (§66): `server.js` stamps the worker and never caches it; `sw.js` is stampable, accepts
+   `SKIP_WAITING` and never serves its own URL from a cache; the page registers, checks on a timer and on
+   foreground, reloads on `controllerchange`, ignores the first install, holds under playback and lands on
+   `ended`; the derivation yields the same version for the same build and a new one for a changed asset
+   **or** a changed worker; and with `--live` the public door answers `200`, stamped, with `VERSION` equal
+   to `X-CV-Build` and uncached. A change to this path is done only when the probe passes (§13, §50.1).
+
+10. **Nothing else moves.** No model, route, provider order, rate, plan or allowance changes (§19.3, §22.4,
+    §26). Live TV's locked configuration is untouched (§68, §69) and no restart happens outside the idle
+    guard (§57). Nothing is written into Junkalot, PhantomIDE or HaksterAI (§16). This section governs one
+    thing: how a CineVault commit reaches an app that is already installed.
+
+Verified at adoption, 2026-12-20T16:48Z (box local 2026-12-21T01:33): `node --check` clean on the probe;
+`node scripts/pwa-update-probe.mjs --live` **25/25** pass; the live door `https://flixchill.link/sw.js`
+answered `200` with `x-cv-build: cv-817d1f5fd2`, `cache-control: no-cache, no-store, must-revalidate`,
+`service-worker-allowed: /`, `cf-cache-status: BYPASS`, and the served body carrying
+`const VERSION = 'cv-817d1f5fd2'`; the served page carried the update logic (register + `reg.update()` +
+`visibilitychange` + `controllerchange`, 5 matches) and referenced `js/app-760.js?v=90789e83c3`, which
+answers `200` from the door. The three rulebooks were backed up and hash-verified identical before this
+append (`sha256sum` returned two equal hashes per pair; 212,433 B / 152,891 B / 153,208 B unchanged at backup
+time).
