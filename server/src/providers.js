@@ -3898,8 +3898,14 @@ function buildAgentSystemPrompt(cwd, contextTags, opts = {}) {
     }
     if (!agentsMd) agentsMd = injectAgentsMd(cwd || process.cwd());
     if (agentsMd) {
+      // Master mode no longer has the child's own CLAUDE.md load behind it, so
+      // the note names the masterguard rulebook too — the agent can read it on
+      // demand instead of us paying ~57 K tokens for it every turn.
+      const fullSteering = steeringMode === 'master'
+        ? `${masterPath}, ${path.join(cwd || process.cwd(), 'AGENTS.md')} and /home/ghost/CLAUDE.md (masterguard rulebook)`
+        : `${masterPath} and ${path.join(cwd || process.cwd(), 'AGENTS.md')}`;
       const capped = capBlock(agentsMd, steeringCap,
-        `full steering: ${masterPath} and ${path.join(cwd || process.cwd(), 'AGENTS.md')} — read_file for the rest`);
+        `full steering: ${fullSteering} — read_file for the rest`);
       prompt += `\n\n═══ PROJECT STEERING (${steeringLabel}) ═══\n${capped}\n═══ END STEERING ═══`;
     }
   } catch (e) { /* AGENTS.md injection is best-effort */ }
