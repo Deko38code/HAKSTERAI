@@ -1451,6 +1451,20 @@ function claudeCliEnv() {
     // is in this session"). A label-free number: it moves when compaction
     // starts, not which model answers (§22 unchanged).
     CLAUDE_CODE_AUTO_COMPACT_WINDOW: '200000',
+    // The child loads no CLAUDE.md of its own (owner, 2026-12-21: "just fix
+    // thrash"). Claude Code auto-discovers CLAUDE.md walking up from cwd, and
+    // this lane spawns with cwd under /home/ghost — so every turn carried
+    // /home/ghost/CLAUDE.md (230 KB, §1–§74) plus <cwd>/CLAUDE.md (171 KB, a
+    // symlink to the project AGENTS.md). Measured on the real child, same flags
+    // and cwd, trivial prompt: 118,829 input tokens with discovery vs 8,199 with
+    // this gate — ~110 K duplicated tokens re-sent after every compaction, which
+    // is why autocompact refilled in three turns and thrashed three times over.
+    // The rules still reach the model: buildAgentSystemPrompt's 'master' branch
+    // now injects the capped master head AND the capped project walk-up itself.
+    // Nothing locked moves — same relay, same wire model, same compact window
+    // (§22, §39 unchanged); only bytes the child already had are no longer paid
+    // for twice. Older CLIs without the flag ignore it.
+    CLAUDE_CODE_DISABLE_CLAUDE_MDS: '1',
     // The rest of this session's own CLI config, mirrored exactly so the
     // spawned CLI does no startup work it does not need (owner, 2026-11-25:
     // "make sure his model has our config from this cli for speed"; "make it
@@ -3863,13 +3877,14 @@ function buildAgentSystemPrompt(cwd, contextTags, opts = {}) {
 
   // Inject AGENTS.md (walks up from cwd) — capped, see SYS_PROMPT_BLOCK_CAPS
   try {
-    // 'master' mode: the child CLI loads its own CLAUDE.md, and <cwd>/CLAUDE.md is
-    // byte-identical to <cwd>/AGENTS.md — so the walk-up copy is already in the
-    // model's context and paying for it twice costs a full re-prefill of it on
-    // every turn (measured 2026-11-26: 48,905 of the prompt's 94,882 chars were
-    // that duplicate). The master /home/ghost/AGENTS.md is NOT loaded by the
-    // child, so its head is what this lane spends prompt on; the cap note gives
-    // the path for read_file. Fallback to the walk-up chain if it is unreadable.
+    // 'master' mode: the child CLI no longer discovers CLAUDE.md itself
+    // (claudeCliEnv sets CLAUDE_CODE_DISABLE_CLAUDE_MDS — measured 2026-12-21:
+    // 118,829 → 8,199 input tokens on a trivial turn, because cwd sat under
+    // /home/ghost and every turn carried /home/ghost/CLAUDE.md plus a project
+    // CLAUDE.md). The project AGENTS.md is a near-identical mirror of the master
+    // rulebook, so injecting both would pay for the same bytes twice again: this
+    // lane spends prompt on the master head only, and the cap note gives the
+    // path for read_file. Fallback to the walk-up chain if it is unreadable.
     const masterPath = '/home/ghost/AGENTS.md';
     let agentsMd = '';
     let steeringLabel = 'AGENTS.md';
