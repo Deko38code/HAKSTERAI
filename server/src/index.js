@@ -6624,6 +6624,86 @@ app.post('/api/voice/stt',
     return res.status(502).json({ ok: false, error: 'stt_failed', message: 'Speech-to-text failed.', detail: lastErr });
   });
 
+// ── Agent voice — server-side text-to-speech (2026-12-21) ───────────────────
+// The /build call feature speaks through window.speechSynthesis, which on
+// Firefox (desktop and Android) often exposes zero voices and then says
+// nothing: the call looked alive and no sound came out. This route gives every
+// browser real audio, synthesised by eSpeak-NG (already installed) through
+// server/scripts/espeak-tts.py. The text goes in on stdin, never argv, so
+// nothing spoken can appear in a process list; no audio or transcript is
+// written to disk. Signed-in only, same as /api/voice/stt. It adds no model
+// lane and changes no route, rate, plan or allowance (CLAUDE.md §19.3, §22.4,
+// §26). © 2026 Deke / Deko38code — HaksterAI.
+const VOICE_TTS_MAX_CHARS = 1500;
+const VOICE_TTS_TIMEOUT_MS = 15000;
+const VOICE_TTS_MAX_BYTES = 8 * 1024 * 1024;
+// British RP first: a calm, low-pitched operator timbre. The rest are the
+// eSpeak English voices shipped with espeak-ng-data.
+const VOICE_TTS_VOICES = [
+  'gmw/en-GB-x-rp',
+  'gmw/en',
+  'gmw/en-GB-scotland',
+  'gmw/en-US',
+  'gmw/en-US-nyc',
+];
+const VOICE_TTS_SCRIPT = require('path').join(__dirname, '..', 'scripts', 'espeak-tts.py');
+
+app.post('/api/voice/tts', requireSignedIn, async (req, res) => {
+  const body = req.body && typeof req.body === 'object' ? req.body : {};
+  const text = String(body.text || '').replace(/\s+/g, ' ').trim().slice(0, VOICE_TTS_MAX_CHARS);
+  if (!text) return res.status(400).json({ ok: false, error: 'no_text', message: 'Nothing to speak.' });
+  const voice = VOICE_TTS_VOICES.includes(String(body.voice || '')) ? String(body.voice) : VOICE_TTS_VOICES[0];
+  const rate = Math.min(220, Math.max(120, Math.round(Number(body.rate) || 168) || 168));
+  const pitch = Math.min(70, Math.max(20, Math.round(Number(body.pitch) || 42) || 42));
+
+  let done = false;
+  const finish = (status, payload) => {
+    if (done) return;
+    done = true;
+    if (status !== 200) res.status(status).json(payload);
+  };
+  try {
+    const { spawn } = require('child_process');
+    const child = spawn('python3', [
+      '-I', VOICE_TTS_SCRIPT,
+      '--voice', voice,
+      '--rate', String(rate),
+      '--pitch', String(pitch),
+    ], { stdio: ['pipe', 'pipe', 'pipe'] });
+    const chunks = [];
+    let total = 0;
+    const timer = setTimeout(() => { try { child.kill('SIGKILL'); } catch {} }, VOICE_TTS_TIMEOUT_MS);
+    child.on('error', () => {
+      clearTimeout(timer);
+      finish(503, { ok: false, error: 'tts_unavailable', message: 'The server voice engine is not available.' });
+    });
+    child.stderr.on('data', () => {}); // never forward engine noise to the client
+    child.stdout.on('data', (chunk) => {
+      total += chunk.length;
+      if (total > VOICE_TTS_MAX_BYTES) { try { child.kill('SIGKILL'); } catch {} return; }
+      chunks.push(chunk);
+    });
+    child.on('close', (code) => {
+      clearTimeout(timer);
+      if (done) return;
+      const audio = chunks.length ? Buffer.concat(chunks) : null;
+      if (code !== 0 || !audio || audio.length < 64) {
+        return finish(503, { ok: false, error: 'tts_failed', message: 'The server voice engine could not speak that.' });
+      }
+      done = true;
+      res.setHeader('Content-Type', 'audio/wav');
+      res.setHeader('Content-Length', String(audio.length));
+      res.setHeader('Cache-Control', 'no-store');
+      res.setHeader('X-Voice', voice);
+      res.end(audio);
+    });
+    child.stdin.on('error', () => {});
+    child.stdin.end(text, 'utf8');
+  } catch (err) {
+    finish(503, { ok: false, error: 'tts_unavailable', message: 'The server voice engine is not available.' });
+  }
+});
+
 app.post('/api/chat', requireSignedIn, async (req, res) => {
   const defaultCfg = getHaksterModelConfig();
   const { provider = defaultCfg.provider, model = defaultCfg.model, messages, system, sessionId, unrestricted = false } = req.body;

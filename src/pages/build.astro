@@ -3996,7 +3996,7 @@ import Layout from '../layouts/Layout.astro';
     function setBusyState(isBusy: boolean) {
       busy = isBusy;
       if (isBusy) haksterAgent('typing', 'Working…');
-      else if (!haksterHold && !listening && !('speechSynthesis' in window && window.speechSynthesis.speaking)) haksterAgent('idle', '');
+      else if (!haksterHold && !listening && !voiceSpeaking()) haksterAgent('idle', '');
       sendBtn.classList.toggle('busy', isBusy);
       sendStatusEl?.classList.toggle('hidden', !isBusy);
       sendStatusEl?.classList.toggle('spinning', isBusy);
@@ -4071,23 +4071,87 @@ import Layout from '../layouts/Layout.astro';
       voiceStatus.textContent = text;
     }
 
+    // ===== Voice output: Phantom (server TTS) first, browser speech as fallback =====
+    // 2026-12-21 — the call feature looked like it worked but was silent on Firefox:
+    // speechSynthesis often reports no voices there and speak() never fires onstart,
+    // so no audio played and the listen loop never re-armed. Phantom now speaks with
+    // real server-side audio (espeak-ng through /api/voice/tts); the browser voice is
+    // kept as an explicit choice and as the fallback. Every completion path re-arms
+    // the call loop, so silence can never park it again.
+    const PHANTOM_VOICES: Array<{ id: string; label: string; espeak: string }> = [
+      { id: 'phantom', label: 'Phantom — operator (British)', espeak: 'gmw/en-GB-x-rp' },
+      { id: 'phantom-us', label: 'Phantom — operator (American)', espeak: 'gmw/en-US' },
+      { id: 'phantom-scot', label: 'Phantom — operator (Scottish)', espeak: 'gmw/en-GB-scotland' },
+    ];
+    const PHANTOM_DEFAULT_VOICE = 'phantom';
+    let phantomAudio: HTMLAudioElement | null = null;
+    let phantomAudioUrl = '';
+    let speechToken = 0;
+
+    function phantomVoiceId(): string {
+      const picked = PHANTOM_VOICES.find(v => v.id === voiceSelect.value);
+      return picked ? picked.espeak : '';
+    }
+
+    function voiceSpeaking(): boolean {
+      if (phantomAudio && !phantomAudio.paused && !phantomAudio.ended) return true;
+      return 'speechSynthesis' in window && window.speechSynthesis.speaking;
+    }
+
+    function stopPhantomAudio() {
+      const audio = phantomAudio;
+      phantomAudio = null;
+      if (audio) { try { audio.pause(); } catch { /* not playing */ } }
+      if (phantomAudioUrl) { try { URL.revokeObjectURL(phantomAudioUrl); } catch { /* gone */ } phantomAudioUrl = ''; }
+    }
+
+    function stopAllSpeech() {
+      speechToken += 1;
+      stopPhantomAudio();
+      if ('speechSynthesis' in window) window.speechSynthesis.cancel();
+    }
+
+    // Mobile browsers only allow audio that follows a tap. Prime an element once on
+    // the user's own gesture so the reply arriving after a network round-trip plays.
+    function unlockAudio() {
+      try {
+        const a = new Audio('data:audio/wav;base64,UklGRiQAAABXQVZFZm10IBAAAAABAAEARKwAAIhYAQACABAAZGF0YQAAAAA=');
+        a.volume = 0.01;
+        void a.play().then(() => { try { a.pause(); } catch { /* gone */ } }).catch(() => { /* refused */ });
+      } catch { /* no audio element */ }
+    }
+
     function populateVoices() {
-      if (!('speechSynthesis' in window)) {
-        voiceOutputBtn.classList.add('disabled');
-        if (voiceOutputLabel) voiceOutputLabel.textContent = 'No voice';
-        setVoiceStatus('Speech output is not supported in this browser.');
-        return;
-      }
-      availableVoices = window.speechSynthesis.getVoices();
+      // Phantom is a server voice, so it exists in every browser; the system list is
+      // added only where the browser actually exposes voices.
+      availableVoices = 'speechSynthesis' in window ? window.speechSynthesis.getVoices() : [];
       const savedVoice = localStorage.getItem('hakster-voice-name') || '';
-      voiceSelect.innerHTML = '<option value="">System default</option>';
+      voiceSelect.innerHTML = '';
+      PHANTOM_VOICES.forEach((v) => {
+        const opt = document.createElement('option');
+        opt.value = v.id;
+        opt.textContent = v.label;
+        voiceSelect.appendChild(opt);
+      });
+      const sysGroup = document.createElement('optgroup');
+      sysGroup.label = 'Browser voices';
+      const auto = document.createElement('option');
+      auto.value = 'system';
+      auto.textContent = 'System default';
+      sysGroup.appendChild(auto);
       availableVoices.forEach((voice) => {
         const opt = document.createElement('option');
         opt.value = voice.name;
         opt.textContent = `${voice.name}${voice.lang ? ` (${voice.lang})` : ''}`;
-        voiceSelect.appendChild(opt);
+        sysGroup.appendChild(opt);
       });
-      if (savedVoice && availableVoices.some(v => v.name === savedVoice)) voiceSelect.value = savedVoice;
+      voiceSelect.appendChild(sysGroup);
+      const known = PHANTOM_VOICES.some(v => v.id === savedVoice)
+        || savedVoice === 'system'
+        || availableVoices.some(v => v.name === savedVoice);
+      voiceSelect.value = known ? savedVoice : PHANTOM_DEFAULT_VOICE;
+      voiceOutputBtn.classList.remove('disabled');
+      if (voiceOutputLabel) voiceOutputLabel.textContent = voiceEnabled ? 'Voice on' : 'Voice';
     }
 
     function cleanSpeechText(text: string) {
@@ -4100,20 +4164,114 @@ import Layout from '../layouts/Layout.astro';
         .slice(0, 4000);
     }
 
+    function completeSpeech() {
+      if (!busy && !haksterHold) haksterAgent('idle', '');
+      armCallListen();
+    }
+
     function speakText(text: string) {
-      if (!voiceEnabled || !('speechSynthesis' in window)) return;
+      if (!voiceEnabled) return;
       const clean = cleanSpeechText(text);
       if (!clean) return;
-      window.speechSynthesis.cancel();
-      const utterance = new SpeechSynthesisUtterance(clean);
-      const selected = availableVoices.find(v => v.name === voiceSelect.value);
-      if (selected) utterance.voice = selected;
-      utterance.rate = Number(voiceRate.value || 1);
-      utterance.pitch = Number(voicePitch.value || 1);
-      utterance.onstart = () => { setVoiceStatus('Speaking agent reply...'); haksterAgent('speaking', 'Speaking…'); };
-      utterance.onend = () => { setVoiceStatus('Voice ready.'); if (!busy && !haksterHold) haksterAgent('idle', ''); armCallListen(); };
-      utterance.onerror = () => { setVoiceStatus('Voice playback stopped.'); if (!busy && !haksterHold) haksterAgent('idle', ''); };
-      window.speechSynthesis.speak(utterance);
+      void speakAloud(clean);
+    }
+
+    async function speakAloud(clean: string) {
+      const token = ++speechToken;
+      stopPhantomAudio();
+      if ('speechSynthesis' in window) window.speechSynthesis.cancel();
+      const espeak = phantomVoiceId();
+      const engines: Array<'phantom' | 'browser'> = espeak ? ['phantom', 'browser'] : ['browser', 'phantom'];
+      for (const engine of engines) {
+        if (token !== speechToken) return;
+        let played = false;
+        try {
+          played = engine === 'phantom' ? await speakWithPhantom(clean, espeak, token) : await speakWithBrowser(clean, token);
+        } catch (err: any) {
+          console.warn(`[voice] ${engine} engine failed:`, err?.message || err);
+          played = false;
+        }
+        if (played || token !== speechToken) return;
+      }
+      setVoiceStatus('No voice engine available — tap the speaker to retry.');
+      completeSpeech();
+    }
+
+    async function speakWithPhantom(clean: string, espeak: string, token: number): Promise<boolean> {
+      const rateSlider = Math.min(1.4, Math.max(0.7, Number(voiceRate.value || 1) || 1));
+      const pitchSlider = Math.min(1.3, Math.max(0.7, Number(voicePitch.value || 1) || 1));
+      const auth = getStoredAuthToken();
+      const res = await fetch(`${API}/api/voice/tts`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', ...(auth ? { 'x-api-key': auth } : {}) },
+        body: JSON.stringify({
+          text: clean,
+          voice: espeak,
+          rate: Math.round(168 * rateSlider),
+          pitch: Math.round(42 * pitchSlider),
+        }),
+      });
+      if (!res.ok) return false;
+      const blob = await res.blob();
+      if (!blob.size) return false;
+      if (token !== speechToken) return true;
+      const url = URL.createObjectURL(blob);
+      const audio = new Audio(url);
+      phantomAudio = audio;
+      phantomAudioUrl = url;
+      audio.onended = () => {
+        if (token !== speechToken) return;
+        stopPhantomAudio();
+        setVoiceStatus('Voice ready.');
+        completeSpeech();
+      };
+      audio.onerror = () => {
+        if (token !== speechToken) return;
+        stopPhantomAudio();
+        setVoiceStatus('Voice playback stopped.');
+        completeSpeech();
+      };
+      await audio.play();
+      if (token !== speechToken) { stopPhantomAudio(); return true; }
+      setVoiceStatus('Phantom is speaking...');
+      haksterAgent('speaking', 'Speaking…');
+      return true;
+    }
+
+    function speakWithBrowser(clean: string, token: number): Promise<boolean> {
+      if (!('speechSynthesis' in window)) return Promise.resolve(false);
+      return new Promise((resolve) => {
+        const utterance = new SpeechSynthesisUtterance(clean);
+        const selected = availableVoices.find(v => v.name === voiceSelect.value);
+        if (selected) utterance.voice = selected;
+        utterance.rate = Number(voiceRate.value || 1);
+        utterance.pitch = Number(voicePitch.value || 1);
+        let settled = false;
+        let started = false;
+        function settle(played: boolean, status?: string) {
+          if (settled) return;
+          settled = true;
+          window.clearTimeout(watchdog);
+          if (played && token === speechToken) { if (status) setVoiceStatus(status); completeSpeech(); }
+          resolve(played);
+        }
+        const watchdog = window.setTimeout(() => {
+          // No onstart within 1.2 s means this browser will not speak it — cancel and
+          // hand the text to the other engine rather than leaving the call silent.
+          if (started) return;
+          try { window.speechSynthesis.cancel(); } catch { /* gone */ }
+          settle(false);
+        }, 1200);
+        utterance.onstart = () => {
+          started = true;
+          if (token !== speechToken) return;
+          setVoiceStatus('Speaking agent reply...');
+          haksterAgent('speaking', 'Speaking…');
+        };
+        utterance.onend = () => settle(started, 'Voice ready.');
+        utterance.onerror = () => settle(started, started ? 'Voice playback stopped.' : undefined);
+        try { window.speechSynthesis.speak(utterance); } catch { settle(false); }
+      });
     }
 
     // ===== Live call transcript (added 2026-12-12) =====
@@ -4248,6 +4406,7 @@ import Layout from '../layouts/Layout.astro';
 
     async function startServerDictation() {
       if (dictating) return;
+      if (voiceSpeaking()) stopAllSpeech();
       if (!navigator.mediaDevices?.getUserMedia || typeof MediaRecorder === 'undefined') {
         setVoiceStatus('This browser cannot record audio for dictation.');
         return;
@@ -4386,6 +4545,9 @@ import Layout from '../layouts/Layout.astro';
       if (!callMode) return;
       window.setTimeout(() => {
         if (!callMode || busy) return;
+        // A voice still finishing (browser engines can lag their own onend) must not
+        // park the loop — re-check shortly instead of giving up.
+        if (voiceSpeaking()) { window.setTimeout(armCallListen, 300); return; }
         if (!serverStt && listening) return;
         if (serverStt) { if (!dictating) void startServerDictation(); return; }
         if (recognition) { try { recognition.continuous = false; recognition.start(); } catch { /* already running */ } }
@@ -4437,13 +4599,14 @@ import Layout from '../layouts/Layout.astro';
         persistVoiceSettings();
         updateVoiceButtons();
         voicePanel.classList.toggle('hidden', !voiceEnabled);
-        if (!voiceEnabled && 'speechSynthesis' in window) window.speechSynthesis.cancel();
+        if (!voiceEnabled) stopAllSpeech();
+        else unlockAudio();
         setVoiceStatus(voiceEnabled ? 'Voice is on. Replies are read aloud.' : 'Voice off.');
       });
 
       stopVoiceBtn.addEventListener('click', (e) => {
         e.stopPropagation();
-        if ('speechSynthesis' in window) window.speechSynthesis.cancel();
+        stopAllSpeech();
         setVoiceStatus('Voice playback stopped.');
         if (!busy && !haksterHold) haksterAgent('idle', '');
       });
@@ -4557,7 +4720,7 @@ import Layout from '../layouts/Layout.astro';
       const attachedImages = [...pendingImages];
       const userPrompt = prompt || (attachedImages.length ? 'Analyze the attached image(s) and help me with them.' : '');
       // A new turn silences the previous reply, so two answers never talk over each other.
-      if ('speechSynthesis' in window) window.speechSynthesis.cancel();
+      stopAllSpeech();
       setBusyState(true); chatInput.disabled = true; if (sendState) sendState.textContent = 'Running';
       const model = currentModel || modelSelect.value || 'glm-5.2:cloud';
       let activeId = getActiveId(); let convs = loadConversations(); let conv = convs.find(c => c.id === activeId);
@@ -5919,7 +6082,7 @@ import Layout from '../layouts/Layout.astro';
           callMode = false;
           if (dictating) stopServerDictation();
           if (inBtn?.classList.contains('active')) inBtn.click();
-          if ('speechSynthesis' in window) window.speechSynthesis.cancel();
+          stopAllSpeech();
           haksterAgent('idle', '');
           callTranscript.reset();
           flash('Voice call ended');
@@ -5928,6 +6091,7 @@ import Layout from '../layouts/Layout.astro';
           return;
         }
         callMode = true;
+        unlockAudio();
         startCallPanel();
         if (outBtn && !outBtn.classList.contains('active')) outBtn.click();
         if (serverStt) { if (!dictating) void startServerDictation(); }
