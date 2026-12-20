@@ -2177,3 +2177,74 @@ exceeds the primary. `failover-sync.sh` completed blue-green (DB `87093b72…` i
 `/media/ghost/ssd/haksterai-backup-copies-sync-20261220T165701Z`. The only failure in the session was the
 first sync attempt, which correctly refused the DB swap while the idle slot was live — reported, then
 cleared by stopping that slot through the ctl, never a second attempt at the same command (§50.3).
+
+
+---
+
+## 74. An Update Installs At Start, Never Under A Running Session (2026-12-21)
+
+_Appended 2026-12-21 at the owner's direction ("need to make are cli only update after not active in cli fix
+only when its starts"). Nothing above this line was rewritten, reordered or removed — an appended entry,
+exactly as §35–§73 were, and it amends **§43.1 only**. Everything else §43 fixed still stands: the stage is
+downloaded and SHA-verified against the published build, applied on an installed copy without asking, never
+written into a source checkout, and reported through the same badge. Backups taken and hash-verified
+identical before the append: `CLAUDE.md.bak-20261220T213433Z` (224,934 B, sha256 `99d701f08b00…`),
+`AGENTS.md.bak-20261220T213433Z` (165,392 B, sha256 `3c598c123bbe…`),
+`haksterAi/AGENTS.md.bak-20261220T213433Z` (165,709 B, sha256 `bc52aa0a6018…`). The backup stamp is the box's
+UTC reading; the section date is its local date (2026-12-21, UTC+08:45)._
+
+`/home/ghost/CLAUDE.md` is now **§1–§74**. §74 is **"An Update Installs At Start, Never Under A Running
+Session"**. It is §45's "an update never kills a CLI session" taken one step further: the session cannot
+replace the code it is running either.
+
+**Why: §43.1 let the running session write over the install it was running.** It said a verified stage is
+applied "during a session as soon as `checkForUpdate()` has verified one (`useCliUpdate.js`)". That path
+copied files under a live TUI, mid-answer, with no restart to load them — work in progress could sit beside
+code from another build, and the operator had no say. The owner set the rule on 2026-12-21: an update lands
+"only when its starts".
+
+1. **The session checks and stages; it never installs.** `useCliUpdate.js` no longer imports or calls
+   `applyPending()`. The background check downloads into `~/.hakster/updates`, verifies it against
+   `/cli/latest.json`, records `pending.json`, and stops there. Nothing under the running install is written.
+
+2. **The start paths still install — before the bundle loads.** `tui-entry.mjs` runs `promptStagedUpdate()`
+   → `applyPending()` before `await import('./ui-fb.mjs')`, and `index.js` applies on its start paths (the
+   Ink fallback and the Bun direct launch), so the session that opens is the new build and never a mix. The
+   next launch is the only place an update takes effect, and that is where it happens.
+
+3. **A stage the start path cannot apply says so, and it is read, never applied.** A package whose
+   dependencies changed cannot be swapped in by copying files even at start. `updater.js` carries
+   `stageNeedsInstall()` — read-only, applies nothing, writes nothing — and the badge renders
+   `⬆ update vX · N commits behind · re-run the installer` instead of promising an install that would not
+   happen; `tui-entry.mjs` prints `⬆ update not applied: dependencies changed …` at the next start (§10,
+   §38.6, §50.1). No state is invented to make the header look tidier.
+
+4. **The badge wording is unchanged, and now true end to end.** `⬆ update vX · N commits behind · installs on
+   restart` describes exactly what happens; `✔ update vX installed · Restart to update` still renders on a
+   start that just installed (§43.2, §44.1). No panel layout moves (§39.4).
+
+5. **A start-only rule never touches the session that is running.** No apply path runs mid-session, so an
+   update cannot land in the middle of an answer, cannot half-replace a tree under a live process, and cannot
+   take a session down (§45). Ending a session to make an update apply stays forbidden however convenient it
+   looks.
+
+6. **Pinned by tests, not by a comment.** `cli/ui/__tests__/update-auto.test.mjs` asserts the hook contains no
+   `applyPending` and does carry `stageNeedsInstall`, and that `tui-entry.mjs` applies before importing
+   `ui-fb.mjs`. The earlier pins — install at start without asking, checkout refused, `HAKSTER_UPDATE_PROMPT=ask`,
+   backup holds the replaced install — all still pass.
+
+7. **Nothing else moves.** No model, route, provider order, rate, plan or allowance changes (§19.3, §22.4,
+   §26). The stage, the published build, the version bump, the bundle rebuild and the two-box sync are exactly
+   as §28, §41, §43 and §44 set them.
+
+8. **HaksterAI only.** The updater and the hook live in this CLI; nothing here writes into Junkalot, PhantomIDE
+   or another project (§16).
+
+Verified at adoption, 2026-12-20T21:34Z (box local 2026-12-21): commit **`0624d5f`**, pushed with
+`HEAD == origin/main` after a clean `~/bin/secret-scan.sh --staged`; CLI suite **535/535** pass; `node --check`
+clean on `cli/src/updater.js` and `cli/ui/src/hooks/useCliUpdate.js`; `ui-fb.mjs` rebuilt from source
+(557,392 B) carrying `stageNeedsInstall` (3 hits) and `applyPending` only as its definition and export — no
+in-session call remains (grep, bundle line 9902 now reads the read-only reader); CLI **0.3.165**; a temp-HOME
+probe read `stageNeedsInstall` → `false` for an unchanged dependency set and `true` for a changed one with
+`pending.json` and `ui-fb.mjs` byte-untouched. The §41 post-commit sync fired at 21:34:22Z and is reported
+from its log once it completes.
