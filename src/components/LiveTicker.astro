@@ -326,9 +326,10 @@ const cliVersion = readCliVersion();
           }
         }
 
-        var shown = false, lastSig = '';
+        var shown = false, lastSig = '', lastStats = null;
         function paint(s) {
           if (!s || typeof s !== 'object') return;
+          lastStats = s;
           var hasOnline = !!(s.online && typeof s.online.now === 'number');
           if (!hasOnline && !(s.totalRequests > 0)) return;
           // Unhide BEFORE the first rebuild: a display:none bar measures 0 px,
@@ -411,6 +412,32 @@ const cliVersion = readCliVersion();
           } catch (e) {}
         }
 
+        // The CLI version reaches an already-open tab on its own (§39.3).
+        // /cli/latest.json is computed per request from cli/package.json, so a
+        // version bump shows here without a rebuild — on load, every 60 s while
+        // the tab is visible, and when it comes back. Same three triggers the
+        // removed hero badge used, now feeding the one banner the page keeps.
+        function refreshVersion() {
+          try {
+            fetch('/cli/latest.json', { cache: 'no-store', credentials: 'omit' })
+              .then(function (r) { return r.ok ? r.json() : null; })
+              .then(function (j) {
+                var v = j && typeof j.version === 'string' ? j.version.trim() : '';
+                if (!v || !/^\d+\.\d+\.\d+/.test(v) || v === cliVersion) return;
+                cliVersion = v;
+                try { bar.setAttribute('data-cli-version', v); } catch (e) {}
+                if (lastStats) {
+                  var items = makeItems(lastStats);
+                  // Rebuild only on a real change; the marquee keeps its offset.
+                  if (items.length) { lastSig = ''; rebuild(items); publishHeight(); }
+                }
+              })
+              .catch(function () {});
+          } catch (e) {}
+        }
+        refreshVersion();
+        window.setInterval(function () { if (!document.hidden) refreshVersion(); }, 60000);
+
         load();
         // Live: figures refresh every 8 s while the page is visible; a hidden
         // tab backs off to one poll every ~32 s, which keeps the tab inside the
@@ -432,7 +459,7 @@ const cliVersion = readCliVersion();
           }
         }, 1000);
         document.addEventListener('visibilitychange', function () {
-          if (!document.hidden) load();
+          if (!document.hidden) { load(); refreshVersion(); }
         });
         bar.addEventListener('mouseenter', function () { paused = true; });
         bar.addEventListener('mouseleave', function () { paused = false; });

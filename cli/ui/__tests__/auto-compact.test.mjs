@@ -106,14 +106,21 @@ test('one version source: package.json → /cli/latest.json → the site badge',
   assert.match(cliBuild, /readFileSync\(pkgPath, 'utf8'\)/);
   assert.match(cliBuild, /version: String\(pkg\.version \|\| ''\)/);
 
-  // The site badge reads that file at build time…
-  const hero = read('src/components/Hero.astro');
-  assert.match(hero, /readCliVersion\(\)/);
-  assert.match(hero, /path\.join\(dir, 'cli', 'package\.json'\)/);
-  // …and refreshes from the same endpoint once the page is open, so a bump
-  // reaches an already-loaded tab without a rebuild.
-  assert.match(hero, /fetch\('\/cli\/latest\.json', \{ cache: 'no-store' \}\)/);
-  assert.match(hero, /id="hero-cli-version"/);
-  // No hardcoded version string may reappear in the badge's place.
-  assert.doesNotMatch(hero, /v1\.0 · always running/);
+  // The version is rendered by the header ticker — one banner, on every page
+  // (2026-12-19: the hero's second pulsing pill was removed, not the version).
+  const ticker = read('src/components/LiveTicker.astro');
+  assert.match(ticker, /readCliVersion\(\)/);
+  assert.match(ticker, /path\.join\(dir, 'cli', 'package\.json'\)/);
+  assert.match(ticker, /data-cli-version=\{cliVersion\}/);
+  assert.match(ticker, /'hakster CLI', 'v' \+ cliVersion/);
+  // …and it refreshes from the same endpoint once the page is open, so a bump
+  // reaches an already-loaded tab without a rebuild (§39.3). The refresh lives
+  // here now, not in the hero, because the page keeps exactly one live banner.
+  assert.match(ticker, /fetch\('\/cli\/latest\.json', \{ cache: 'no-store'/);
+  assert.match(ticker, /refreshVersion\(\); \}, 60000\)/);
+  assert.match(ticker, /visibilitychange'[\s\S]{0,80}refreshVersion\(\)/);
+  // No second banner may reappear: the hero carries no version chip of its own.
+  assert.doesNotMatch(read('src/components/Hero.astro'), /id="hero-cli-version"/);
+  // No hardcoded version string may reappear in either component.
+  assert.doesNotMatch(ticker, /v1\.0 · always running/);
 });
