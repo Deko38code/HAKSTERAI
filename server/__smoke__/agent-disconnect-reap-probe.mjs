@@ -96,12 +96,25 @@ console.log('agent-disconnect-reap-probe');
     /spawn\('claude', args, \{ cwd: workDir, env: claudeCliEnv\(\), detached: true \}\)/.test(src));
   check('killRun signals the process group with a child fallback',
     src.includes('process.kill(-child.pid, signal)') && src.includes('killRun = (reason)'));
-  check('res close reaps the turn worker',
+  check('res close reaches the disconnect reaper',
     /res\.on\('close', reapOnClientGone\)/.test(src));
-  check('req abort reaps the turn worker',
+  check('req abort reaches the disconnect reaper',
     /req\.on\('aborted', reapOnClientGone\)/.test(src));
   check('reaper is a no-op once the child has exited',
     /reapOnClientGone = \(\) => \{\s*\n\s*if \(child\.exitCode !== null \|\| child\.signalCode !== null\) return;/.test(src));
+  // Owner, 2026-12-21: "bash tools keep abandoning work". An instant kill on a
+  // dropped socket threw away a command that was still working, so the kill is
+  // now deferred behind a grace window — bounded to ONE orphaned turn, so the
+  // 2026-12-05 stacking defect cannot come back. An operator's own stop is the
+  // named /api/agent/kill and stays instant.
+  check('a dropped socket gets a grace window instead of an instant kill',
+    /const DISCONNECT_GRACE_MS = Math\.max\(0, Number\(process\.env\.HAKSTER_DISCONNECT_GRACE_MS\) \|\| 600000\)/.test(src));
+  check('at most one orphaned turn may outlive its client',
+    /if \(DISCONNECT_GRACE_MS === 0 \|\| orphans\.size >= 1\)/.test(src));
+  check('the grace kill never touches a turn that already ended',
+    /child\.exitCode === null && child\.signalCode === null/.test(src));
+  check('a closed socket is never written to again',
+    /try \{ res\.write = \(\) => true; \} catch/.test(src));
 }
 
 console.log(`\n${pass}/${pass + fail} checks passed`);

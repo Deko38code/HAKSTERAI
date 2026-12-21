@@ -21,7 +21,7 @@
  */
 
 const http = require('http');
-const { spawn, execSync } = require('child_process');
+const { spawn, exec, execSync } = require('child_process');
 const fs = require('fs');
 const path = require('path');
 
@@ -819,24 +819,26 @@ function init() {
  * Returns array of leaking models (empty = all clean).
  */
 async function auditTokenBurn() {
-  return new Promise((resolve) => {
-    try {
-      const out = execSync('ollama list', { encoding: 'utf8', timeout: 10000 });
-      const models = out.trim().split('\n').slice(1).map(l => l.split(/\s+/)[0]).filter(Boolean);
-      const leaks = [];
-      for (const m of models) {
-        try {
-          const show = execSync(`ollama show "${m}"`, { encoding: 'utf8', timeout: 5000 });
-          if (show.includes('Remote URL') || show.includes('ollama.com')) {
-            leaks.push({ model: m, url: (show.match(/Remote URL\s+(\S+)/) || [])[1] || 'unknown' });
-          }
-        } catch (e) { /* skip */ }
-      }
-      resolve(leaks);
-    } catch (e) {
-      resolve([]);
-    }
+  // Async exec, never execSync (owner, 2026-12-21: the admin traffic card must
+  // stay connected at all times). execSync('ollama list') with a 10 s cap plus a
+  // 5 s `ollama show` per model is a synchronous block on the single event loop
+  // that serves every request — on a starved box that is tens of seconds where
+  // no HTTP answer can leave the process. The audit is background work; it must
+  // never be able to stall the door.
+  const run = (cmd, timeout) => new Promise((resolve) => {
+    exec(cmd, { encoding: 'utf8', timeout }, (err, stdout) => resolve(err ? '' : String(stdout || '')));
   });
+  const out = await run('ollama list', 10000);
+  if (!out) return [];
+  const models = out.trim().split('\n').slice(1).map(l => l.split(/\s+/)[0]).filter(Boolean);
+  const leaks = [];
+  for (const m of models) {
+    const show = await run(`ollama show "${m}"`, 5000);
+    if (show && (show.includes('Remote URL') || show.includes('ollama.com'))) {
+      leaks.push({ model: m, url: (show.match(/Remote URL\s+(\S+)/) || [])[1] || 'unknown' });
+    }
+  }
+  return leaks;
 }
 
 module.exports = {

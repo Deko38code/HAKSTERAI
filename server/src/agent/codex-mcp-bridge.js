@@ -7,7 +7,7 @@ const readline = require('readline');
 const CODEX = '/home/ghost/.local/bin/codex';
 const WORKSPACE = '/home/ghost/haksterAi';
 const MAX_PROMPT_CHARS = 12000;
-const TIMEOUT_MS = 120000;
+const TIMEOUT_MS = 300000;
 let active = false;
 
 function reply(id, result) {
@@ -39,7 +39,7 @@ function runCodex(prompt) {
     };
     const timer = setTimeout(() => {
       child.kill('SIGTERM');
-      finish(new Error('Codex response timed out after 120 seconds.'));
+      finish(new Error('Codex response timed out after 300 seconds.'));
     }, TIMEOUT_MS);
     child.on('error', () => finish(new Error('Could not start the authenticated Codex CLI.')));
     child.stdout.on('data', chunk => {

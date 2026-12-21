@@ -4963,6 +4963,17 @@ import Layout from '../layouts/Layout.astro';
                   const prefix = event.stream === 'stderr' ? '[stderr] ' : '';
                   entry.pending = `${entry.pending || ''}${prefix}${event.data || ''}`;
                   if (!entry.raf) entry.raf = requestAnimationFrame(() => flushScriptOutput(entry));
+                } else if (event.type === 'shell_nudge') {
+                  // Progress nudge (owner, 2026-12-21): a silent build used to show a
+                  // frozen card for minutes. The heartbeat names the elapsed time and
+                  // the last real line; it is never written into the command output.
+                  const note = event.note || `still running ${event.elapsed || ''}`;
+                  setAgentLoopStatus(lastBubble, note);
+                  setLiveStatus(`⏳ ${note}`);
+                } else if (event.type === 'shell_released') {
+                  const note = event.note || `released to background job ${event.job_id || ''} — nothing was killed`;
+                  setAgentLoopStatus(lastBubble, note);
+                  setLiveStatus(`↗ ${note}`);
                 } else if (event.type === 'shell_end') {
                   const exitOk = (event.exit_code ?? 0) === 0;
                   setAgentLoopStatus(lastBubble, `Shell ${exitOk ? '✓' : '✗'} (exit ${event.exit_code ?? '?'})`);

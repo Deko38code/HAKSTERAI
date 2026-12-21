@@ -106,20 +106,39 @@ class PersistentShell {
     if (aliasDefs) prefixParts.push(aliasDefs);
     const fullCmd = prefixParts.join('; ') + '; ' + cmd;
 
+    // Budget exhausted is a hand-over, not a kill (owner, 2026-12-21: "bash tools
+    // keep abandoning work"). exec({timeout}) sent SIGTERM to the child and every
+    // descendant, so a build or an install stopped half-applied and the caller was
+    // told it "timed out". The child runs in its own process group, so the job is
+    // released to a log and keeps running; nothing that was started is thrown away.
+    const mergedEnv = { ...process.env, ...this._env };
+    const cwdNow = this._cwd;
     return new Promise(resolve => {
-      const mergedEnv = { ...process.env, ...this._env };
-      exec(fullCmd, {
-        cwd: this._cwd,
-        timeout,
-        maxBuffer: 5 * 1024 * 1024,
+      const child = spawn('bash', ['-c', fullCmd], {
+        cwd: cwdNow,
+        stdio: ['ignore', 'pipe', 'pipe'],
         env: mergedEnv,
-        shell: '/bin/bash',
-      }, (e, out, er) => {
-        const output = (out || '').trim();
-        const error = (er || e?.message || '').trim();
-        const code = e?.code ?? 0;
-        resolve({ stdout: output, stderr: error, code });
+        detached: true,
       });
+      let stdout = '', stderr = '', settled = false, timer = null;
+      const finish = (result) => {
+        if (settled) return;
+        settled = true;
+        if (timer) { clearTimeout(timer); timer = null; }
+        resolve(result);
+      };
+      child.stdout.on('data', d => { stdout += d.toString(); });
+      child.stderr.on('data', d => { stderr += d.toString(); });
+      child.on('close', code => finish({ stdout: stdout.trim(), stderr: stderr.trim(), code: code ?? 0 }));
+      child.on('error', e => finish({ stdout: '', stderr: e.message, code: 1 }));
+      timer = setTimeout(() => {
+        const job = releaseJob({ child, command: fullCmd, cwd: cwdNow, budgetMs: timeout, stdout, stderr });
+        finish({
+          stdout: stdout.trim(), stderr: '', code: 0,
+          running: true, jobId: job.id, logPath: job.logPath,
+          released: releasedReport(job, timeout, stdout, stderr),
+        });
+      }, Math.max(1000, Number(timeout) || 30000));
     });
   }
 
@@ -148,6 +167,45 @@ class PersistentShell {
 
 const pshell = new PersistentShell();
 
+// ── Release, never kill ─────────────────────────────────────────────────────
+// Owner, 2026-12-21: "bash tools keep abandoning work". Every shell path in this
+// file used to kill what it had started the moment a budget ran out (`timeout -k
+// 5`, a SIGTERM/SIGKILL backstop, and exec's own timeout). A build, an install, a
+// scan or a migration stopped half-applied and the model was handed "timed out",
+// so the work was simply gone. A released job keeps writing to its log and the
+// caller gets a handle plus the tail it can already see.
+const RELEASED_JOBS = new Map();
+function releaseJob({ child, command, cwd, budgetMs, stdout, stderr }) {
+  const id = `bg_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
+  let logPath = null, fd = null;
+  try {
+    const dir = path.join(process.env.HOME || HOME, '.hakster', 'jobs');
+    fs.mkdirSync(dir, { recursive: true });
+    logPath = path.join(dir, `${id}.log`);
+    fd = fs.openSync(logPath, 'a');
+    fs.writeSync(fd, `# ${new Date().toISOString()} released to background after ${Math.round((budgetMs || 0) / 1000)}s\n# cwd: ${cwd}\n# $ ${command}\n${stdout || ''}${stderr || ''}`);
+  } catch { fd = null; }
+  RELEASED_JOBS.set(id, { pid: child.pid, command, cwd, logPath, releasedAt: Date.now() });
+  const append = (d) => { if (fd !== null) { try { fs.writeSync(fd, d); } catch { /* log closed */ } } };
+  try { if (child.stdout) child.stdout.on('data', append); } catch { /* no pipe */ }
+  try { if (child.stderr) child.stderr.on('data', append); } catch { /* no pipe */ }
+  child.on('exit', () => { if (fd !== null) { try { fs.closeSync(fd); } catch { /* gone */ } fd = null; } });
+  try { child.unref(); } catch { /* gone */ }
+  try { if (child.stdout && child.stdout.unref) child.stdout.unref(); } catch { /* gone */ }
+  try { if (child.stderr && child.stderr.unref) child.stderr.unref(); } catch { /* gone */ }
+  return { id, logPath };
+}
+function releasedReport(job, budgetMs, stdout, stderr) {
+  const tail = [String(stdout || '').trim(), String(stderr || '').trim()].filter(Boolean).join('\n').slice(-4000);
+  return [
+    'exit_code: running',
+    `Command still running after ${Math.round((budgetMs || 0) / 1000)}s — released to background job ${job.id}. Nothing was killed; the work continues on its own.`,
+    job.logPath ? `Log: ${job.logPath}` : 'Log: (registry only — the job still runs)',
+    job.logPath ? `Poll it: tail -n 60 ${job.logPath}` : '',
+    tail ? `\nOutput so far (tail):\n${tail}` : '',
+  ].filter(Boolean).join('\n');
+}
+
 // Timeouts arrive from two callers with different units: the native tool
 // schema documents seconds ("timeout": 30) while internal callers pass
 // milliseconds. A bare 30 was read as 30 ms and every shell call died with
@@ -164,12 +222,28 @@ function runCmd(cmd, cwd, timeoutMs = 60000) {
 }
 
 // ── runCmdStream — streaming output, live like Claude Code ─────────────────
-// timeoutMs is the caller's own budget. The backstop below must outlive it: a
-// fixed 120 s backstop killed every command that asked for more (a 300 s build
-// died at 120 s and reported "timeout"), so the backstop is now the budget plus
-// a 15 s grace for the inner `timeout` to land first.
-function runCmdStream(cmd, cwd, timeoutMs = 60000) {
-  const budgetMs = Math.min(Math.max(Number(timeoutMs) || 60000, 1000), 600000);
+// timeoutMs is the caller's own budget, and it is now the only budget: the inner
+// `timeout -k` wrapper is gone (owner, 2026-12-21 — it killed work mid-flight), so
+// this timer fires at the budget itself and RELEASES the job instead of signalling
+// it. Nothing that was started is lost; the caller gets a handle and the job's log.
+// opts.onNudge(nudge)  receives every progress nudge instead of the TTY line
+//                      (pass onNudge:false to mute both).
+// Owner, 2026-12-21: "the 5 min bash no output from server needs to always finish
+// add nudges". A silent build printed nothing for minutes and the terminal showed
+// one frozen `$ command` line, so it read as a hang. Nudges carry elapsed time and
+// the last real line only; they never touch the child and the over-budget path
+// still RELEASES the job rather than killing it.
+const SHELL_NUDGE_MS = (() => {
+  const v = Number(process.env.HAKSTER_SHELL_NUDGE_MS);
+  return Number.isFinite(v) && v > 0 ? Math.min(Math.max(Math.round(v), 250), 120000) : 15000;
+})();
+function shellClock(ms) {
+  const total = Math.max(0, Math.round(Number(ms) || 0) / 1000);
+  return `${Math.floor(total / 60)}:${String(Math.floor(total % 60)).padStart(2, '0')}`;
+}
+
+function runCmdStream(cmd, cwd, timeoutMs = 180000, opts = {}) {
+  const budgetMs = Math.min(Math.max(Number(timeoutMs) || 60000, 1000), 1800000);
   return new Promise(resolve => {
     const aliasDefs = Object.entries(pshell.aliases()).map(([k,v]) => `alias ${k}=${JSON.stringify(v)}`).join(';');
     const envExports = Object.entries(pshell.env()).map(([k,v]) => `${k}=${JSON.stringify(v)}`).join(' ');
@@ -178,6 +252,8 @@ function runCmdStream(cmd, cwd, timeoutMs = 60000) {
     if (aliasDefs) prefixParts.push(aliasDefs);
     const fullCmd = prefixParts.join('; ') + '; ' + cmd;
     const mergedEnv = { ...process.env, ...pshell.env() };
+    const startedAt = Date.now();
+    let lastOutputAt = startedAt;
 
     const child = spawn('bash', ['-c', fullCmd], {
       cwd: pshell.cwd(),
@@ -186,26 +262,63 @@ function runCmdStream(cmd, cwd, timeoutMs = 60000) {
       detached: true, // own process group -> timeout kills the whole tree, not just bash
     });
     let stdout = '', stderr = '';
+    let handedOff = false;   // once released, the job's own log writer owns the stream
     const killGroup = (signal) => { try { process.kill(-child.pid, signal); } catch (_) { try { child.kill(signal); } catch {} } };
-    child.stdout.on('data', d => { const s = d.toString(); stdout += s; process.stdout.write(s); });
-    child.stderr.on('data', d => { const s = d.toString(); stderr += s; process.stderr.write(s); });
+    child.stdout.on('data', d => { lastOutputAt = Date.now(); const s = d.toString(); stdout += s; if (!handedOff) process.stdout.write(s); });
+    child.stderr.on('data', d => { lastOutputAt = Date.now(); const s = d.toString(); stderr += s; if (!handedOff) process.stderr.write(s); });
     // Hard backstop: group-kill (SIGTERM then SIGKILL) so descendants holding the
     // pipe can't keep the promise alive. Resolves regardless -> CLI never hangs.
     // The timer MUST be cleared when the child closes: an uncleared 120s timer
     // kept every non-interactive CLI process alive for two minutes after the
     // command itself had already finished.
     let backstop = null;
+    let beacon = null;
+    const stopBeacon = () => { if (beacon) { clearInterval(beacon); beacon = null; } };
     const settle = (result) => {
       if (backstop) { clearTimeout(backstop); backstop = null; }
+      stopBeacon();
       resolve(result);
     };
     child.on('close', code => settle({ stdout: stdout.trim(), stderr: stderr.trim(), code: code ?? 0 }));
     child.on('error', e => settle({ stdout: '', stderr: e.message, code: 1 }));
+    // ── Nudge while the command is quiet ──────────────────────────────────
+    // Only when the output has been silent for a full interval; a chatty command
+    // is its own heartbeat. TTY line by default, opts.onNudge(nudge) if supplied.
+    if (opts.onNudge !== false) {
+      beacon = setInterval(() => {
+        if (handedOff) { stopBeacon(); return; }
+        const silentMs = Date.now() - lastOutputAt;
+        if (silentMs < SHELL_NUDGE_MS) return;
+        const elapsedMs = Date.now() - startedAt;
+        const lastLine = (stdout + stderr).replace(/\r/g, '').split('\n').map(l => l.trim()).filter(Boolean).pop() || '';
+        const nudge = {
+          elapsed_ms: elapsedMs,
+          elapsed: shellClock(elapsedMs),
+          silent_ms: silentMs,
+          silent: !lastLine,
+          last_line: lastLine.slice(-200),
+          budget: shellClock(budgetMs),
+          note: lastLine
+            ? `still running ${shellClock(elapsedMs)} (last output ${shellClock(silentMs)} ago)`
+            : `still running ${shellClock(elapsedMs)} — no output yet; released to a job at ${shellClock(budgetMs)}, never killed`,
+        };
+        if (typeof opts.onNudge === 'function') { try { opts.onNudge(nudge); } catch (_) {} return; }
+        try { process.stderr.write(`${C.gray}  ⏳ ${nudge.note}${C.reset}\n`); } catch (_) {}
+      }, SHELL_NUDGE_MS);
+      if (beacon.unref) { try { beacon.unref(); } catch (_) {} }
+    }
+
+    // The budget ran out. Hand the work over — never signal it (owner, 2026-12-21).
     backstop = setTimeout(() => {
-      killGroup('SIGTERM');
-      setTimeout(() => killGroup('SIGKILL'), 1000);
-      settle({ stdout: stdout.trim(), stderr: `Command timed out after ${Math.round(budgetMs / 1000)}s (killed)`, code: 124 });
-    }, budgetMs + 15000);
+      handedOff = true;
+      stopBeacon();
+      const job = releaseJob({ child, command: cmd, cwd: cwd || pshell.cwd(), budgetMs, stdout, stderr });
+      settle({
+        stdout: stdout.trim(), stderr: '', code: 0,
+        running: true, jobId: job.id, logPath: job.logPath,
+        released: releasedReport(job, budgetMs, stdout, stderr),
+      });
+    }, budgetMs);
   });
 }
 
@@ -697,8 +810,8 @@ const CLI_CLAUDE_TOOLS = [
       mode:{type:'string',description:'name | content | both (default: both)'},
       ext:{type:'string',description:'Optional extension filter, e.g. js'},
       max:{type:'number',description:'Max hits, default 60'} }, required:['query'] } },
-  { name:'run_command', description:'Run a shell command. Returns stdout+stderr. timeout is in seconds (default 60, max 600). Chain steps with && (inspect → edit → node --check → curl health) so one call finishes the job. curl calls are auto-hardened: --compressed, --connect-timeout 10, --max-time = your budget, -sS, and --retry 2 on GETs — do not re-add them; DO use -w \'%{http_code}\' and -Z --parallel-max 8 for multiple URLs.',
-    input_schema:{ type:'object', properties:{ command:{type:'string'}, cwd:{type:'string'}, timeout:{type:'number',description:'Seconds (default 60, max 600)'} }, required:['command'] } },
+  { name:'run_command', description:'Run a shell command. Returns stdout+stderr. timeout is in seconds (default 180, max 1800). An over-budget command is released to a background job log, never killed. Chain steps with && (inspect → edit → node --check → curl health) so one call finishes the job. curl calls are auto-hardened: --compressed, --connect-timeout 10, --max-time = your budget, -sS, and --retry 2 on GETs — do not re-add them; DO use -w \'%{http_code}\' and -Z --parallel-max 8 for multiple URLs.',
+    input_schema:{ type:'object', properties:{ command:{type:'string'}, cwd:{type:'string'}, timeout:{type:'number',description:'Seconds (default 180, max 1800)'} }, required:['command'] } },
   { name:'list_dir', description:'List files in a directory.',
     input_schema:{ type:'object', properties:{ dir:{type:'string',description:'Directory path'} }, required:[] } },
   { name:'fetch_url', description:'Fetch a URL (follows redirects, reports HTTP status). Default cap 60 KB.',
@@ -799,12 +912,12 @@ async function cliExecuteTool(name, args, trustCfg) {
           const pat = JSON.stringify('*' + q.replace(/^\*/, '') + '*');
           const prunes = ['node_modules','.git','dist','dist-next','build','.next','coverage','.cache','.npm','.venv','venv','__pycache__']
             .map(d => `-path ${JSON.stringify('*/' + d)} -prune -o`).join(' ');
-          const r = await runCmd(`timeout -k 3 15 find ${target} -maxdepth 8 ${prunes} -iname ${pat} -print 2>/dev/null | head -${max}`, null, 20000);
+          const r = await runCmd(`timeout -k 3 45 find ${target} -maxdepth 8 ${prunes} -iname ${pat} -print 2>/dev/null | head -${max}`, null, 20000);
           const lines = (r.stdout || '').split('\n').filter(Boolean);
           if (lines.length) out.push('[names]\n' + lines.join('\n'));
         }
         if (mode === 'content' || mode === 'both') {
-          const r = await runCmd(`timeout -k 3 25 grep -r -n -I ${ext} ${excl} -E ${JSON.stringify(q)} ${target} 2>/dev/null | head -${max}`, null, 30000);
+          const r = await runCmd(`timeout -k 3 60 grep -r -n -I ${ext} ${excl} -E ${JSON.stringify(q)} ${target} 2>/dev/null | head -${max}`, null, 30000);
           const body = (r.stdout || '').trim();
           if (body) out.push('[contents]\n' + body);
         }
@@ -817,20 +930,27 @@ async function cliExecuteTool(name, args, trustCfg) {
       case 'exec_shell': {
         const rawCommand = args.command || args.cmd;
         if (!rawCommand) return { ok: false, output: '', error: 'Missing command' };
-        const timeoutMs = normalizeTimeoutMs(args.timeout_ms || args.timeout, 60000);
+        const timeoutMs = normalizeTimeoutMs(args.timeout_ms || args.timeout, 180000);
         // Same curl acceleration as the server tool path (2026-12-16). It only adds
         // flags that cannot change the response or the exit code, and it skips any
         // `curl` word inside quotes or behind --help/--version.
         const command = accelerateCurl(rawCommand, timeoutMs);
         console.log(`\n${C.gray}  $ ${command}${C.reset}`);
-        const timeoutS = Math.max(1, Math.min(Math.ceil(timeoutMs / 1000), 600));
-        const { stdout, stderr, code } = await runCmdStream(`timeout -k 5 ${timeoutS} nice -n10 bash -c ${JSON.stringify(command)}`, args.cwd || HOME, timeoutMs);
+        // No inner `timeout -k` any more: that wrapper killed the command the moment
+        // the budget ran out, which is exactly the "bash tools keep abandoning work"
+        // the owner reported. runCmdStream releases an over-budget command to a job
+        // log instead of signalling it (owner, 2026-12-21).
+        const clampMs = Math.min(Math.max(timeoutMs, 1000), 1800000);
+        const timeoutS = Math.max(1, Math.ceil(clampMs / 1000));
+        const res = await runCmdStream(`nice -n10 bash -c ${JSON.stringify(command)}`, args.cwd || HOME, clampMs);
+        if (res.running) return { ok: true, output: res.released, error: null };
+        const { stdout, stderr, code } = res;
         let out = (stdout + (stderr ? '\nSTDERR: ' + stderr : '')).trim() + (code ? `\nexit: ${code}` : '');
         // A bare `exit: 124` tells the agent nothing. Say what happened and how to
         // ask for longer, so a slow-but-legitimate command is retried with a budget
         // instead of being re-run blindly or abandoned.
         if (code === 124 && !/timed out/i.test(out)) {
-          out += `\nCommand timed out after ${timeoutS}s. Raise timeout_ms (max 600 s) for a longer run, or use shell_bg for long-lived services.`;
+          out += `\nCommand timed out after ${timeoutS}s. Raise timeout_ms (max 1800 s; an over-budget command is handed to a background job, never killed), or use shell_bg for long-lived services.`;
         }
         return { ok: (!code || code === 0), output: out, error: code ? `exit: ${code}` : null };
       }

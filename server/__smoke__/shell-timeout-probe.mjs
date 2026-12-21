@@ -30,22 +30,33 @@ ok('helper is present in providers.js', start > 0 && end > start);
 const helperSrc = src.slice(start, end + 3);
 const normalizeShellTimeoutMs = new Function(`${helperSrc}; return normalizeShellTimeoutMs;`)();
 
-ok('no args → 60 s default (was 15 s)', normalizeShellTimeoutMs({}) === 60000, String(normalizeShellTimeoutMs({})));
+ok('no args → 180 s default (was 60 s, was 15 s)', normalizeShellTimeoutMs({}) === 180000, String(normalizeShellTimeoutMs({})));
 ok('timeout_ms 300000 honoured', normalizeShellTimeoutMs({ timeout_ms: 300000 }) === 300000);
 ok('bare timeout:300 read as SECONDS → 300 s (was ignored → 15 s)', normalizeShellTimeoutMs({ timeout: 300 }) === 300000, String(normalizeShellTimeoutMs({ timeout: 300 })));
 ok('timeout: 45000 read as ms', normalizeShellTimeoutMs({ timeout: 45000 }) === 45000);
 ok('timeout_s: 120 → 120 s', normalizeShellTimeoutMs({ timeout_s: 120 }) === 120000);
 ok('absent → fallback', normalizeShellTimeoutMs({ command: 'ls' }, 60000) === 60000);
-ok('garbage → fallback', normalizeShellTimeoutMs({ timeout_ms: 'abc' }) === 60000);
-ok('over max clamps to 300 s', normalizeShellTimeoutMs({ timeout_ms: 900000 }) === 300000);
+ok('garbage → fallback', normalizeShellTimeoutMs({ timeout_ms: 'abc' }) === 180000);
+ok('over max clamps to 1800 s (was 300 s)', normalizeShellTimeoutMs({ timeout_ms: 3600000 }) === 1800000);
 ok('timeout_ms: 5 is 5 ms, floored to 1 s', normalizeShellTimeoutMs({ timeout_ms: 5 }) === 1000, String(normalizeShellTimeoutMs({ timeout_ms: 5 })));
 ok('bare timeout: 5 is 5 SECONDS', normalizeShellTimeoutMs({ timeout: 5 }) === 5000, String(normalizeShellTimeoutMs({ timeout: 5 })));
+
+console.log('— a budget that runs out releases the work, it does not kill it —');
+ok('providers releases the job into the background registry', /function releaseShellJob\(\{ child, command, cwd, timeout, stdout, stderr \}\)/.test(src));
+ok('the released job gets a real log file the model can tail', /released to background after \$\{timeout\}ms/.test(src));
+const execBlockStart = src.indexOf("case 'exec_shell': {");
+const execBlockEnd = src.indexOf("case 'list_skills': {", execBlockStart);
+const execBlock = execBlockStart > 0 && execBlockEnd > execBlockStart ? src.slice(execBlockStart, execBlockEnd) : '';
+ok('exec_shell never signals a command whose budget ran out', execBlock.length > 0 && !/killGroup\('SIG(TERM|KILL)'\)/.test(execBlock));
+ok('exec_shell has both spawn paths wired to the release', (execBlock.match(/releaseShellJob\(/g) || []).length >= 2);
+ok('the model is told the command is still running and where its log is', /Command still running after \$\{timeout\}ms — released to background job/.test(src));
+ok('an over-loud command is drained, not signalled', /if \(totalBytes > MAX_BYTES\) return;\s*\/\/ drain, never signal a loud command/.test(src));
 
 console.log('— server: exec_shell wiring —');
 ok('the 15 s default is gone', !/args\.timeout_ms \|\| 15000/.test(src));
 ok('the 120 s cap is gone from exec_shell', !/Math\.min\(Math\.max\(requestedTimeout, 1000\), 120000\)/.test(src));
 ok('exec_shell calls the normaliser', /case 'exec_shell': \{\s*\n\s*let timeout = normalizeShellTimeoutMs\(args, SHELL_TIMEOUT_DEFAULT_MS\)/.test(src));
-ok('schema advertises the 300000 ceiling', /timeout_ms: \{ type: 'number', description: 'Optional timeout in milliseconds \(default 60000, max 300000\)/.test(src));
+ok('claude-cli bash default is the lane ceiling, not 5 min', /BASH_DEFAULT_TIMEOUT_MS: '600000'/.test(src));
 
 const mDir = src.match(/const startsWithSearch = (\/[^\n]*?\/i)\.test\(command\);/);
 ok('search-cap guard is present', !!mDir);
@@ -64,15 +75,22 @@ console.log('— cli: run_command honours the budget —');
 const require = createRequire(import.meta.url);
 const tools = require(path.join(ROOT, 'cli/tools.js'));
 const cliSrc = fs.readFileSync(path.join(ROOT, 'cli/tools.js'), 'utf8');
-ok('backstop scales with the budget', /budgetMs \+ 15000/.test(cliSrc));
+// Superseded 2026-12-21 by release-not-kill: the backstop now fires AT the
+// caller's budget and hands the job over instead of signalling it.
+ok('backstop fires at the budget (no +15 s grace before signalling)', /}, budgetMs\)/.test(cliSrc) && !/budgetMs \+ 15000/.test(cliSrc));
 ok('stdin is not inherited', /stdio: \['ignore', 'pipe', 'pipe'\]/.test(cliSrc));
-ok('inner timeout has kill-after', /timeout -k 5 \$\{timeoutS\}/.test(cliSrc));
+ok('no inner `timeout -k` wrapper kills the command', !/timeout -k 5 \$\{timeoutS\}/.test(cliSrc));
+ok('an over-budget command is released to a job log, not killed',
+   /released to background job/.test(cliSrc) && /Nothing was killed/.test(cliSrc));
 
 const t0 = Date.now();
 const timedOut = await tools.cliExecuteTool('run_command', { command: 'sleep 10', timeout: 2 }, { cwd: ROOT });
 const dt = Date.now() - t0;
-ok('sleep 10 with a 2 s budget is killed near 2 s', dt < 6000 && /124|timed out/i.test(timedOut.output + timedOut.error), `took ${dt}ms`);
-ok('…and it says it timed out', /timed out/i.test(timedOut.output) || /timed out/i.test(timedOut.error || ''), timedOut.output);
+// The contract changed (owner, 2026-12-21: "bash tools keep abandoning work"):
+// the caller is answered at its budget, and the command KEEPS RUNNING.
+ok('sleep 10 with a 2 s budget answers near 2 s', dt < 6000, `took ${dt}ms`);
+ok('…and the answer is a release, not a timeout', /released to background job/i.test(timedOut.output), timedOut.output);
+ok('…naming a log the caller can poll', /Poll it: tail -n 60 /.test(timedOut.output), timedOut.output);
 
 const t1 = Date.now();
 const quick = await tools.cliExecuteTool('run_command', { command: 'echo hello', timeout: 60 }, { cwd: ROOT });
@@ -87,15 +105,15 @@ console.log('— lane: claude-cli bash budget (2026-12-16) —');
 const provSrc = src;
 const envStart = provSrc.indexOf('function claudeCliEnv()');
 const envBody = envStart > 0 ? provSrc.slice(envStart, provSrc.indexOf('\n}', envStart)) : '';
-ok('claudeCliEnv sets BASH_DEFAULT_TIMEOUT_MS to 300000', /BASH_DEFAULT_TIMEOUT_MS:\s*'300000'/.test(envBody));
+ok('claudeCliEnv sets BASH_DEFAULT_TIMEOUT_MS to 600000', /BASH_DEFAULT_TIMEOUT_MS:\s*'600000'/.test(envBody));
 ok('claudeCliEnv sets BASH_MAX_TIMEOUT_MS to 600000 (the CLI ceiling)', /BASH_MAX_TIMEOUT_MS:\s*'600000'/.test(envBody));
 
 console.log('— agent: its shell ceiling matches providers.exec_shell —');
 const AGENT = path.join(ROOT, 'server/src/agent/index.js');
 const agentSrc = fs.readFileSync(AGENT, 'utf8');
 const capLine = agentSrc.split('\n').find((l) => l.includes('const HAKSTER_SHELL_MAX_TIMEOUT ='));
-ok('agent clamps a shell command at 300 s by default', !!capLine && /\|\|\s*300\)\s*:\s*300;/.test(capLine));
-ok('agent shell schema says max 300, matching the clamp', /timeout: \{ type: 'number', description: 'Timeout in seconds \(default 30, max 300/.test(agentSrc));
+ok('agent clamps a shell command at 1800 s by default', !!capLine && /\|\|\s*1800\)\s*:\s*1800;/.test(capLine));
+ok('agent shell schema says default 300 / max 1800, matching the clamp', /timeout: \{ type: 'number', description: 'Budget in seconds \(default 300, max 1800/.test(agentSrc));
 ok('the clamp is wired into the spawn timer, not just declared', /Math\.min\(timeout, HAKSTER_SHELL_MAX_TIMEOUT\) \* 1000/.test(agentSrc));
 
 console.log('— curl acceleration (2026-12-16: faster agent, nothing broken) —');

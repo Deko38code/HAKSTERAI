@@ -1,0 +1,16 @@
+import React from 'react';
+console.log('a');
+const { createTestRenderer } = await import('@opentui/core/testing');
+const { createRoot, flushSync } = await import('@opentui/react');
+const { default: Transcript } = await import('../src/components/Transcript.jsx');
+console.log('b');
+const e = React.createElement;
+const setup = await createTestRenderer({ width: 80, height: 20 });
+console.log('c');
+const root = createRoot(setup.renderer);
+const scrollRef = { current: null };
+flushSync(() => root.render(e(Transcript,{messages:[],width:80,height:20,live:true,scrollRef})));
+console.log('d');
+await setup.flush(); await new Promise(r=>setTimeout(r,200)); await setup.flush();
+console.log('e', scrollRef.current ? 'node' : 'nonode');
+process.exit(0);

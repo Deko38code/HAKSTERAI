@@ -1882,7 +1882,14 @@ import Layout from '../layouts/Layout.astro';
       try {
         // Owner-gated route: the key must ride on the request. Without it the
         // server answers 401 and the card read "analytics unavailable · 401".
-        const res = await liveFetch('/api/admin/site-analytics', { headers: authHeaders() });
+        // 2026-12-21 (owner: "traffic analytics ... stay connected at all
+        // times"): the default 15 s deadline is shorter than this box's own
+        // event-loop stalls (measured 100-302 s), so a stall aborted the fetch
+        // and painted "reconnecting". The server now serves a precomputed
+        // snapshot, so it answers the instant the loop is free; give that
+        // answer a window long enough to outlive a stall before it is called a
+        // failure.
+        const res = await liveFetch('/api/admin/site-analytics', { headers: authHeaders(), timeoutMs: 60000 });
         if (res.status === 401 || res.status === 403) {
           // The failover router can serve /api/ from the standby for a few
           // seconds; that box has no owner session and answers 403 even for a
@@ -1890,7 +1897,12 @@ import Layout from '../layouts/Layout.astro';
           // once before telling the owner anything.
           if (!loadSiteAnalytics._retry) {
             loadSiteAnalytics._retry = true;
-            setText('site-analytics-state', 'reconnecting · retrying');
+            // If real tiles are already on screen this is a transient read, not
+            // news: leave the state line alone and retry quietly.
+            const shown401 = document.getElementById('analytics-visitors');
+            const had401 = shown401 && shown401.textContent !== '—' && shown401.textContent !== '';
+            if (!had401) setText('site-analytics-state', 'connecting · retrying');
+            else setText('site-analytics-updated', 'refreshing');
             setTimeout(() => { loadSiteAnalytics._retry = false; loadSiteAnalytics(); }, 1200);
             return;
           }
@@ -1966,14 +1978,19 @@ import Layout from '../layouts/Layout.astro';
           }
         }
       } catch (error) {
-        // A timed-out or aborted poll is transient — the router can move /api/
-        // to the standby for a few seconds. Keep the last good tiles on screen,
-        // say "reconnecting", and poll again shortly rather than dropping the card.
+        // 2026-12-21 (owner: "stay connected at all times"): a settled card is
+        // NOT a failure. When real numbers are already on screen this was a
+        // transient read — the box stalled, or the router moved /api/ for a
+        // moment — so keep the last reading and the "First-party" line exactly
+        // as they were, mark the timestamp as refreshing, and let the next beat
+        // fill in. Only a card with nothing on it ever says "connecting".
         const shown = document.getElementById('analytics-visitors');
         const hadData = shown && shown.textContent !== '—' && shown.textContent !== '';
-        setText('site-analytics-state', hadData
-          ? 'reconnecting · last reading kept · retrying'
-          : 'connecting · ' + String((error && error.message) || 'retrying'));
+        if (hadData) {
+          setText('site-analytics-updated', 'last reading kept · refreshing');
+        } else {
+          setText('site-analytics-state', 'connecting · ' + String((error && error.message) || 'retrying'));
+        }
         if (!loadSiteAnalytics._retry) {
           loadSiteAnalytics._retry = true;
           setTimeout(() => { loadSiteAnalytics._retry = false; loadSiteAnalytics(); }, 1500);
@@ -3956,6 +3973,8 @@ import Layout from '../layouts/Layout.astro';
       loadRecentUsers();
       loadActivityLog();
       loadServerStatus();
+      // The traffic card must read as live the moment the owner looks at it.
+      loadSiteAnalytics();
     });
 
     function connectDashboardLiveSocket() {

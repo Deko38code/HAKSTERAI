@@ -1932,7 +1932,15 @@ program
       if (!text) { rl.prompt(); return; }
 
       // ── Slash commands ──
-      if (text.startsWith('/')) {
+      // A path is not a command. `/home/ghost/project` and `/etc/nginx.conf`
+      // start with the same character a command does, and refusing them as
+      // "Unknown command" made the shell look broken on a box where paths are
+      // the work (Lenovo, 2026-12-21: "says cant with /"). Only input with a
+      // second slash or a file extension is a path; a bare word still gets the
+      // typo notice.
+      const slashPath = text.startsWith('/')
+        && (/^\/\S*\//.test(text) || /^\/\S+\.\w{1,6}(\s|$)/.test(text));
+      if (text.startsWith('/') && !slashPath) {
         const handled = await handleSlashCommand(text);
         if (handled) return;
         // Unrecognized slash command

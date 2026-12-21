@@ -7044,7 +7044,12 @@ import { TextAttributes as TextAttributes22 } from "@opentui/core";
 import { Fragment as Fragment9, jsx as jsx27, jsxs as jsxs26 } from "react/jsx-runtime";
 var STATUS_STYLES = {
   idle: { text: "ready", color: "gray" },
-  connecting: { text: "can't reach server\u2026", color: "yellow" },
+  // A turn on the wire, not a proven outage. The old wording here was "can't
+  // reach server…", which every single send displayed for the whole wait before
+  // the first token — so a perfectly healthy run read as a failed connection
+  // (Lenovo, 2026-12-21: "says cant with /"). A real outage has its own two
+  // states below and its own line in the header (`server offline — …`).
+  connecting: { text: "connecting\u2026", color: "yellow" },
   // The server dropped mid-turn and the TUI is waiting for the port to answer
   // before resending. Distinct from `connecting` on purpose: this turn was
   // already sent, so "can't reach server" would read as a first attempt
@@ -10833,6 +10838,13 @@ function App({ version = "0.1.0" }) {
     }
     showNotice(`\u2699 ${key} is text \u2014 set it with /settings ${key} <value>`);
   }, [settingsRows, applySetting, showNotice]);
+  const looksLikePath = useCallback6((text) => {
+    const head = String(text || "").trim();
+    if (!head.startsWith("/")) return false;
+    if (/^\/\S*\//.test(head)) return true;
+    if (/^\/\S+\.\w{1,6}(\s|$)/.test(head)) return true;
+    return false;
+  }, []);
   const runCommand = useCallback6((raw) => {
     const parts = String(raw || "").trim().split(/\s+/);
     const cmd = (parts[0] || "").toLowerCase();
@@ -11342,7 +11354,7 @@ ${String(s.card.greeting || "").trim()}`, "notice");
         runCommand(`/abel ${abelLine[1] || ""}`.trim());
         return;
       }
-      if (v.startsWith("/")) {
+      if (v.startsWith("/") && !looksLikePath(v)) {
         setDraft("");
         runCommand(v);
         return;
@@ -11374,7 +11386,7 @@ ${String(s.card.greeting || "").trim()}`, "notice");
       }
       agent.send(v, att ? { images: [att.dataUrl], imageName: att.name } : void 0);
     },
-    [agent, attachment, runCommand, showNotice, steerQueue.length]
+    [agent, attachment, runCommand, looksLikePath, showNotice, steerQueue.length]
   );
   const steerFlushLock = useRef17(false);
   useEffect21(() => {

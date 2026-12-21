@@ -86,6 +86,7 @@ function runtimeHealth() {
 }
 
 const { getDb } = require('./db');
+const coverage = require('./coverage');
 const siteAnalytics = require('./siteAnalytics');
 const cloudflareAnalytics = require('./cloudflareAnalytics');
 const path = require('path');
@@ -605,6 +606,7 @@ function resolveAgentWorkDir({ cwd, messages, sessionId }) {
 // so a change to PRICE_ENTERPRISE_MONTHLY_CENTS keeps the offer exactly half.
 const ENTERPRISE_MONTHLY_CENTS = parseInt(process.env.PRICE_ENTERPRISE_MONTHLY_CENTS || '10044', 10);
 const ENTERPRISE_HALF_CENTS = Math.round(ENTERPRISE_MONTHLY_CENTS / 2);
+const STARTER_MONTHLY_CENTS = parseInt(process.env.PRICE_STARTER_MONTHLY_CENTS || '1044', 10);
 
 const PRICING_CATALOG = [
   {
@@ -1001,17 +1003,26 @@ const PRICING_CATALOG = [
     id: 'starter',
     name: 'HaksterAI Starter',
     stripeProductName: 'HaksterAI Starter',
-    description: '900 AI calls a month at the entry price — enough for heavy daily use.',
-    features: ['900 AI calls / month', 'Cloud model routing', 'Agent tools', 'Memory and task history'],
+    description: '900 AI calls a month at the entry price — first month free, card required at checkout.',
+    features: ['900 AI calls / month', 'First month free — card required', 'Cloud model routing', 'Agent tools', 'Memory and task history'],
     prices: [
       {
+        // Christmas deal (owner 2026-12-21): the first month is free. This is a
+        // real Stripe trial, not a coupon — the card is collected at checkout
+        // (payment_method_collection "always"), the first invoice is $0, and
+        // billing starts at the regular price when the trial ends. Starter
+        // Monthly deliberately carries no intro coupon: a "once" coupon would
+        // be burned on the $0 trial invoice and the buyer would pay full price
+        // a month later anyway.
         id: 'starter_monthly',
         name: 'Starter Monthly',
         billingCycle: 'monthly',
-        amount: parseInt(process.env.PRICE_STARTER_MONTHLY_CENTS || '1044', 10),
+        amount: STARTER_MONTHLY_CENTS,
         currency: 'usd',
         lookupKey: 'haksterai_starter_monthly',
         stripePriceId: process.env.STRIPE_PRICE_STARTER_MONTHLY || null,
+        trialDays: 30,
+        introLabel: `First month free — card required at checkout, then $${(STARTER_MONTHLY_CENTS / 100).toFixed(2)}/mo`,
       },
     ],
   },
@@ -2497,6 +2508,26 @@ function applyBtcPlanPaid(db, invoice) {
     ].join('\n')).catch(() => {});
   } catch (_) {}
 
+  // A paid term is coverage too — the counter must not know or care which rail
+  // the money arrived on.
+  if (!oneTime) {
+    try {
+      coverage.record(db, {
+        userId,
+        paidThrough: periodEnd,
+        coveredFrom: now,
+        paidAt: now,
+        amountCents: Math.round(amountDollars * 100),
+        currency: invoice.currency || 'usd',
+        paymentId: String(invoice.providerInvoiceId),
+        invoiceId: String(invoice.providerInvoiceId),
+        source: 'crypto',
+        note: `${planId} term paid in ${coinLabel} · ${cycle}`,
+      });
+    } catch (covErr) {
+      console.warn('[coverage] crypto record failed:', covErr.message);
+    }
+  }
   console.log(`${tag} applied ${planId} to user ${userId} from ${invoice.provider} invoice ${invoice.id}`);
   return { applied: true, alreadyApplied: false, planId, userId };
 }
@@ -2659,6 +2690,27 @@ app.post('/api/stripe/webhook', express.raw({ type: 'application/json' }), (req,
             }
           })();
           console.log(`[stripe] paid checkout session ${session.id} applied for user ${userId} (${user.adopted ? 'existing account' : 'new guest account'}), plan ${planId}`);
+          // Same counter the invoice path writes: this sale buys the period that
+          // just started, so the next charge is due at the period end.
+          try {
+            const localSub = db.prepare('SELECT * FROM subscriptions WHERE provider_sub_id = ?').get(subId);
+            const period = coverage.periodForInvoice(
+              { period_start: subPeriod.start, period_end: subPeriod.end }, localSub, { paidAt: Math.floor(Date.now() / 1000) });
+            coverage.record(db, {
+              userId,
+              paidThrough: period.paidThrough,
+              coveredFrom: period.coveredFrom,
+              paidAt: Math.floor(Date.now() / 1000),
+              amountCents: session.amount_total || 0,
+              currency: session.currency || 'usd',
+              paymentId: firstApplication ? receiptId : null,
+              invoiceId: null,
+              source: 'stripe-checkout',
+              note: `checkout ${session.id} · ${planId} (${billingCycle})`,
+            });
+          } catch (covErr) {
+            console.warn('[stripe] checkout coverage record failed:', covErr.message);
+          }
           logStripeEvent(db, {
             eventId: event.id,
             eventType: event.type,
@@ -2875,6 +2927,27 @@ app.post('/api/stripe/webhook', express.raw({ type: 'application/json' }), (req,
             : null;
           if (invoiceSubId) {
             db.prepare("UPDATE subscriptions SET status = 'active' WHERE provider_sub_id = ? AND status = 'past_due'").run(invoiceSubId);
+            // Refresh the period from Stripe itself. A subscription whose
+            // period end is stale keeps reading as not-paid even after the
+            // money landed — that is the exact state a customer who just paid
+            // was left in. Bounded and best-effort: a Stripe read failure must
+            // never fail a webhook whose money already moved.
+            try {
+              const liveSub = await stripe.subscriptions.retrieve(invoiceSubId);
+              const livePeriod = stripePeriod(liveSub);
+              const LIVE_STATUS = { active: 'active', trialing: 'trialing', past_due: 'past_due',
+                canceled: 'cancelled', unpaid: 'past_due', incomplete: 'past_due',
+                incomplete_expired: 'expired', paused: 'past_due' };
+              db.prepare(`UPDATE subscriptions
+                SET status = ?,
+                    current_period_start = COALESCE(?, current_period_start),
+                    current_period_end   = COALESCE(?, current_period_end),
+                    updated_at = unixepoch()
+                WHERE provider_sub_id = ?`)
+                .run(LIVE_STATUS[liveSub.status] || 'past_due', livePeriod.start || null, livePeriod.end || null, invoiceSubId);
+            } catch (subRefreshErr) {
+              console.warn('[stripe] could not refresh the subscription after payment:', subRefreshErr.message);
+            }
           }
           // Renewals are payments too — record and report them, keyed by invoice
           // id so a Stripe redelivery never writes a second row or a second alert.
@@ -2897,6 +2970,28 @@ app.post('/api/stripe/webhook', express.raw({ type: 'application/json' }), (req,
               }
               const ownerId = user?.id || sub?.user_id;
               if (ownerId) {
+                // The counter the owner asked for: one row per account with the
+                // date the NEXT charge becomes due ("paid off til set time").
+                // Only a paid invoice reaches this line, so coverage is never
+                // inferred from a plan string.
+                try {
+                  const period = coverage.periodForInvoice(invoice, sub, { paidAt: invoice.created || null });
+                  coverage.record(db, {
+                    userId: ownerId,
+                    paidThrough: period.paidThrough,
+                    coveredFrom: period.coveredFrom,
+                    paidAt: (invoice.status_transitions && invoice.status_transitions.paid_at) || invoice.created || null,
+                    amountCents: invoice.amount_paid || 0,
+                    currency: invoice.currency || 'usd',
+                    paymentId: invoice.id,
+                    invoiceId: invoice.id,
+                    source: invoice.billing_reason === 'manual' ? 'owner-manual'
+                      : (isInitialInvoice ? 'stripe-checkout' : 'stripe-renewal'),
+                    note: `${isInitialInvoice ? 'new subscription' : (invoice.billing_reason === 'manual' ? 'manual charge' : 'renewal')} paid`,
+                  });
+                } catch (covErr) {
+                  console.warn('[stripe] coverage record failed:', covErr.message);
+                }
                 if (initialInvoiceAlreadyRecorded) {
                   logStripeEvent(db, {
                     eventId: event.id, eventType: event.type, outcome: 'initial-invoice-covered',
@@ -7579,6 +7674,12 @@ app.post('/api/agent/run', requireSignedIn, requireCliEntitlement, async (req, r
   res.on('close', () => {
     aborted = true;
     clearInterval(heartbeat);
+    // The socket is gone. Any later write — from a tool that is still running
+    // or from a turn finishing after its client left — would be a write to a
+    // destroyed stream. Silence the response object instead: the work keeps
+    // going (see the disconnect grace below), its output is simply no longer
+    // delivered to anyone.
+    try { res.write = () => true; } catch { /* frozen response object */ }
   });
 
   // SSE heartbeat — prevent idle disconnect (send every 5s)
@@ -7967,9 +8068,41 @@ app.post('/api/agent/run', requireSignedIn, requireCliEntitlement, async (req, r
         // children, 4.3 GB swap, load/core 7.97, gate pinned to
         // effectiveMaxConcurrent 1). Nobody will read an answer written after
         // the response closed, so the worker is killed with the turn.
+        //
+        // Owner, 2026-12-21: "bash tools keep abandoning work". The line above
+        // was killing a *working* turn: every dropped socket — a LAN blip on
+        // the Lenovo, a laptop sleep, a client reconnect — SIGTERM'd the whole
+        // `claude` tree mid-command, and the transcript settled the running call
+        // as "Error: no result — the run ended before this call returned". A
+        // build, an install, a migration stopped half-applied. So the kill is
+        // now deferred, not removed: the turn keeps working for
+        // HAKSTER_DISCONNECT_GRACE_MS (default 10 min — the same window the idle
+        // clock already allows) so the command it is running can finish. An
+        // operator's own stop is unaffected: the TUI POSTs /api/agent/kill by
+        // runId before it closes the socket, and that path is instant. The
+        // stacking defect stays bounded: at most ONE orphaned turn may outlive
+        // its client, and a second one kills the first immediately.
+        const DISCONNECT_GRACE_MS = Math.max(0, Number(process.env.HAKSTER_DISCONNECT_GRACE_MS) || 600000);
         const reapOnClientGone = () => {
           if (child.exitCode !== null || child.signalCode !== null) return;
-          killRun('client disconnected before the turn finished');
+          if (timedOut) return;
+          const orphans = process.__haksterOrphanRuns || (process.__haksterOrphanRuns = new Set());
+          const key = `pid-${child.pid}`;
+          orphans.delete(key);
+          if (DISCONNECT_GRACE_MS === 0 || orphans.size >= 1) {
+            killRun('client disconnected before the turn finished');
+            return;
+          }
+          orphans.add(key);
+          console.warn(`[claude-cli] client gone — the turn keeps working for up to ${Math.round(DISCONNECT_GRACE_MS / 1000)}s so its command can finish (${key})`);
+          const graceTimer = setTimeout(() => {
+            orphans.delete(key);
+            if (child.exitCode === null && child.signalCode === null) {
+              killRun('client stayed away past the disconnect grace window');
+            }
+          }, DISCONNECT_GRACE_MS);
+          if (graceTimer.unref) graceTimer.unref();
+          child.on('close', () => { clearTimeout(graceTimer); orphans.delete(key); });
         };
         res.on('close', reapOnClientGone);
         req.on('aborted', reapOnClientGone);
@@ -9845,6 +9978,11 @@ ${dirListing}
             ...(ev.type === 'shell_data' ? { stream: ev.stream, data: ev.data } : {}),
             ...(ev.type === 'shell_end' ? { exit_code: ev.exit_code } : {}),
             ...(ev.type === 'shell_error' ? { error: ev.error } : {}),
+            // Progress nudges (owner, 2026-12-21): a silent command used to send
+            // nothing at all between tool_call_start and the result, so minutes of
+            // real work looked like a dead session. Forward the heartbeat verbatim.
+            ...(ev.type === 'shell_nudge' ? { elapsed_ms: ev.elapsed_ms, elapsed: ev.elapsed, silent: ev.silent, silent_ms: ev.silent_ms, last_line: ev.last_line, budget: ev.budget, note: ev.note } : {}),
+            ...(ev.type === 'shell_released' ? { job_id: ev.job_id, log_path: ev.log_path, elapsed_ms: ev.elapsed_ms, note: ev.note } : {}),
             ...(ev.type === 'mcp_result' ? { data: ev.data } : {}),
           })}\n\n`);
         };
@@ -10751,6 +10889,8 @@ app.post('/api/generate', requireSignedIn, async (req, res) => {
             ...(ev.type === 'shell_data' ? { stream: ev.stream, data: ev.data } : {}),
             ...(ev.type === 'shell_end' ? { exit_code: ev.exit_code } : {}),
             ...(ev.type === 'shell_error' ? { error: ev.error } : {}),
+            ...(ev.type === 'shell_nudge' ? { elapsed_ms: ev.elapsed_ms, elapsed: ev.elapsed, silent: ev.silent, silent_ms: ev.silent_ms, last_line: ev.last_line, budget: ev.budget, note: ev.note } : {}),
+            ...(ev.type === 'shell_released' ? { job_id: ev.job_id, log_path: ev.log_path, elapsed_ms: ev.elapsed_ms, note: ev.note } : {}),
           })}\n\n`);
         };
 
@@ -11440,19 +11580,22 @@ app.post('/api/admin/billing/charge', express.json({ limit: '8kb' }), requireOwn
     // subscription can carry one independently of the customer (the live one
     // carries a Link wallet), and ignoring it would report "no card" on an
     // account that pays every month. Read once, never stored, never logged.
-    const subPm = subscription ? subscription.default_payment_method : null;
-    const custPm = (customer.invoice_settings && customer.invoice_settings.default_payment_method)
-      || customer.default_source || null;
-    const pmRef = subPm || custPm || null;
-    const pmId = pmRef ? (typeof pmRef === 'string' ? pmRef : pmRef.id) : null;
-    let cardLine = null;
-    if (pmId) {
-      try {
-        const pm = await stripe.paymentMethods.retrieve(pmId);
-        if (pm.card) cardLine = `${pm.card.brand} ····${pm.card.last4} exp ${pm.card.exp_month}/${pm.card.exp_year}`;
-        else cardLine = pm.type === 'link' ? 'Link saved payment method' : `${pm.type} payment method`;
-      } catch (_) { cardLine = null; }
-    }
+    // One resolver for every surface: the subscription's own method, then the
+    // customer default, then the customer's method list. A method can be
+    // attached with no default named anywhere (the live $3 invoice carries a
+    // Link wallet exactly that way), and a second copy of this logic is how
+    // this button used to say "no card" while the panel said otherwise.
+    const resolvedPm = await cardOnFileForInvoice(
+      stripe, subscription ? { subscription: subscription.id } : null, customerId);
+    const pmId = resolvedPm.pmId;
+    const cardLine = resolvedPm.card;
+
+    // Is a charge due at all? The paid-through counter answers it: a customer
+    // who has already paid through a future date must not be charged again
+    // until that date — that is the owner's "stop charging til following
+    // payment is due again". `force: true` is the deliberate override.
+    const chargeCoverage = user && user.id ? coverage.forUser(user.id, db) : null;
+    const chargeDue = !(chargeCoverage && chargeCoverage.paidThrough > chargeCoverage.serverNow);
 
     if (body.confirm !== true) {
       return res.json({
@@ -11461,6 +11604,15 @@ app.post('/api/admin/billing/charge', express.json({ limit: '8kb' }), requireOwn
         amountCents, currency, description,
         card: cardLine, hasCard: Boolean(pmId),
         subscriptionId: subscription ? subscription.id : null,
+        coverage: chargeCoverage, chargeDue,
+        chargeDueReason: chargeDue ? null : `already paid through ${chargeCoverage.paidThroughIso} — no charge is due until then`,
+      });
+    }
+    if (!chargeDue && body.force !== true) {
+      return res.status(409).json({
+        error: 'this account is already paid through — no charge is due yet',
+        detail: `paid through ${chargeCoverage.paidThroughIso}. Send force: true to charge anyway.`,
+        coverage: chargeCoverage, chargeDue: false,
       });
     }
     if (!pmId) return res.status(400).json({ error: 'that customer has no card on file — nothing was charged' });
@@ -11497,14 +11649,517 @@ app.post('/api/admin/billing/charge', express.json({ limit: '8kb' }), requireOwn
       });
     }
     console.log(`[billing] manual charge ${(amountCents / 100).toFixed(2)} ${currency.toUpperCase()} on ${customerId} · invoice ${invoice.id} · ${paid.status}`);
+    // A collected manual charge is coverage: mark the account paid off until the
+    // date the owner set (body.paidThrough), else the subscription's next due,
+    // else one billing cycle.
+    let cover = null;
+    if (user && user.id && paid.status === 'paid') {
+      try {
+        const localSub = subscription ? await refreshSubscriptionMirror(db, stripe, subscription.id) : null;
+        let through = Number(body.paidThrough) || 0;
+        if (through && through > 1e12) through = Math.floor(through / 1000); // accept ms
+        if (!through && body.paidThroughIso) {
+          const t = Date.parse(String(body.paidThroughIso));
+          if (!Number.isNaN(t)) through = Math.floor(t / 1000);
+        }
+        const period = through
+          ? { paidThrough: through, coveredFrom: Math.floor(Date.now() / 1000) }
+          : coverage.periodForInvoice(paid, localSub, { paidAt: Math.floor(Date.now() / 1000) });
+        coverage.record(db, {
+          userId: user.id,
+          paidThrough: period.paidThrough,
+          coveredFrom: period.coveredFrom,
+          paidAt: Math.floor(Date.now() / 1000),
+          amountCents, currency: currency || 'usd',
+          paymentId: invoice.id, invoiceId: invoice.id,
+          source: 'owner-manual',
+          note: `owner manual charge ${invoice.id}${through ? ' — paid-through set by owner' : ''}`,
+        });
+        cover = coverage.forUser(user.id, db);
+      } catch (covErr) {
+        console.warn('[billing] coverage after manual charge failed:', covErr.message);
+      }
+    }
     return res.json({
       ok: true, charged: paid.status === 'paid', status: paid.status,
       invoiceId: invoice.id, amountCents, currency,
       card: cardLine, email: (user && user.email) || customer.email || null,
+      coverage: cover,
     });
   } catch (err) {
     console.error('[billing] manual charge failed:', err.message);
     return res.status(500).json({ error: 'charge failed', detail: err.message });
+  }
+});
+
+// ── Payments ledger + one-click recharge ────────────────────────────────────
+// 2026-12-21 (owner): "need to build that other payment sys in admin next to
+// plans ... real live timestmped ... panel detailed and where i can click to
+// recharge".
+//
+// This box's money was only ever visible in halves. `payments` held what Stripe
+// actually collected, and a failed charge existed ONLY inside
+// `stripe_webhook_events` — so payment history looked healthy while a card was
+// being declined, and there was no way to collect the open invoice from the
+// dashboard. This reads both ledgers plus Stripe's own open invoices into one
+// chronological view. Every timestamp is served from this box's clock
+// (`serverNow`) so the page never has to trust the browser's.
+//
+// Read-only. Collecting an open invoice is a separate POST that is a dry run
+// unless the owner confirms (§10, §13). No key, signing secret or payable URL
+// is ever returned or logged (§9, §23).
+const stripeIso = (sec) => (sec ? new Date(Number(sec) * 1000).toISOString() : null);
+
+function invoiceIdFromMessage(msg) {
+  const m = String(msg || '').match(/\b(in_[A-Za-z0-9]{8,})\b/);
+  return m ? m[1] : null;
+}
+
+// After any collected payment, the local subscription mirror must carry the
+// period Stripe now holds — otherwise the account keeps reading as not-paid
+// even though the money moved. Bounded, best-effort, never fatal.
+async function refreshSubscriptionMirror(db, stripe, providerSubId) {
+  if (!providerSubId) return null;
+  const STATUS_MAP = { active: 'active', trialing: 'trialing', past_due: 'past_due',
+    canceled: 'cancelled', unpaid: 'past_due', incomplete: 'past_due',
+    incomplete_expired: 'expired', paused: 'past_due' };
+  try {
+    const sub = await stripe.subscriptions.retrieve(providerSubId);
+    const p = stripePeriod(sub);
+    db.prepare(`UPDATE subscriptions
+      SET status = ?, current_period_start = COALESCE(?, current_period_start),
+          current_period_end = COALESCE(?, current_period_end), updated_at = unixepoch()
+      WHERE provider_sub_id = ?`)
+      .run(STATUS_MAP[sub.status] || 'past_due', p.start || null, p.end || null, providerSubId);
+    return db.prepare('SELECT * FROM subscriptions WHERE provider_sub_id = ?').get(providerSubId) || null;
+  } catch (err) {
+    console.warn('[billing] subscription refresh failed:', err.message);
+    return db.prepare('SELECT * FROM subscriptions WHERE provider_sub_id = ?').get(providerSubId) || null;
+  }
+}
+
+// The instrument Stripe would actually charge for an invoice: the
+// subscription's own saved method first (a subscription can carry one
+// independently of the customer — the live one carries a Link wallet), then the
+// customer's invoice default. Read once, never stored, never logged.
+async function cardOnFileForInvoice(stripe, invoice, customerId) {
+  let pmId = null;
+  try {
+    if (invoice && invoice.subscription) {
+      const subId = typeof invoice.subscription === 'string' ? invoice.subscription : invoice.subscription.id;
+      const sub = await stripe.subscriptions.retrieve(subId);
+      const pm = sub.default_payment_method;
+      pmId = pm ? (typeof pm === 'string' ? pm : pm.id) : null;
+    }
+  } catch (_) {}
+  if (!pmId && customerId) {
+    try {
+      const cust = await stripe.customers.retrieve(customerId);
+      if (cust && !cust.deleted) {
+        const pm = cust.invoice_settings && cust.invoice_settings.default_payment_method;
+        pmId = pm ? (typeof pm === 'string' ? pm : pm.id) : (cust.default_source || null);
+      }
+    } catch (_) {}
+  }
+  if (!pmId && customerId) {
+    // A customer can hold methods with no default set — the live $3 invoice is
+    // exactly that: a Link wallet attached, neither the invoice nor the customer
+    // naming a default. Without this fallback the panel reports "no card on
+    // file" and refuses a recharge the owner can actually make. Prefer a real
+    // card, then a Link wallet, then whatever is attached.
+    try {
+      const list = await stripe.paymentMethods.list({ customer: customerId, limit: 10 });
+      const pick = list.data.find(p => p.card) || list.data.find(p => p.type === 'link') || list.data[0];
+      if (pick) pmId = pick.id;
+    } catch (_) {}
+  }
+  if (!pmId) return { pmId: null, card: null };
+  try {
+    const pm = await stripe.paymentMethods.retrieve(pmId);
+    if (pm.card) return { pmId, card: `${pm.card.brand} ····${pm.card.last4} exp ${pm.card.exp_month}/${pm.card.exp_year}` };
+    return { pmId, card: pm.type === 'link' ? 'Link wallet (saved)' : `${pm.type} payment method` };
+  } catch (_) { return { pmId, card: null }; }
+}
+
+app.get('/api/admin/payments/ledger', requireOwner, async (req, res) => {
+  res.set('Cache-Control', 'no-store, no-cache, must-revalidate');
+  const db = getDb();
+  const nowSec = Math.floor(Date.now() / 1000);
+  const out = { generatedAt: stripeIso(nowSec), serverNow: nowSec, attempts: [], openInvoices: [], totals: {}, stripeError: null };
+
+  // 1. What this box recorded as collected. A row whose `duplicate_of` is set
+  //    is a receipt double, not money — it is shown and excluded from totals.
+  try {
+    const paid = db.prepare(`SELECT p.id, p.user_id, u.email AS user_email, p.amount, p.currency, p.plan,
+        p.status, p.payment_method, p.provider_id, p.description, p.duplicate_of, p.created_at, p.completed_at
+      FROM payments p LEFT JOIN users u ON u.id = p.user_id
+      ORDER BY COALESCE(p.completed_at, p.created_at) DESC LIMIT 200`).all();
+    for (const r of paid) {
+      const at = Number(r.completed_at || r.created_at || 0);
+      out.attempts.push({
+        id: r.id, source: 'ledger',
+        status: r.duplicate_of ? 'duplicate' : String(r.status || 'completed'),
+        kind: r.description || 'payment', atEpoch: at, at: stripeIso(at),
+        email: r.user_email || null, userId: r.user_id || null, plan: r.plan || null,
+        amountCents: Math.round(Number(r.amount || 0) * 100),
+        currency: String(r.currency || 'USD').toUpperCase(),
+        providerId: r.provider_id || null, method: r.payment_method || null,
+        note: null, rechargeInvoiceId: null,
+      });
+    }
+  } catch (err) { out.ledgerError = err.message; }
+
+  // 2. What Stripe told us it could not collect. This is the half that used to
+  //    be invisible: no `payments` row exists for a declined charge.
+  try {
+    ensureStripeEventLogTable(db);
+    const fails = db.prepare(`SELECT event_id, event_type, outcome, user_id, plan, amount_cents, message, created_at
+      FROM stripe_webhook_events
+      WHERE outcome IN ('payment-failed', 'acknowledged-failure', 'manual-recharge', 'settled-out-of-band')
+      ORDER BY created_at DESC LIMIT 100`).all();
+    for (const f of fails) {
+      let email = null;
+      if (f.user_id) { try { const u = db.prepare('SELECT email FROM users WHERE id = ?').get(f.user_id); email = (u && u.email) || null; } catch (_) {} }
+      const at = Number(f.created_at || 0);
+      const manual = f.outcome === 'manual-recharge';
+      const settled = f.outcome === 'settled-out-of-band';
+      out.attempts.push({
+        id: `${f.event_id || 'evt'}:${f.outcome}`, source: 'webhook',
+        status: settled ? 'settled' : (manual ? 'recharged' : 'failed'),
+        kind: settled ? 'Settled out of band' : (manual ? 'Owner recharge' : (f.event_type || 'payment failed')),
+        atEpoch: at, at: stripeIso(at), email, userId: f.user_id || null, plan: f.plan || null,
+        amountCents: Math.round(Number(f.amount_cents || 0)), currency: null,
+        providerId: invoiceIdFromMessage(f.message), method: 'stripe',
+        note: f.message || null, rechargeInvoiceId: invoiceIdFromMessage(f.message),
+      });
+    }
+  } catch (err) { out.ledgerError = out.ledgerError || err.message; }
+
+  // 3. Stripe's own open invoices — the only rows that can be collected right
+  //    now. Each one carries the card that would be charged and the automatic
+  //    retry already scheduled.
+  let stripe = null;
+  try { stripe = getStripe(); } catch (_) { stripe = null; }
+  if (!stripe) {
+    out.stripeError = 'Stripe is not configured on this server';
+  } else {
+    try {
+      const list = await stripe.invoices.list({ limit: 24 });
+      const open = list.data.filter(i => i.status === 'open').slice(0, 12);
+      for (const inv of open) {
+        const custId = typeof inv.customer === 'string' ? inv.customer : (inv.customer && inv.customer.id) || null;
+        let email = null;
+        try {
+          const cust = custId ? await stripe.customers.retrieve(custId) : null;
+          if (cust && !cust.deleted) email = cust.email || null;
+        } catch (_) {}
+        const { pmId, card } = await cardOnFileForInvoice(stripe, inv, custId);
+        const created = Number(inv.created || 0);
+        const next = inv.next_payment_attempt ? Number(inv.next_payment_attempt) : null;
+        // The counter beside the invoice: an account already paid through this
+        // invoice's period is shown as covered, so the owner knows a click is
+        // not a new charge but a stop to Stripe's retry.
+        let cov = null;
+        try {
+          let acct = custId ? db.prepare('SELECT id FROM users WHERE stripe_customer_id = ?').get(custId) : null;
+          if (!acct && email) acct = db.prepare('SELECT id FROM users WHERE lower(email) = lower(?)').get(email) || null;
+          if (acct) cov = coverage.forUser(acct.id, db);
+        } catch (_) { cov = null; }
+        const invPeriodEnd = Number((inv.lines && inv.lines.data && inv.lines.data[0] && inv.lines.data[0].period && inv.lines.data[0].period.end) || inv.period_end || 0);
+        out.openInvoices.push({
+          id: inv.id, customerId: custId, email,
+          accountPaidThrough: cov ? cov.paidThroughIso : null,
+          accountCoverageStatus: cov ? cov.status : null,
+          coveredByPayment: Boolean(cov && invPeriodEnd && cov.paidThrough >= invPeriodEnd),
+          subscriptionId: inv.subscription ? (typeof inv.subscription === 'string' ? inv.subscription : inv.subscription.id) : null,
+          amountCents: Number(inv.amount_due || inv.amount_remaining || 0),
+          currency: String(inv.currency || 'usd').toUpperCase(),
+          created, createdAt: stripeIso(created),
+          attemptCount: Number(inv.attempt_count || 0),
+          nextAttempt: next, nextAttemptAt: stripeIso(next),
+          hasCard: Boolean(pmId), card,
+          billingReason: inv.billing_reason || null,
+          hosted: Boolean(inv.hosted_invoice_url),
+          // An invoice the recorded payment already covers must not be charged
+          // again — the only correct action on it is "mark paid / stop retries".
+          canRecharge: Boolean(pmId) && !(cov && invPeriodEnd && cov.paidThrough >= invPeriodEnd && cov.paidThrough > cov.serverNow),
+        });
+      }
+      // A declined attempt and an open invoice are the same money; match them
+      // by invoice id so the failure row carries the real currency.
+      const byId = new Map(out.openInvoices.map(i => [i.id, i]));
+      for (const a of out.attempts) {
+        if (!a.currency && a.rechargeInvoiceId && byId.has(a.rechargeInvoiceId)) {
+          a.currency = byId.get(a.rechargeInvoiceId).currency;
+        }
+        if (!a.currency) a.currency = 'USD';
+      }
+    } catch (err) {
+      out.stripeError = err.message;
+      for (const a of out.attempts) if (!a.currency) a.currency = 'USD';
+    }
+  }
+
+  // The paid-through counter, so the panel renders one fetch.
+  try {
+    coverage.backfill(db);
+    out.coverage = coverage.summary(db);
+  } catch (covErr) {
+    out.coverageError = covErr.message;
+  }
+
+  out.attempts.sort((a, b) => (b.atEpoch || 0) - (a.atEpoch || 0));
+  const sum = (rows) => rows.reduce((n, r) => n + Number(r.amountCents || 0), 0);
+  const collected = out.attempts.filter(a => a.status === 'completed' || a.status === 'recharged');
+  const failed = out.attempts.filter(a => a.status === 'failed');
+  const nextTimes = out.openInvoices.map(i => i.nextAttempt).filter(Boolean);
+  out.totals = {
+    collectedCents: sum(collected),
+    collectedCount: collected.length,
+    failedCount: failed.length,
+    failedCents: sum(failed),
+    openCount: out.openInvoices.length,
+    openCents: sum(out.openInvoices),
+    nextAttemptEpoch: nextTimes.length ? Math.min(...nextTimes) : null,
+    nextAttemptAt: nextTimes.length ? stripeIso(Math.min(...nextTimes)) : null,
+    lastPaymentAt: collected.length ? collected[0].at : null,
+    lastFailureAt: failed.length ? failed[0].at : null,
+    currency: 'USD',
+  };
+  res.json(out);
+});
+
+// ── The paid-through counter ───────────────────────────────────────────────
+// 2026-12-21 (owner): "we need counter to know if user paid to stop charging
+// til following payment is due again turns that specfic user pay off til set
+// time". One row per account: who is paid, through which date, on what payment
+// and invoice, and whether a charge is due right now. Read-only.
+app.get('/api/admin/payments/coverage', requireOwner, (req, res) => {
+  res.set('Cache-Control', 'no-store, no-cache, must-revalidate');
+  try {
+    const db = getDb();
+    coverage.backfill(db);
+    const out = coverage.summary(db);
+    res.json(out);
+  } catch (err) {
+    console.error('[coverage] summary failed:', err.message);
+    res.status(500).json({ error: 'coverage unavailable', detail: err.message });
+  }
+});
+
+// Stop Stripe retrying an invoice the customer has already paid for. This does
+// NOT move money: `paid_out_of_band` marks the invoice collected, which is the
+// truthful thing to do when the owner already collected it from the admin
+// panel (or outside Stripe) and Stripe still holds the invoice open on its own
+// retry schedule. That retry is exactly what the owner asked to stop once the
+// account is paid through.
+//
+// Dry run unless `confirm: true`, and it refuses an invoice the coverage does
+// not actually cover unless the owner forces it, so one click can never mark an
+// unpaid period as collected by accident (§10, §13).
+app.post('/api/admin/payments/settle-invoice', express.json({ limit: '4kb' }), requireOwner, async (req, res) => {
+  res.set('Cache-Control', 'no-store, no-cache, must-revalidate');
+  const body = req.body || {};
+  const invoiceId = String(body.invoiceId || '').trim();
+  if (!/^in_[A-Za-z0-9]{6,}$/.test(invoiceId)) {
+    return res.status(400).json({ error: 'invoiceId is required (a Stripe invoice id)' });
+  }
+  try {
+    const stripe = getStripe();
+    if (!stripe) return res.status(503).json({ error: 'Stripe is not configured on this server' });
+    const db = getDb();
+    const invoice = await stripe.invoices.retrieve(invoiceId);
+    const custId = typeof invoice.customer === 'string' ? invoice.customer : (invoice.customer && invoice.customer.id) || null;
+    let user = null;
+    if (custId) { try { user = db.prepare('SELECT id, email FROM users WHERE stripe_customer_id = ?').get(custId) || null; } catch (_) {} }
+    if (!user && custId) {
+      try {
+        const c = await stripe.customers.retrieve(custId);
+        if (c && !c.deleted && c.email) {
+          user = db.prepare('SELECT id, email FROM users WHERE lower(email) = lower(?)').get(c.email) || null;
+        }
+      } catch (_) {}
+    }
+    const line = invoice.lines && invoice.lines.data && invoice.lines.data[0];
+    const periodEnd = Number((line && line.period && line.period.end) || invoice.period_end || 0) || null;
+    const periodStart = Number((line && line.period && line.period.start) || invoice.period_start || 0) || null;
+    const subId = invoiceSubscriptionId(invoice);
+    const cov = user && user.id ? coverage.forUser(user.id, db) : null;
+    const covered = Boolean(cov && periodEnd && cov.paidThrough >= periodEnd);
+    const payload = {
+      ok: true, invoiceId: invoice.id, status: invoice.status,
+      email: (user && user.email) || null, userId: (user && user.id) || null,
+      customerId: custId, subscriptionId: subId,
+      amountCents: Number(invoice.amount_due ?? invoice.amount_remaining ?? 0),
+      currency: String(invoice.currency || 'usd').toUpperCase(),
+      periodStart: stripeIso(periodStart), periodEnd: stripeIso(periodEnd),
+      nextAttempt: invoice.next_payment_attempt ? stripeIso(invoice.next_payment_attempt) : null,
+      coverage: cov, covered,
+      serverNow: Math.floor(Date.now() / 1000),
+    };
+    if (invoice.status === 'paid') return res.status(409).json({ ...payload, ok: false, error: 'that invoice is already paid — nothing to stop' });
+    if (invoice.status !== 'open') return res.status(409).json({ ...payload, ok: false, error: `that invoice is ${invoice.status} — nothing to settle` });
+    if (body.confirm !== true) {
+      return res.json({
+        ...payload, dryRun: true,
+        willDo: 'mark this invoice paid out of band — no card is charged, and Stripe stops retrying it',
+        warning: covered ? null : 'the recorded coverage does not reach this invoice period — settle only if you have collected it another way (send force: true)',
+      });
+    }
+    if (!covered && body.force !== true) {
+      return res.status(409).json({ ...payload, ok: false, error: 'coverage does not reach this invoice period', detail: 'send force: true only if this money was collected outside Stripe' });
+    }
+    const settled = await stripe.invoices.pay(invoice.id, { paid_out_of_band: true });
+    console.log(`[payments] invoice ${invoice.id} settled out of band (${payload.amountCents} ${payload.currency}) — Stripe retries stopped`);
+    let cover = cov;
+    try {
+      const localSub = subId ? await refreshSubscriptionMirror(db, stripe, subId) : null;
+      if (user && user.id) {
+        const period = coverage.periodForInvoice(settled, localSub, { paidAt: Math.floor(Date.now() / 1000) });
+        coverage.record(db, {
+          userId: user.id,
+          paidThrough: period.paidThrough,
+          coveredFrom: period.coveredFrom,
+          paidAt: Math.floor(Date.now() / 1000),
+          amountCents: payload.amountCents,
+          currency: payload.currency,
+          paymentId: settled.id, invoiceId: settled.id,
+          source: 'owner-recharge',
+          note: `invoice ${settled.id} marked paid out of band — Stripe retries stopped`,
+        });
+        cover = coverage.forUser(user.id, db);
+      }
+    } catch (covErr) {
+      console.warn('[payments] coverage after settle failed:', covErr.message);
+    }
+    logStripeEvent(db, {
+      eventType: 'admin.settle', outcome: 'settled-out-of-band',
+      userId: (user && user.id) || null, amountCents: payload.amountCents,
+      message: `invoice ${invoice.id} marked paid out of band — ${settled.status}; Stripe retries stopped`,
+    });
+    return res.json({ ...payload, ok: true, status: settled.status, paidOutOfBand: true, coverage: cover, settledAt: stripeIso(Math.floor(Date.now() / 1000)) });
+  } catch (err) {
+    console.error('[payments] settle failed:', err.message);
+    return res.status(500).json({ error: 'settle failed', detail: err.message });
+  }
+});
+
+// Collect an open Stripe invoice now — the "recharge" click. Dry run first and
+// always: the owner sees which card would be charged and how much before
+// anything moves. `confirm: true` plus a per-attempt idempotency key means a
+// double-click, a reload or a retried request lands once.
+app.post('/api/admin/payments/retry', express.json({ limit: '4kb' }), requireOwner, async (req, res) => {
+  res.set('Cache-Control', 'no-store, no-cache, must-revalidate');
+  const body = req.body || {};
+  const invoiceId = String(body.invoiceId || '').trim();
+  if (!/^in_[A-Za-z0-9]{6,}$/.test(invoiceId)) {
+    return res.status(400).json({ error: 'invoiceId is required (a Stripe invoice id)' });
+  }
+  try {
+    const stripe = getStripe();
+    if (!stripe) return res.status(503).json({ error: 'Stripe is not configured on this server' });
+    const db = getDb();
+    const invoice = await stripe.invoices.retrieve(invoiceId);
+    const custId = typeof invoice.customer === 'string' ? invoice.customer : (invoice.customer && invoice.customer.id) || null;
+    let user = null;
+    if (custId) { try { user = db.prepare('SELECT id, email FROM users WHERE stripe_customer_id = ?').get(custId) || null; } catch (_) {} }
+    let email = (user && user.email) || null;
+    if (!email && custId) {
+      try { const c = await stripe.customers.retrieve(custId); email = (!c.deleted && c.email) || null; } catch (_) {}
+    }
+    const { pmId, card } = await cardOnFileForInvoice(stripe, invoice, custId);
+    const payload = {
+      ok: true, invoiceId: invoice.id, status: invoice.status, paid: invoice.paid === true,
+      email, userId: (user && user.id) || null, customerId: custId,
+      amountCents: Number(invoice.amount_due || invoice.amount_remaining || 0),
+      currency: String(invoice.currency || 'usd').toUpperCase(),
+      attemptCount: Number(invoice.attempt_count || 0),
+      created: invoice.created ? stripeIso(invoice.created) : null,
+      nextAttempt: invoice.next_payment_attempt ? stripeIso(invoice.next_payment_attempt) : null,
+      hasCard: Boolean(pmId), card,
+      subscriptionId: invoice.subscription ? (typeof invoice.subscription === 'string' ? invoice.subscription : invoice.subscription.id) : null,
+      serverNow: Math.floor(Date.now() / 1000),
+    };
+    // The counter for this account, so the owner sees "already paid through X"
+    // beside the amount before anything is collected.
+    try {
+      let acct = user;
+      if (!acct && email) acct = db.prepare('SELECT id FROM users WHERE lower(email) = lower(?)').get(email) || null;
+      if (acct && acct.id) payload.coverage = coverage.forUser(acct.id, db);
+    } catch (_) { /* the counter is informative, not fatal */ }
+    if (invoice.status === 'paid') return res.status(409).json({ ...payload, ok: false, error: 'that invoice is already paid — nothing to collect' });
+    if (invoice.status !== 'open') return res.status(409).json({ ...payload, ok: false, error: `that invoice is ${invoice.status} — nothing to collect` });
+    // "Stop charging until the following payment is due": if the payment on
+    // record already reaches this invoice's period, collecting it again is a
+    // double charge. The right action is to mark it paid (no money), and that is
+    // what the panel offers instead.
+    const invLine = invoice.lines && invoice.lines.data && invoice.lines.data[0];
+    const invPeriodEnd = Number((invLine && invLine.period && invLine.period.end) || invoice.period_end || 0);
+    const alreadyCovered = Boolean(payload.coverage && invPeriodEnd
+      && payload.coverage.paidThrough >= invPeriodEnd
+      && payload.coverage.paidThrough > payload.coverage.serverNow);
+    payload.alreadyCovered = alreadyCovered;
+    if (body.confirm !== true) return res.json({ ...payload, dryRun: true });
+    if (alreadyCovered && body.force !== true) {
+      return res.status(409).json({
+        ...payload, ok: false, charged: false,
+        error: 'this invoice is already covered by the payment on record — charging it would collect twice',
+        detail: `paid through ${payload.coverage.paidThroughIso}. Use Mark paid · stop retries to close it without a charge, or send force: true.`,
+      });
+    }
+    if (!pmId) return res.status(400).json({ ...payload, ok: false, error: 'that customer has no card on file — nothing was charged' });
+
+    const key = String(body.idempotencyKey || '').trim().slice(0, 100) || `recharge-${invoice.id}-${Date.now()}`;
+    let paidInv;
+    try {
+      paidInv = await stripe.invoices.pay(invoice.id, { payment_method: pmId }, { idempotencyKey: key });
+    } catch (payErr) {
+      // A decline is reported as a decline, with the invoice left open — never
+      // as a success (§10, §13).
+      console.error(`[payments] owner recharge declined on invoice ${invoice.id}: ${payErr.message}`);
+      logStripeEvent(db, {
+        eventType: 'admin.recharge', outcome: 'payment-failed',
+        userId: (user && user.id) || null, amountCents: payload.amountCents,
+        message: `owner recharge of ${invoice.id} declined: ${payErr.message}`,
+      });
+      return res.status(402).json({ ...payload, ok: false, charged: false, error: 'the card was declined', detail: payErr.message });
+    }
+    console.log(`[payments] owner recharged invoice ${invoice.id} · ${(payload.amountCents / 100).toFixed(2)} ${payload.currency} · ${paidInv.status}`);
+    logStripeEvent(db, {
+      eventType: 'admin.recharge', outcome: 'manual-recharge',
+      userId: (user && user.id) || null, amountCents: payload.amountCents,
+      message: `owner recharged invoice ${invoice.id} — ${paidInv.status}`,
+    });
+    // Money moved: write the counter and refresh the mirror immediately, without
+    // waiting for the webhook to be delivered.
+    let cover = null;
+    try {
+      let acct = user;
+      if (!acct && email) acct = db.prepare('SELECT id FROM users WHERE lower(email) = lower(?)').get(email) || null;
+      const localSub = payload.subscriptionId ? await refreshSubscriptionMirror(db, stripe, payload.subscriptionId) : null;
+      if (acct && acct.id) {
+        const period = coverage.periodForInvoice(paidInv, localSub, { paidAt: Math.floor(Date.now() / 1000) });
+        coverage.record(db, {
+          userId: acct.id,
+          paidThrough: period.paidThrough,
+          coveredFrom: period.coveredFrom,
+          paidAt: Math.floor(Date.now() / 1000),
+          amountCents: payload.amountCents,
+          currency: payload.currency,
+          paymentId: paidInv.id,
+          invoiceId: paidInv.id,
+          source: 'owner-recharge',
+          note: `owner recharged ${paidInv.id} (${paidInv.status})`,
+        });
+        cover = coverage.forUser(acct.id, db);
+      }
+    } catch (covErr) {
+      console.warn('[payments] coverage after recharge failed:', covErr.message);
+    }
+    return res.json({ ...payload, ok: true, charged: paidInv.status === 'paid', status: paidInv.status, coverage: cover, rechargedAt: stripeIso(Math.floor(Date.now() / 1000)) });
+  } catch (err) {
+    console.error('[payments] recharge failed:', err.message);
+    return res.status(500).json({ error: 'recharge failed', detail: err.message });
   }
 });
 
@@ -17198,6 +17853,12 @@ const ADMIN_PAGES = {
   // Stripe's live subscription state beside this box's mirror, plus this box's
   // own renewal ledger. Owner-only like every page in this map.
   billing: 'admin/billing/index.html',
+  // 2026-12-21 (owner): "need to build that other payment sys in admin next to
+  // plans ... real live timestmped ... panel detailed and where i can click to
+  // recharge". The payments ledger: every collected charge and every declined
+  // one on one timestamped list, Stripe's open invoices, and a Recharge button
+  // that collects an open invoice now. Owner-only like every page in this map.
+  payments: 'admin/payments/index.html',
 };
 app.get('/api/admin/page/:page', requireOwner, (req, res) => {
   const page = String(req.params.page || '').toLowerCase();
@@ -17317,21 +17978,41 @@ app.post('/api/analytics/track', express.text({ type: ['text/plain', 'applicatio
   res.sendStatus(204);
 });
 
-app.get('/api/admin/site-analytics', requireOwner, (_req, res) => {
-  res.set('Cache-Control', 'no-store, no-cache, must-revalidate');
-  // Answer at once; never hold this response open on Cloudflare. The card polls
-  // every 15 s, so a cold Analytics read that took seconds used to keep the
-  // request in flight — and the failover router reads a multi-second request as
-  // "node DOWN" and moves /api/ to the standby, which is exactly the
-  // timeout-then-reconnect the owner saw. Refresh in the background; the next
-  // poll carries the result, and the last good reading is served until then.
+// Precomputed snapshot, refreshed off the request path (owner, 2026-12-21:
+// "admin traffic analytics server timesout then connect we need that fixed to
+// stay connected at all times"). Measured on this box: the event loop stalls
+// 100-302 s under I/O pressure (auto-heal heartbeat gaps, 2026-12-21), and any
+// request that arrives inside a stall can only be answered once it clears.
+// Building the payload inside the handler meant the card waited on computation
+// *after* the stall; building it on a timer means the handler is one cached
+// string write, so the answer is ready the instant the loop is free — and the
+// X-Analytics-Age-Ms header tells the truth about how old that reading is.
+let siteAnalyticsCache = { at: 0, body: null };
+function buildSiteAnalyticsBody() {
   let last = null;
   try { last = cloudflareAnalytics.peek(); } catch (_) {}
   try { Promise.resolve(cloudflareAnalytics.getSummary()).catch(() => {}); } catch (_) {}
   const cloudflare = last
     ? { ...last, stale: !last.fresh }
     : { connected: false, configured: true, pending: true, message: 'reading Cloudflare edge — the next refresh carries it' };
-  res.json({ local: siteAnalytics.summary(), cloudflare });
+  return { local: siteAnalytics.summary(), cloudflare };
+}
+function refreshSiteAnalyticsCache() {
+  try {
+    const body = JSON.stringify(buildSiteAnalyticsBody());
+    siteAnalyticsCache = { at: Date.now(), body };
+  } catch (_) { /* keep the last good snapshot */ }
+}
+refreshSiteAnalyticsCache();
+const _siteAnalyticsTimer = setInterval(refreshSiteAnalyticsCache, 5000);
+if (_siteAnalyticsTimer.unref) _siteAnalyticsTimer.unref();
+
+app.get('/api/admin/site-analytics', requireOwner, (_req, res) => {
+  res.set('Cache-Control', 'no-store, no-cache, must-revalidate');
+  if (!siteAnalyticsCache.body) refreshSiteAnalyticsCache();
+  if (!siteAnalyticsCache.body) return res.status(503).json({ error: 'analytics snapshot not ready' });
+  res.set('X-Analytics-Age-Ms', String(Math.max(0, Date.now() - siteAnalyticsCache.at)));
+  res.type('application/json; charset=utf-8').send(siteAnalyticsCache.body);
 });
 
 app.get('/api/media/file', requireSignedIn, (req, res) => {

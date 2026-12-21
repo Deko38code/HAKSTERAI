@@ -1,0 +1,38 @@
+import { createRequire } from 'node:module';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+const require = createRequire('/home/ghost/haksterAi/');
+const tools = require('/home/ghost/haksterAi/cli/tools.js');
+const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'cli-rel-'));
+const out = path.join(dir, 'proof.txt');
+const cmd = `sleep 4; echo done > ${JSON.stringify(out)}; echo tail-marker`;
+const t0 = Date.now();
+const res = await tools.runCmdStream(cmd, dir, 1000);
+const elapsed = Date.now() - t0;
+const checks = [];
+const ok = (name, cond, extra='') => { checks.push([name, !!cond, extra]); };
+ok('returned promptly (<3s)', elapsed < 3000, `${elapsed}ms`);
+ok('flagged as running', res.running === true);
+ok('exit code is not a failure', res.code === 0);
+ok('names a job id', /^bg_\d+_/.test(res.jobId || ''), res.jobId || 'none');
+ok('names a log path', !!res.logPath, res.logPath || 'none');
+ok('report says nothing was killed', /Nothing was killed/.test(res.released || ''));
+ok('work not yet finished at return', !fs.existsSync(out));
+await new Promise(r => setTimeout(r, 6000));
+ok('work FINISHED after the call returned', fs.existsSync(out) && fs.readFileSync(out,'utf8').trim() === 'done');
+ok('job log holds the late output', !!res.logPath && fs.existsSync(res.logPath) && /tail-marker/.test(fs.readFileSync(res.logPath,'utf8')));
+// non-streaming path
+const out2 = path.join(dir, 'proof2.txt');
+const t1 = Date.now();
+const res2 = await tools.runCmd(`sleep 3; echo done2 > ${JSON.stringify(out2)}`, dir, 1000);
+const el2 = Date.now() - t1;
+ok('runCmd returns promptly', el2 < 3000, `${el2}ms`);
+ok('runCmd flagged running', res2.running === true);
+await new Promise(r => setTimeout(r, 5000));
+ok('runCmd work FINISHED after return', fs.existsSync(out2) && fs.readFileSync(out2,'utf8').trim() === 'done2');
+let fail = 0;
+for (const [n, c, x] of checks) { console.log(`  ${c ? '✓' : '✗'} ${n}${x && !c ? '  — ' + x : ''}`); if (!c) fail++; }
+console.log(fail ? `FAIL — ${fail}/${checks.length}` : `PASS — ${checks.length}/${checks.length} checks`);
+fs.rmSync(dir, { recursive: true, force: true });
+process.exit(fail ? 1 : 0);

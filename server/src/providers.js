@@ -1420,14 +1420,24 @@ const CLAUDE_CLI_MODEL = 'deepseek-v4.1-flash:cloud';
 // defect it fixes.
 const CLI_TURN_TIMEOUT_MS = Math.max(Number(process.env.HAKSTER_CLI_TURN_TIMEOUT_MS) || 0, 660000);
 function claudeCliEnv() {
-  // PATH word for word: the owner's own login PATH when it can find `claude`,
-  // otherwise the same PATH with ~/.local/bin put in front once (a PM2 process
-  // can start with a minimal PATH that lacks it). Never a duplicated entry.
-  const binDir = `${CLAUDE_CLI_HOME}/.local/bin`;
-  const inheritedPath = process.env.PATH || '';
-  const pathValue = inheritedPath.split(':').includes(binDir)
-    ? inheritedPath
-    : `${binDir}:${inheritedPath}`;
+  // PATH must carry every bin dir the operator's login shell has, not just
+  // ~/.local/bin. A PM2-started process inherits a minimal PATH: it gets
+  // /usr/local/bin and the system bins but never ~/.npm-global/bin, and that is
+  // where npm installs the MCP servers named in .hakster/mcp.json (filesystem,
+  // memory, sequential-thinking, sqlite, playwright). With it missing, Claude
+  // Code's own MCP client spawned each one as ENOENT — "Executable not found in
+  // $PATH" — although every binary was installed and runnable by hand. Those
+  // are the exact dirs mcp.js addUserToolPaths() already guarantees for the
+  // server-side connectors; this lane needs the same list. Missing dirs go in
+  // front once, never a duplicated entry.
+  const requiredDirs = [
+    `${CLAUDE_CLI_HOME}/.local/bin`,
+    `${CLAUDE_CLI_HOME}/.npm-global/bin`,
+    `${CLAUDE_CLI_HOME}/.bun/bin`,
+  ];
+  const inheritedEntries = (process.env.PATH || '').split(':').filter(Boolean);
+  const missingDirs = requiredDirs.filter(dir => !inheritedEntries.includes(dir));
+  const pathValue = [...missingDirs, ...inheritedEntries].join(':');
   const env = {
     ...process.env,
     HOME: CLAUDE_CLI_HOME,
@@ -1487,7 +1497,12 @@ function claudeCliEnv() {
     // command that names a longer timeout still has somewhere to go. Both are
     // literals (§22.4) and neither touches which model answers or where the
     // request goes (§22 unchanged).
-    BASH_DEFAULT_TIMEOUT_MS: '300000',
+    // The default is what a bash call gets when the model does not name a
+    // budget. It used to be 300 s while the ceiling was 600 s, so a build that
+    // needed 7 minutes died at 5 for no reason anyone chose (owner,
+    // 2026-12-21: "bash tools keep abandoning work"). Both now sit at the
+    // lane's real ceiling.
+    BASH_DEFAULT_TIMEOUT_MS: '600000',
     BASH_MAX_TIMEOUT_MS: '600000',
   };
   // An inherited OAuth token outranks both the relay token and the isolated
@@ -3264,7 +3279,7 @@ const AGENT_TOOLS = [
         type: 'object',
         properties: {
           command: { type: 'string', description: 'Shell command to run' },
-          timeout_ms: { type: 'number', description: 'Optional timeout in milliseconds (default 60000, max 300000). Values under 1000 are read as seconds.' },
+          timeout_ms: { type: 'number', description: 'Optional budget in milliseconds (default 300000 = 5 min, max 1800000 = 30 min). Values under 1000 are read as seconds. Outliving the budget never kills the command: it is released to a background job with a log you can poll, and progress nudges stream while it runs.' },
         },
         required: ['command'],
       },
@@ -4397,8 +4412,12 @@ function ensureSudoAskpass() {
 // any command that legitimately ran longer (a build, an install, pm2, git, a slow
 // curl) was killed mid-flight and reported as "timed out". Anything under 1000 is
 // read as seconds; the result is clamped to [1 s, 300 s].
-const SHELL_TIMEOUT_DEFAULT_MS = 60000;
-const SHELL_TIMEOUT_MAX_MS = 300000;
+// Default budget raised 180 s → 300 s (owner, 2026-12-21: "the 5 min bash no output
+// from server needs to always finish"). A 3-minute ceiling released ordinary builds
+// and installs half-way; 5 minutes is the documented figure the caller already
+// expects, and crossing it still RELEASES the job rather than killing it.
+const SHELL_TIMEOUT_DEFAULT_MS = Math.max(1000, Number(process.env.HAKSTER_SHELL_DEFAULT_TIMEOUT_MS) || 300000);
+const SHELL_TIMEOUT_MAX_MS = Math.max(SHELL_TIMEOUT_DEFAULT_MS, Number(process.env.HAKSTER_SHELL_MAX_TIMEOUT_MS) || 1800000);
 function normalizeShellTimeoutMs(args, fallbackMs = SHELL_TIMEOUT_DEFAULT_MS) {
   if (!args) return fallbackMs;
   let ms = null;
@@ -4420,6 +4439,92 @@ function normalizeShellTimeoutMs(args, fallbackMs = SHELL_TIMEOUT_DEFAULT_MS) {
   }
   if (!Number.isFinite(ms) || ms <= 0) return fallbackMs;
   return Math.min(Math.max(ms, 1000), SHELL_TIMEOUT_MAX_MS);
+}
+
+// ── Nudges while a command is still working ───────────────────────────────
+// Owner, 2026-12-21: "the 5 min bash no output from server needs to always
+// finish add nudges". A silent command — a build, an install, a scan, a git
+// operation — writes nothing at all, so for minutes the only thing the caller
+// sees is a tool card that looks dead. The command itself was never the
+// problem (over-budget work is released, never killed); the silence was. A
+// nudge is a pure heartbeat: elapsed time and the last REAL line, never text
+// the caller could mistake for command output. It cannot end, signal or alter
+// the command, and it costs one event per interval. Tunable with
+// HAKSTER_SHELL_NUDGE_MS (default 15 s, floor 250 ms for probes).
+const SHELL_NUDGE_MS = (() => {
+  const v = Number(process.env.HAKSTER_SHELL_NUDGE_MS);
+  return Number.isFinite(v) && v > 0 ? Math.min(Math.max(Math.round(v), 250), 120000) : 15000;
+})();
+function shellClock(ms) {
+  const total = Math.max(0, Math.round(Number(ms) || 0) / 1000);
+  const m = Math.floor(total / 60);
+  const sec = Math.floor(total % 60);
+  return `${m}:${String(sec).padStart(2, '0')}`;
+}
+
+// ── Releasing a long command instead of killing it ────────────────────────
+// Owner, 2026-12-21: "bash tools keep abandoning work". A shell command that
+// outlived its budget used to be SIGTERM'd on the spot: a build, an install or
+// a migration stopped half-applied and the model was told it merely "timed
+// out", so the next turn either redid it or moved on without it. The child
+// already runs in its own process group, so the safe move is to RELEASE it:
+// its remaining output is appended to a job log, the job is registered in the
+// same background registry shell_bg uses, and the caller gets a handle plus the
+// tail it can already see. Nothing that was started is thrown away, and no
+// process is signalled.
+function releaseShellJob({ child, command, cwd, timeout, stdout, stderr }) {
+  const fs = require('fs');
+  const path = require('path');
+  const id = `bg_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
+  let logPath = null;
+  let fd = null;
+  try {
+    const dir = path.join(process.env.HOME || '/home/ghost', '.hakster', 'jobs');
+    fs.mkdirSync(dir, { recursive: true });
+    logPath = path.join(dir, `${id}.log`);
+    fd = fs.openSync(logPath, 'a');
+    fs.writeSync(fd, `# ${new Date().toISOString()} released to background after ${timeout}ms\n# cwd: ${cwd}\n# $ ${command}\n${stdout || ''}${stderr || ''}`);
+  } catch (_) {
+    fd = null; // a job that cannot be logged still runs; only the handle is weaker
+  }
+  if (!global._bgProcesses) global._bgProcesses = new Map();
+  const entry = {
+    process: child,
+    pid: child.pid,
+    label: String(command).slice(0, 60),
+    command,
+    cwd,
+    startedAt: Date.now(),
+    stdout: String(stdout || '').slice(-50000),
+    stderr: String(stderr || '').slice(-50000),
+    logPath,
+    released: true,
+  };
+  global._bgProcesses.set(id, entry);
+  const append = (d) => { if (fd !== null) { try { fs.writeSync(fd, d); } catch (_) { /* log full or closed */ } } };
+  try { if (child.stdout) child.stdout.on('data', append); } catch (_) {}
+  try { if (child.stderr) child.stderr.on('data', append); } catch (_) {}
+  const closeLog = () => { if (fd !== null) { try { fs.closeSync(fd); } catch (_) {} fd = null; } };
+  child.on('exit', (code) => { entry.exitCode = code; entry.endedAt = Date.now(); closeLog(); });
+  // The pipes must not hold the server's event loop open for a job that now
+  // lives on its own.
+  try { child.unref(); } catch (_) {}
+  try { if (child.stdout && child.stdout.unref) child.stdout.unref(); } catch (_) {}
+  try { if (child.stderr && child.stderr.unref) child.stderr.unref(); } catch (_) {}
+  return { id, logPath };
+}
+
+/** The one honest line a released job hands back to the model. */
+function releasedJobReport(job, timeout, tail) {
+  return [
+    'exit_code: running',
+    `Command still running after ${timeout}ms — released to background job ${job.id}. Nothing was killed; the work continues on its own.`,
+    job.logPath ? `Log: ${job.logPath}` : 'Log: (registry only — the job still runs)',
+    job.logPath ? `Poll it: tail -n 60 ${job.logPath}   (or run_background with id ${job.id})` : `Poll it: run_background with id ${job.id}`,
+    '',
+    'Output so far (tail):',
+    String(tail || '').slice(-4000) || '(nothing yet)',
+  ].join('\n');
 }
 
 // Rewrite a bare "sudo ..." invocation to "sudo -A ..." so SUDO_ASKPASS supplies the password
@@ -4676,7 +4781,11 @@ async function executeAgentTool(name, args, cwd, provider, model, onStream, allo
         // appears inside a pipeline (`pm2 logs | grep -i err`, `git log --grep=fix`) is
         // NOT capped: the long-running part is the command doing the work, not grep.
         const startsWithSearch = /^\s*(?:sudo\s+)?(?:rg|grep|egrep|fgrep|ag|ack|ripgrep|find|fd|locate)\b/i.test(command);
-        if (startsWithSearch && timeout > 30000) timeout = 30000;
+        // 30 s was too short for a real tree walk and, worse, it also fired on
+        // chains (`rg x src && npm test`) whose long part is the work, not the
+        // search — the "bash timed out" report (owner, 2026-12-21). A bare
+        // search now gets 120 s; a chain keeps its own budget.
+        if (startsWithSearch && !/&&|\|\||;/.test(command) && timeout > 120000) timeout = 120000;
 
         if (isGrepLike && !hasHead && !hasMaxCount) {
           const isRg = /\brg\b/i.test(cmdLower);
@@ -4692,14 +4801,14 @@ async function executeAgentTool(name, args, cwd, provider, model, onStream, allo
             if (!/exclude-dir/.test(command)) command = command + ' ' + exclusions;
             if (!/\s-m\s/.test(command)) command = command + ' -m 50';
           }
-          command = command + ' 2>/dev/null | head -n 200';
+          command = command + ' | head -n 200';
         } else if (isGrepLike && hasMaxCount && !hasHead) {
           // Already has -m but still pipe to head for output cap
           const isGrep = /\bgrep\b|\begrep\b|\bfgrep\b/i.test(cmdLower);
           if (isGrep && !/exclude-dir/.test(command)) {
             command = command + ' --exclude-dir=node_modules --exclude-dir=.git --exclude-dir=dist --exclude-dir=.next --exclude-dir=build --exclude-dir=.cache';
           }
-          command = command + ' 2>/dev/null | head -n 200';
+          command = command + ' | head -n 200';
         }
         if (isFindLike && !hasHead && !hasMaxDepth) {
           command = command.replace(/\bfind\b/i, 'find -maxdepth 8');
@@ -4707,15 +4816,15 @@ async function executeAgentTool(name, args, cwd, provider, model, onStream, allo
           if (!/node_modules/.test(command) && !/path.*prune/.test(command)) {
             command = command + ' -not -path "*/node_modules/*" -not -path "*/.git/*" -not -path "*/.cache/*"';
           }
-          command = command + ' 2>/dev/null | head -n 300';
+          command = command + ' | head -n 300';
         } else if (isFindLike && hasMaxDepth && !hasHead) {
           if (!/node_modules/.test(command) && !/path.*prune/.test(command)) {
             command = command + ' -not -path "*/node_modules/*" -not -path "*/.git/*" -not -path "*/.cache/*"';
           }
-          command = command + ' 2>/dev/null | head -n 300';
+          command = command + ' | head -n 300';
         }
         if (isRecursiveLs && !hasHead) {
-          command = command + ' 2>/dev/null | head -n 300';
+          command = command + ' | head -n 300';
         }
 
         // ── curl acceleration (owner 2026-12-16: "audit all for faster … don't break
@@ -4743,12 +4852,53 @@ async function executeAgentTool(name, args, cwd, provider, model, onStream, allo
             const chunks = [];
             const errChunks = [];
             let killed = false;
+            let released = null;          // set when the budget runs out: the job lives on
+            let settled = false;
             let totalBytes = 0;
-            const maxBytes = 6 * 1024 * 1024; // 6 MiB hard cap for streamed commands
+            const maxBytes = 6 * 1024 * 1024; // 6 MiB RETAINED cap — never a reason to kill
+            // ── Heartbeat while the command works ──────────────────────
+            // `startedAt`/`lastOutputAt` feed the nudge; the beacon is cleared in
+            // every terminal path so a finished call never leaves a timer behind.
+            const startedAt = Date.now();
+            let lastOutputAt = startedAt;
+            let nudgeBeacon = null;
+            const finish = (text) => {
+              if (settled) return;
+              settled = true;
+              if (nudgeBeacon) { clearInterval(nudgeBeacon); nudgeBeacon = null; }
+              resolve(text);
+            };
 
             const shell = process.platform === 'win32' ? 'cmd.exe' : 'bash';
             const shellFlag = process.platform === 'win32' ? '/c' : '-c';
-            onStream({ type: 'shell_start', command, cwd });
+            onStream({ type: 'shell_start', command, cwd, elapsed_ms: 0 });
+
+            nudgeBeacon = setInterval(() => {
+              if (settled || released) { if (nudgeBeacon) { clearInterval(nudgeBeacon); nudgeBeacon = null; } return; }
+              // A command that is printing needs no nudge — its own output is the
+              // heartbeat. One that has been quiet for a full interval gets one,
+              // and one that has never printed gets the honest version.
+              const silentMs = Date.now() - lastOutputAt;
+              if (silentMs < SHELL_NUDGE_MS) return;
+              const elapsedMs = Date.now() - startedAt;
+              const tail = (chunks.join('') + errChunks.join('')).replace(/\r/g, '');
+              const lastLine = tail.split('\n').map((l) => l.trim()).filter(Boolean).pop() || '';
+              try {
+                onStream({
+                  type: 'shell_nudge',
+                  elapsed_ms: elapsedMs,
+                  elapsed: shellClock(elapsedMs),
+                  silent_ms: silentMs,
+                  silent: !lastLine,
+                  last_line: lastLine.slice(-200),
+                  budget: shellClock(timeout),
+                  note: lastLine
+                    ? `still running ${shellClock(elapsedMs)} (last output ${shellClock(silentMs)} ago); work over ${shellClock(timeout)} is released to a background job, never killed`
+                    : `still running ${shellClock(elapsedMs)} — no output yet; work over ${shellClock(timeout)} is released to a background job, never killed`,
+                });
+              } catch (_) { /* a nudge must never take the call down */ }
+            }, SHELL_NUDGE_MS);
+            if (nudgeBeacon.unref) { try { nudgeBeacon.unref(); } catch (_) {} }
             const child = spawn(shell, [shellFlag, command], {
               cwd,
               env: {
@@ -4770,15 +4920,25 @@ async function executeAgentTool(name, args, cwd, provider, model, onStream, allo
               try { process.kill(-child.pid, signal); } catch (_) { try { child.kill(signal); } catch {} }
             }
 
+            // The budget ran out: hand the work over instead of ending it. The
+            // tree is already in its own process group, so leaving it alone is
+            // safe and reversible; killing it is neither.
             const timer = setTimeout(() => {
-              killed = true;
-              killGroup('SIGTERM');
-              setTimeout(() => killGroup('SIGKILL'), 1000);
-              // Safety net: resolve no matter what 1.5s after the kill so the agent
-              // can never hang waiting on a shell command that won't die.
-              setTimeout(() => {
-                resolve(`exit_code: timeout\nCommand timed out after ${timeout}ms (force-killed).\nstdout:\n${chunks.join('')}\nstderr:\n${errChunks.join('')}`);
-              }, 1500);
+              clearTimeout(timer);
+              released = releaseShellJob({
+                child, command, cwd, timeout,
+                stdout: chunks.join(''), stderr: errChunks.join(''),
+              });
+              try {
+                onStream({
+                  type: 'shell_released',
+                  job_id: released.id,
+                  log_path: released.logPath,
+                  elapsed_ms: Date.now() - startedAt,
+                  note: `released to background job ${released.id} at ${shellClock(timeout)} — nothing was killed, the work continues and can be polled from its log`,
+                });
+              } catch (_) {}
+              finish(releasedJobReport(released, timeout, chunks.join('') + errChunks.join('')));
             }, timeout);
 
             function stripAnsiAndNulls(buf) {
@@ -4787,59 +4947,59 @@ async function executeAgentTool(name, args, cwd, provider, model, onStream, allo
 
             child.stdout.on('data', (data) => {
               totalBytes += data.length;
-              let text = data.toString('utf8');
-              if (totalBytes > maxBytes) {
-                if (!killed) {
-                  killed = true;
-                  killGroup('SIGTERM');
-                  setTimeout(() => killGroup('SIGKILL'), 500);
-                }
-                return;
-              }
-              text = text.replace(/\x00/g, '');
+              lastOutputAt = Date.now();
+              if (released) return;                    // the job's own writer has it now
+              // A loud command is not a broken one: past the retained cap the
+              // stream is drained and marked truncated, never signalled.
+              if (totalBytes > maxBytes) return;
+              const text = data.toString('utf8').replace(/\x00/g, '');
               chunks.push(text);
-              onStream({ type: 'shell_data', stream: 'stdout', data: text });
+              try { onStream({ type: 'shell_data', stream: 'stdout', data: text }); } catch (_) {}
             });
 
             child.stderr.on('data', (data) => {
+              lastOutputAt = Date.now();
+              if (released) return;                    // the job's own writer has it now
               const text = stripAnsiAndNulls(data);
-              errChunks.push(text);
-              onStream({ type: 'shell_data', stream: 'stderr', data: text });
+              if (errChunks.join('').length < maxBytes) errChunks.push(text);
+              try { onStream({ type: 'shell_data', stream: 'stderr', data: text }); } catch (_) {}
             });
 
             child.on('error', (err) => {
               clearTimeout(timer);
-              onStream({ type: 'shell_error', error: err.message });
-              resolve(`exit_code: error\n${err.message}`);
+              try { onStream({ type: 'shell_error', error: err.message }); } catch (_) {}
+              finish(`exit_code: error\n${err.message}`);
             });
 
             child.on('close', (code, signal) => {
               clearTimeout(timer);
+              if (released) return;                     // the handle was already returned
               const exitCode = killed ? 'timeout' : (code ?? (signal ? `signal:${signal}` : 1));
               const stdout = chunks.join('');
               const stderr = errChunks.join('');
-              onStream({ type: 'shell_end', exit_code: exitCode });
-              const truncated = totalBytes > maxBytes ? '\n[output truncated at 6 MiB]' : '';
+              try { onStream({ type: 'shell_end', exit_code: exitCode }); } catch (_) {}
+              const truncated = totalBytes > maxBytes ? `\n[output truncated: kept the first ${Math.round(maxBytes / (1024 * 1024))} MiB]` : '';
               if (killed) {
-                resolve(`exit_code: timeout\nCommand timed out after ${timeout}ms or output exceeded 6 MiB. Raise timeout_ms (max ${SHELL_TIMEOUT_MAX_MS}ms) for a longer run, or use shell_bg/PM2 for long-lived services.\nstdout:\n${stdout}${truncated}\nstderr:\n${stderr}`);
+                finish(`exit_code: timeout\nCommand stopped after ${timeout}ms.\nstdout:\n${stdout}${truncated}\nstderr:\n${stderr}`);
               } else if (code === 0 || code === null) {
                 const output = stdout.trim();
                 const errput = stderr.trim();
-                if (output && errput) resolve(`exit_code: 0\nstdout:\n${output}${truncated}\nstderr:\n${errput}`);
-                else if (output) resolve(`exit_code: 0\nstdout:\n${output}${truncated}`);
-                else if (errput) resolve(`exit_code: 0\nstderr:\n${errput}`);
-                else resolve(`exit_code: 0\n(empty output)`);
+                if (output && errput) finish(`exit_code: 0\nstdout:\n${output}${truncated}\nstderr:\n${errput}`);
+                else if (output) finish(`exit_code: 0\nstdout:\n${output}${truncated}`);
+                else if (errput) finish(`exit_code: 0\nstderr:\n${errput}`);
+                else finish(`exit_code: 0\n(empty output)`);
               } else {
-                resolve(`exit_code: ${exitCode}\nstdout:\n${stdout}${truncated}\nstderr:\n${stderr}`);
+                finish(`exit_code: ${exitCode}\nstdout:\n${stdout}${truncated}\nstderr:\n${stderr}`);
               }
             });
           });
         }
 
-        // Non-streaming exec: spawn in its own process group so a timeout can
-        // kill the entire command tree. promisify(exec) only signals the direct
-        // child shell; descendants holding the pipe keep stdout open and the
-        // promise never resolves (hang). Group-kill + fallback resolve fixes that.
+        // Non-streaming exec: spawn in its own process group. promisify(exec)
+        // only signals the direct child shell; descendants holding the pipe keep
+        // stdout open and the promise never resolves (hang). A command that
+        // outlives its budget is RELEASED to a background job, not killed —
+        // killing it is what used to throw the work away.
         try {
           const shellBin = process.platform === 'win32' ? 'cmd.exe' : 'bash';
           const shellArg = process.platform === 'win32' ? '/c' : '-c';
@@ -4857,27 +5017,33 @@ async function executeAgentTool(name, args, cwd, provider, model, onStream, allo
               detached: true,
             });
             let stdout = '', stderr = '', totalBytes = 0, killed = false;
+            let released = null, settled = false;
             const MAX_BYTES = 6 * 1024 * 1024;
             const killGroup = (signal) => { try { process.kill(-child.pid, signal); } catch (_) { try { child.kill(signal); } catch {} } };
+            const finish = (val) => { if (settled) return; settled = true; resolve(val); };
             const timer = setTimeout(() => {
-              killed = true;
-              killGroup('SIGTERM');
-              setTimeout(() => killGroup('SIGKILL'), 1000);
-              setTimeout(() => resolve({ stdout, stderr, killed: true, code: null }), 1500);
+              clearTimeout(timer);
+              released = releaseShellJob({ child, command, cwd, timeout, stdout, stderr });
+              finish({ stdout, stderr, killed: false, code: null, released });
             }, timeout);
             child.stdout.on('data', (d) => {
               totalBytes += d.length;
-              if (totalBytes > MAX_BYTES) { if (!killed) { killed = true; killGroup('SIGTERM'); setTimeout(() => killGroup('SIGKILL'), 500); } return; }
+              if (released) return;
+              if (totalBytes > MAX_BYTES) return;   // drain, never signal a loud command
               stdout += d.toString('utf8');
             });
-            child.stderr.on('data', (d) => { stderr += d.toString('utf8'); });
-            child.on('error', (err) => { clearTimeout(timer); resolve({ stdout, stderr, killed: false, code: `error:${err.message}` }); });
-            child.on('close', (code, signal) => { clearTimeout(timer); resolve({ stdout, stderr, killed, code: code ?? (signal ? `signal:${signal}` : 1) }); });
+            child.stderr.on('data', (d) => { if (!released && stderr.length < MAX_BYTES) stderr += d.toString('utf8'); });
+            child.on('error', (err) => { clearTimeout(timer); finish({ stdout, stderr, killed: false, code: `error:${err.message}` }); });
+            child.on('close', (code, signal) => { clearTimeout(timer); finish({ stdout, stderr, killed, truncated: totalBytes > MAX_BYTES, code: code ?? (signal ? `signal:${signal}` : 1) }); });
           });
-          const output = (r.stdout || '').replace(/\x00/g, '').replace(/\x1b\[[0-9;]*m/g, '').trim();
+          const output = ((r.stdout || '').replace(/\x00/g, '').replace(/\x1b\[[0-9;]*m/g, '').trim()
+            + (r.truncated ? '\n[output truncated: kept the first 6 MiB — the command still finished]' : ''));
           const errput = (r.stderr || '').replace(/\x00/g, '').replace(/\x1b\[[0-9;]*m/g, '').trim();
+          if (r.released) {
+            return releasedJobReport(r.released, timeout, output + errput);
+          }
           if (r.killed) {
-            return `exit_code: timeout\nCommand timed out after ${timeout}ms or output exceeded 6 MiB. Raise timeout_ms (max ${SHELL_TIMEOUT_MAX_MS}ms) for a longer run, or use shell_bg/PM2 for long-lived services.\nstdout:\n${output}\nstderr:\n${errput}`;
+            return `exit_code: timeout\nCommand stopped after ${timeout}ms.\nstdout:\n${output}\nstderr:\n${errput}`;
           }
           if (r.code === 0 || r.code === null) {
             if (output && errput) return `exit_code: 0\nstdout:\n${output}\nstderr:\n${errput}`;
@@ -5235,7 +5401,10 @@ async function executeAgentTool(name, args, cwd, provider, model, onStream, allo
       case 'guardian': {
         const guardianCmd = args.command || '';
         if (!guardianCmd) return 'Error: guardian command is required';
-        const guardianTimeout = Math.min(Number(args.timeout_ms || 120000), 300000);
+        // A scan is work. Five minutes was the old ceiling and nuclea/nmap runs
+        // cross it routinely, so the scan was killed mid-flight and its findings
+        // thrown away (owner, 2026-12-21: "bash tools keep abandoning work").
+        const guardianTimeout = Math.min(Number(args.timeout_ms || 120000), SHELL_TIMEOUT_MAX_MS);
         const guardianWrapper = '/home/ghost/.local/bin/guardian-wrapper';
         if (!fs.existsSync(guardianWrapper)) {
           return 'Error: guardian-wrapper not found at ' + guardianWrapper;
@@ -5250,10 +5419,47 @@ async function executeAgentTool(name, args, cwd, provider, model, onStream, allo
             const chunks = [];
             const errChunks = [];
             let killed = false;
+            let released = null;
+            let settled = false;
             let totalBytes = 0;
             const maxBytes = 6 * 1024 * 1024;
+            const startedAt = Date.now();
+            let lastOutputAt = startedAt;
+            let nudgeBeacon = null;
+            const finish = (text) => {
+              if (settled) return;
+              settled = true;
+              if (nudgeBeacon) { clearInterval(nudgeBeacon); nudgeBeacon = null; }
+              resolve(text);
+            };
 
-            onStream({ type: 'shell_start', command: fullCmd, cwd });
+            onStream({ type: 'shell_start', command: fullCmd, cwd, elapsed_ms: 0 });
+
+            // A scan can be quiet for minutes (nuclei, sqlmap, ffuf) — nudge so the
+            // caller can tell "still working" from "gone", without inventing output.
+            nudgeBeacon = setInterval(() => {
+              if (settled || released) { if (nudgeBeacon) { clearInterval(nudgeBeacon); nudgeBeacon = null; } return; }
+              const silentMs = Date.now() - lastOutputAt;
+              if (silentMs < SHELL_NUDGE_MS) return;
+              const elapsedMs = Date.now() - startedAt;
+              const tail = (chunks.join('') + errChunks.join('')).replace(/\r/g, '');
+              const lastLine = tail.split('\n').map((l) => l.trim()).filter(Boolean).pop() || '';
+              try {
+                onStream({
+                  type: 'shell_nudge',
+                  elapsed_ms: elapsedMs,
+                  elapsed: shellClock(elapsedMs),
+                  silent_ms: silentMs,
+                  silent: !lastLine,
+                  last_line: lastLine.slice(-200),
+                  budget: shellClock(guardianTimeout),
+                  note: lastLine
+                    ? `scan still running ${shellClock(elapsedMs)} (last output ${shellClock(silentMs)} ago)`
+                    : `scan still running ${shellClock(elapsedMs)} — no output yet; released to a background job at ${shellClock(guardianTimeout)}, never killed`,
+                });
+              } catch (_) {}
+            }, SHELL_NUDGE_MS);
+            if (nudgeBeacon.unref) { try { nudgeBeacon.unref(); } catch (_) {} }
             const child = spawn('bash', ['-c', fullCmd], {
               cwd,
               env: {
@@ -5273,56 +5479,51 @@ async function executeAgentTool(name, args, cwd, provider, model, onStream, allo
               try { process.kill(-child.pid, signal); } catch (_) { try { child.kill(signal); } catch {} }
             }
 
+            // Out of budget: the scan is released to a background job rather
+            // than killed, so its findings still land in the log.
             const timer = setTimeout(() => {
-              killed = true;
-              killGroup('SIGTERM');
-              setTimeout(() => killGroup('SIGKILL'), 2000);
-              // Safety net: resolve no matter what shortly after the kill so the
-              // agent can never hang waiting on a guardian command that won't die.
-              setTimeout(() => {
-                resolve(`exit_code: timeout\nGuardian command timed out after ${guardianTimeout}ms (force-killed).\nstdout:\n${chunks.join('')}\nstderr:\n${errChunks.join('')}`);
-              }, 2500);
+              clearTimeout(timer);
+              const job = releaseShellJob({
+                child, command: fullCmd, cwd, timeout: guardianTimeout,
+                stdout: chunks.join(''), stderr: errChunks.join(''),
+              });
+              released = job;
+              finish(releasedJobReport(job, guardianTimeout, chunks.join('') + errChunks.join('')));
             }, guardianTimeout);
 
             child.stdout.on('data', (data) => {
               totalBytes += data.length;
-              let text = data.toString('utf8').replace(/\x00/g, '');
-              if (totalBytes > maxBytes) {
-                if (!killed) {
-                  killed = true;
-                  killGroup('SIGTERM');
-                  setTimeout(() => killGroup('SIGKILL'), 500);
-                }
-                return;
-              }
+              lastOutputAt = Date.now();
+              if (released) return;                       // the job's own writer has it now
+              if (totalBytes > maxBytes) return;          // drain a loud scan, never signal it
+              const text = data.toString('utf8').replace(/\x00/g, '');
               chunks.push(text);
-              onStream({ type: 'shell_data', stream: 'stdout', data: text });
+              try { onStream({ type: 'shell_data', stream: 'stdout', data: text }); } catch (_) {}
             });
 
             child.stderr.on('data', (data) => {
+              lastOutputAt = Date.now();
+              if (released) return;
               const text = data.toString('utf8').replace(/\x00/g, '').replace(/\x1b\[[0-9;]*m/g, '');
-              errChunks.push(text);
-              onStream({ type: 'shell_data', stream: 'stderr', data: text });
+              if (errChunks.join('').length < maxBytes) errChunks.push(text);
+              try { onStream({ type: 'shell_data', stream: 'stderr', data: text }); } catch (_) {}
             });
 
             child.on('error', (err) => {
               clearTimeout(timer);
-              onStream({ type: 'shell_error', error: err.message });
-              resolve(`exit_code: error\n${err.message}`);
+              try { onStream({ type: 'shell_error', error: err.message }); } catch (_) {}
+              finish(`exit_code: error\n${err.message}`);
             });
 
             child.on('close', (code, signal) => {
               clearTimeout(timer);
+              if (released) return;                        // the handle was already returned
               const exitCode = killed ? 'timeout' : (code ?? (signal ? `signal:${signal}` : 1));
               const stdout = chunks.join('');
               const stderr = errChunks.join('');
-              onStream({ type: 'shell_end', exit_code: exitCode });
-              const truncated = totalBytes > maxBytes ? '\n[output truncated at 6 MiB]' : '';
-              if (killed) {
-                resolve(`exit_code: timeout\nGuardian command timed out after ${guardianTimeout}ms.\nstdout:\n${stdout}${truncated}\nstderr:\n${stderr}`);
-              } else {
-                resolve(`exit_code: ${exitCode}\nstdout:\n${stdout}${truncated}\nstderr:\n${stderr}`);
-              }
+              try { onStream({ type: 'shell_end', exit_code: exitCode }); } catch (_) {}
+              const truncated = totalBytes > maxBytes ? `\n[output truncated: kept the first ${Math.round(maxBytes / (1024 * 1024))} MiB]` : '';
+              finish(`exit_code: ${exitCode}\nstdout:\n${stdout}${truncated}\nstderr:\n${stderr}`);
             });
           });
         }
@@ -5339,27 +5540,32 @@ async function executeAgentTool(name, args, cwd, provider, model, onStream, allo
               detached: true,
             });
             let stdout = '', stderr = '', totalBytes = 0, killed = false;
+            let released = null, settled = false;
             const MAX_BYTES = 6 * 1024 * 1024;
             const killGroup = (signal) => { try { process.kill(-child.pid, signal); } catch (_) { try { child.kill(signal); } catch {} } };
+            const finish = (val) => { if (settled) return; settled = true; resolve(val); };
             const timer = setTimeout(() => {
-              killed = true;
-              killGroup('SIGTERM');
-              setTimeout(() => killGroup('SIGKILL'), 2000);
-              setTimeout(() => resolve({ stdout, stderr, killed: true, code: null }), 2500);
+              clearTimeout(timer);
+              released = releaseShellJob({ child, command: fullCmd, cwd, timeout: guardianTimeout, stdout, stderr });
+              finish({ stdout, stderr, killed: false, code: null, released });
             }, guardianTimeout);
             child.stdout.on('data', (d) => {
               totalBytes += d.length;
-              if (totalBytes > MAX_BYTES) { if (!killed) { killed = true; killGroup('SIGTERM'); setTimeout(() => killGroup('SIGKILL'), 500); } return; }
+              if (released) return;
+              if (totalBytes > MAX_BYTES) return;         // drain, never signal
               stdout += d.toString('utf8');
             });
-            child.stderr.on('data', (d) => { stderr += d.toString('utf8'); });
-            child.on('error', (err) => { clearTimeout(timer); resolve({ stdout, stderr, killed: false, code: `error:${err.message}` }); });
-            child.on('close', (code, signal) => { clearTimeout(timer); resolve({ stdout, stderr, killed, code: code ?? (signal ? `signal:${signal}` : 1) }); });
+            child.stderr.on('data', (d) => { if (!released && stderr.length < MAX_BYTES) stderr += d.toString('utf8'); });
+            child.on('error', (err) => { clearTimeout(timer); finish({ stdout, stderr, killed: false, code: `error:${err.message}` }); });
+            child.on('close', (code, signal) => { clearTimeout(timer); finish({ stdout, stderr, killed, code: code ?? (signal ? `signal:${signal}` : 1) }); });
           });
           const output = (r.stdout || '').trim().replace(/\x00/g, '').replace(/\x1b\[[0-9;]*m/g, '');
           const errput = (r.stderr || '').trim().replace(/\x00/g, '').replace(/\x1b\[[0-9;]*m/g, '');
+          if (r.released) {
+            return releasedJobReport(r.released, guardianTimeout, output + errput);
+          }
           if (r.killed) {
-            return `exit_code: timeout\nGuardian command timed out after ${guardianTimeout}ms.\nstdout:\n${output}\nstderr:\n${errput}`;
+            return `exit_code: timeout\nGuardian command stopped after ${guardianTimeout}ms.\nstdout:\n${output}\nstderr:\n${errput}`;
           }
           if (r.code === 0 || r.code === null) {
             if (output && errput) return `exit_code: 0\nstdout:\n${output}\nstderr:\n${errput}`;

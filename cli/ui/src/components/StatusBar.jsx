@@ -19,7 +19,12 @@ import { TextAttributes } from '@opentui/core';
  */
 const STATUS_STYLES = {
   idle: { text: 'ready', color: 'gray' },
-  connecting: { text: "can't reach server…", color: 'yellow' },
+  // A turn on the wire, not a proven outage. The old wording here was "can't
+  // reach server…", which every single send displayed for the whole wait before
+  // the first token — so a perfectly healthy run read as a failed connection
+  // (Lenovo, 2026-12-21: "says cant with /"). A real outage has its own two
+  // states below and its own line in the header (`server offline — …`).
+  connecting: { text: 'connecting…', color: 'yellow' },
   // The server dropped mid-turn and the TUI is waiting for the port to answer
   // before resending. Distinct from `connecting` on purpose: this turn was
   // already sent, so "can't reach server" would read as a first attempt

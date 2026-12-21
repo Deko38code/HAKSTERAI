@@ -98,6 +98,18 @@ function doLogin() {
   }
 }
 
+function sanitizeKiroOutput(raw) {
+  // Strip ANSI colour/CSI sequences.
+  let out = String(raw || '').replace(/\u001b\[[0-9;?]*[ -/]*[@-~]/g, '');
+  // Drop the decorative banner box (lines made only of box-drawing chars + text).
+  out = out
+    .split('\n')
+    .filter((line) => !/[\u2550-\u256C]/.test(line))
+    .filter((line) => !/^\s*[\u2500-\u257F\s]*$/.test(line))
+    .join('\n');
+  return out.replace(/\n{3,}/g, '\n\n').trim();
+}
+
 function callKiro(prompt, opts = {}) {
   return new Promise((resolve) => {
     if (!KIRO_BIN) {
@@ -129,7 +141,7 @@ function callKiro(prompt, opts = {}) {
     // plan, never act. `-a/--trust-all-tools` is kiro-cli's real chat flag; the
     // cine-vault wrapper forwards "$@" into `kiro-cli chat`, so it goes before
     // the prompt on both paths.
-    const trustArgs = opts.trustAllTools ? ['--trust-all-tools'] : [];
+    const trustArgs = opts.trustAllTools ? ['--trust-all-tools', '--no-interactive'] : ['--no-interactive'];
     const args = /kiro-wrapper$/.test(KIRO_BIN) ? [...trustArgs, prompt] : ['chat', ...trustArgs, prompt];
     const child = spawn(KIRO_BIN, args, {
       env: HEADLESS_ENV,
@@ -138,17 +150,30 @@ function callKiro(prompt, opts = {}) {
 
     let stdout = '';
     let stderr = '';
+    let settled = false;
+    const KIRO_TIMEOUT_MS = 300000;
+    const finish = (text) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      resolve({ content: [{ type: 'text', text }] });
+    };
+    const timer = setTimeout(() => {
+      try { child.kill('SIGTERM'); } catch {}
+      finish(`kiro error: no response after ${KIRO_TIMEOUT_MS / 1000}s (process killed)`);
+    }, KIRO_TIMEOUT_MS);
     child.stdout.on('data', (d) => { stdout += d.toString(); });
     child.stderr.on('data', (d) => { stderr += d.toString(); });
     child.on('error', (e) => {
-      resolve({ content: [{ type: 'text', text: `Error spawning kiro-cli: ${e.message}` }] });
+      finish(`Error spawning kiro-cli: ${e.message}`);
     });
     child.on('close', (code) => {
+      const cleanOut = sanitizeKiroOutput(stdout);
+      const cleanErr = sanitizeKiroOutput(stderr);
       if (code === 0) {
-        resolve({ content: [{ type: 'text', text: stdout.trim() || '(empty response)' }] });
+        finish(cleanOut || '(empty response)');
       } else {
-        const err = stderr.trim() || stdout.trim() || `kiro-cli exited with code ${code}`;
-        resolve({ content: [{ type: 'text', text: `kiro error (exit ${code}): ${err}` }] });
+        finish(`kiro error (exit ${code}): ${cleanErr || cleanOut || 'no output'}`);
       }
     });
   });

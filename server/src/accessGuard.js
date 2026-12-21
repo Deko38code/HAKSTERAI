@@ -19,6 +19,7 @@ const fs = require('fs');
 const path = require('path');
 const { execFile } = require('child_process');
 const { getDb } = require('./db');
+const coverage = require('./coverage');
 
 const DATA_DIR = path.join(__dirname, '..', 'data');
 const SETTINGS_FILE = path.join(DATA_DIR, 'access-guard.json');
@@ -246,6 +247,24 @@ function paidState(userId, settings) {
       const parsed = row && row.metadata ? JSON.parse(row.metadata) : null;
       if (parsed && parsed.catalog_plan) catalogPlan = String(parsed.catalog_plan);
     } catch { /* keep sub.plan */ }
+    // A verified payment that covers today overrides a stale `past_due` mirror.
+    // The mirror is only ever written by a webhook; a charge collected from the
+    // admin panel (or a delivery Stripe never made) left the customer paying but
+    // restricted. Coverage is written only from a completed payment, so it is
+    // the truthful fallback — never a plan string someone typed.
+    if (!paid && sub.status === 'past_due') {
+      try {
+        const cov = coverage.forUser(userId, getDb());
+        if (cov.paidThrough > cov.serverNow) {
+          return {
+            paid: true, plan: sub.plan || null, catalogPlan, status: 'past_due',
+            paidUntil: cov.paidThrough,
+            reason: `paid through ${cov.paidThroughIso} (payment collected; Stripe status ${sub.status})`,
+            source: 'coverage', cancelling: !!sub.cancel_at_period_end,
+          };
+        }
+      } catch { /* fall through to the honest past_due answer */ }
+    }
     return { paid, plan: sub.plan || null, catalogPlan, status: sub.status, paidUntil: end || null, reason, source: 'stripe', cancelling: !!sub.cancel_at_period_end };
   }
 
@@ -254,6 +273,19 @@ function paidState(userId, settings) {
   if (manual) {
     return { paid: true, plan: user.plan, status: 'manual', paidUntil: null, reason: `plan set manually (${user.plan})`, source: 'users.plan' };
   }
+  // No subscription row: a completed payment still buys a term (an owner
+  // charge, a credit pack, a one-off). Coverage exists only because money moved.
+  try {
+    const cov = coverage.forUser(userId, getDb());
+    if (cov.paidThrough > cov.serverNow) {
+      return {
+        paid: true, plan: (user && user.plan) || 'free', status: 'paid',
+        paidUntil: cov.paidThrough,
+        reason: `paid through ${cov.paidThroughIso} (no subscription on record)`,
+        source: 'coverage',
+      };
+    }
+  } catch { /* honest answer below */ }
   return { paid: false, plan: (user && user.plan) || 'free', status: 'none', paidUntil: null, reason: 'no subscription on record', source: 'none' };
 }
 

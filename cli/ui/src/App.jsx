@@ -996,6 +996,22 @@ export default function App({ version = '0.1.0' }) {
   // Slash commands from the composer — the terminal counterpart of HakTerm's
   // palette actions. Unknown commands say so instead of being sent to the
   // model, so a typo never becomes a prompt.
+  //
+  // The one exception is a PATH. `/home/ghost/project`, `/usr/lib/...` and
+  // `/etc/nginx.conf` all begin with a slash and are the most common thing an
+  // operator pastes into the composer; refusing them as "unknown command" made
+  // the CLI look broken on any box where paths are the work (Lenovo,
+  // 2026-12-21: "says cant with /"). A single bare word is still a command
+  // candidate — that is where a typo lives — so only input with a second slash
+  // or a file extension takes the prompt path.
+  const looksLikePath = useCallback((text) => {
+    const head = String(text || '').trim();
+    if (!head.startsWith('/')) return false;
+    if (/^\/\S*\//.test(head)) return true;             // /home/ghost, /usr/lib
+    if (/^\/\S+\.\w{1,6}(\s|$)/.test(head)) return true; // /etc/nginx.conf
+    return false;
+  }, []);
+
   const runCommand = useCallback((raw) => {
     const parts = String(raw || '').trim().split(/\s+/);
     const cmd = (parts[0] || '').toLowerCase();
@@ -1594,8 +1610,9 @@ export default function App({ version = '0.1.0' }) {
         return;
       }
       // Commands run even while a turn is streaming — /quit and /clear must
-      // always be reachable.
-      if (v.startsWith('/')) {
+      // always be reachable. A path is not a command: it goes to the agent
+      // exactly as typed (see looksLikePath above).
+      if (v.startsWith('/') && !looksLikePath(v)) {
         setDraft('');
         runCommand(v);
         return;
@@ -1636,7 +1653,7 @@ export default function App({ version = '0.1.0' }) {
       }
       agent.send(v, att ? { images: [att.dataUrl], imageName: att.name } : undefined);
     },
-    [agent, attachment, runCommand, showNotice, steerQueue.length],
+    [agent, attachment, runCommand, looksLikePath, showNotice, steerQueue.length],
   );
 
   // The steer queue drains itself: one queued message per finished run, in

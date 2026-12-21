@@ -16,6 +16,19 @@ import Layout from '../layouts/Layout.astro';
 
       <h1 class="text-2xl sm:text-3xl font-bold mb-2">Plans &amp; pricing</h1>
 
+      <!-- Christmas deal (owner 2026-12-21). The banner is filled from the live
+           catalog and stays hidden unless a price actually carries trialDays, so
+           the page can never advertise a free month that checkout would not
+           grant (§27, never promise a grant). Remove the trial from the catalog
+           and this banner disappears on its own — no second edit needed. -->
+      <section id="xmas-deal" class="mb-6 rounded-2xl border border-[#00ff41]/45 bg-[#00ff41]/[0.06] p-4 shadow-[0_0_40px_rgba(0,255,65,0.12)]" hidden>
+        <div class="flex flex-wrap items-center justify-between gap-x-3 gap-y-2">
+          <p class="text-sm font-extrabold text-[#e2e8f0]">🎄 <span id="xmas-deal-headline"></span></p>
+          <a id="xmas-deal-cta" href="#plan-grid" class="min-h-9 rounded-lg bg-[#00ff41] px-3 py-1.5 text-xs font-bold text-[#0a0a0f] hover:bg-[#22ff5e]">Claim the free month</a>
+        </div>
+        <p id="xmas-deal-copy" class="mt-1 text-xs leading-5 text-[#a7f3d0]"></p>
+      </section>
+
       <!-- First thing on the page (owner 2026-11-21: "advertise our 20-mcp
            servers list name top 1st" and "claude codex kiro omp qwen etc"). The
            server names are read live from /api/mcp/servers, which reads the same
@@ -229,6 +242,34 @@ import Layout from '../layouts/Layout.astro';
     // is one-time, say so plainly; otherwise every plan renews. This keeps
     // the copy true whether the server is serving the monthly catalog or an
     // older build that still lists one-time packs.
+    // The Christmas banner reads the catalog, never a hardcoded promise. A price
+    // with trialDays is a real Stripe trial (card collected at checkout, $0 first
+    // invoice), so the banner states exactly that and nothing more.
+    function showTrialDeal(plans) {
+      const box = document.getElementById('xmas-deal');
+      if (!box) return;
+      let plan = null;
+      let price = null;
+      (plans || []).forEach(function (p) {
+        if (plan) return;
+        const trial = (p.prices || []).find(function (pr) { return Number(pr.trialDays) > 0; });
+        if (trial) { plan = p; price = trial; }
+      });
+      if (!plan) { box.hidden = true; return; }
+      const days = Number(price.trialDays);
+      const headline = document.getElementById('xmas-deal-headline');
+      const copy = document.getElementById('xmas-deal-copy');
+      const cta = document.getElementById('xmas-deal-cta');
+      if (headline) headline.textContent = 'Christmas deal — your first month is free';
+      if (copy) {
+        copy.textContent = plan.name + ': $0 today and for your first ' + days + ' days. A card is required at '
+          + 'checkout to hold the account, then $' + (Number(price.amount) / 100).toFixed(2) + '/'
+          + (price.billingCycle === 'yearly' ? 'yr' : 'mo') + ' starts when the free month ends. Cancel any time.';
+      }
+      if (cta) cta.textContent = 'Claim the free month — ' + plan.name;
+      box.hidden = false;
+    }
+
     function setRenewClaim(plans) {
       const head = document.getElementById('renew-claim');
       const foot = document.getElementById('renew-claim-foot');
@@ -1665,6 +1706,7 @@ import Layout from '../layouts/Layout.astro';
           if (!plans.length) throw new Error('empty catalog');
           setRenewClaim(plans);
           setPriceRangeClaim(plans);
+          showTrialDeal(plans);
           _catalog = plans;
           grid.textContent = '';
           plans.forEach(function (plan, i) { grid.appendChild(planCard(plan, btc, i === FEATURED_INDEX, crypto)); });

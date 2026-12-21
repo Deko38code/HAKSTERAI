@@ -1,0 +1,652 @@
+---
+import Layout from '../../layouts/Layout.astro';
+// Payments & recharges — owner only (2026-12-21).
+//
+// Why: owner, 2026-12-21 ("need to build that other payment sys in admin next
+// to plans ... real live timestmped ... panel detailed and where i can click to
+// recharge").
+//
+// The two halves of the money were only ever visible in different places. What
+// Stripe collected lived in `payments`; a declined card existed only inside
+// `stripe_webhook_events`, so payment history looked healthy while a charge was
+// failing and there was nothing on screen to click to collect it. This page
+// reads both, plus Stripe's own open invoices, into one chronological ledger.
+//
+// Every timestamp is rendered from this box's clock: the API returns
+// `serverNow`, the page keeps the offset, and both the absolute time and the
+// relative age tick live. Owner-gated by the server's `requireOwner`; there is
+// no token in a URL. Nothing is collected until the owner confirms — the first
+// request is always a dry run (§10, §13).
+---
+
+<Layout title="Admin — Payments | haksterAi">
+  <style is:global>
+    .pm-wrap{max-width:1220px;margin:0 auto;padding:26px max(20px,env(safe-area-inset-left,0px)) 96px;color:#e2e8f0;}
+    .pm-head{display:flex;flex-wrap:wrap;align-items:flex-end;justify-content:space-between;gap:12px;}
+    .pm-eyebrow{font:600 10.5px/1 ui-monospace,SFMono-Regular,Menlo,monospace;letter-spacing:.16em;text-transform:uppercase;color:#64748b;margin:0 0 8px;}
+    .pm-title{font-size:clamp(23px,4vw,32px);font-weight:800;letter-spacing:-.02em;margin:0;}
+    .pm-sub{max-width:84ch;color:#94a3b8;font-size:12.5px;line-height:1.6;margin:8px 0 0;}
+    .pm-sub b{color:#e2e8f0;}
+    .pm-actions{display:flex;flex-wrap:wrap;gap:8px;}
+    .pm-btn{min-height:44px;display:inline-flex;align-items:center;justify-content:center;gap:7px;padding:10px 15px;border-radius:10px;border:1px solid #2a2a3d;background:#14141f;color:#e2e8f0;font:700 12.5px/1 ui-monospace,SFMono-Regular,Menlo,monospace;letter-spacing:.02em;cursor:pointer;text-decoration:none;}
+    .pm-btn:hover{border-color:#4b4b68;background:#1a1a28;}
+    .pm-btn:focus-visible{outline:2px solid #7c3aed;outline-offset:2px;}
+    .pm-btn.primary{background:#7c3aed;border-color:#7c3aed;color:#fff;}
+    .pm-btn.primary:hover{background:#8b4df0;}
+    .pm-btn.pay{background:#065f46;border-color:#059669;color:#d1fae5;}
+    .pm-btn.pay:hover{background:#047857;border-color:#10b981;}
+    .pm-btn[disabled]{opacity:.5;cursor:default;}
+    .pm-btn.sm{min-height:36px;padding:8px 12px;font-size:11.5px;border-radius:8px;gap:5px;}
+
+    .pm-clock{display:flex;flex-wrap:wrap;align-items:baseline;gap:6px 16px;margin-top:18px;}
+    .pm-clock b{font:800 20px/1.1 ui-monospace,SFMono-Regular,Menlo,monospace;color:#f1f5f9;font-variant-numeric:tabular-nums;letter-spacing:-.01em;}
+    .pm-clock span{font:600 10px/1.4 ui-monospace,monospace;letter-spacing:.11em;text-transform:uppercase;color:#64748b;}
+    .pm-live{display:inline-flex;align-items:center;gap:6px;font:700 10px/1 ui-monospace,monospace;letter-spacing:.1em;text-transform:uppercase;color:#4ade80;}
+    .pm-live i{width:7px;height:7px;border-radius:50%;background:#4ade80;box-shadow:0 0 0 0 rgba(74,222,128,.5);animation:pm-pulse 2s infinite;}
+    .pm-live.stale{color:#fbbf24;}
+    .pm-live.stale i{background:#fbbf24;animation:none;box-shadow:none;}
+    @keyframes pm-pulse{0%{box-shadow:0 0 0 0 rgba(74,222,128,.45)}70%{box-shadow:0 0 0 7px rgba(74,222,128,0)}100%{box-shadow:0 0 0 0 rgba(74,222,128,0)}}
+
+    .pm-stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,158px),1fr));gap:10px;margin-top:18px;}
+    .pm-stat{background:#111118;border:1px solid #1e1e2e;border-radius:12px;padding:13px 14px;min-width:0;}
+    .pm-stat b{display:block;font:800 24px/1.05 ui-monospace,SFMono-Regular,Menlo,monospace;color:#f1f5f9;font-variant-numeric:tabular-nums;overflow-wrap:anywhere;}
+    .pm-stat span{display:block;margin-top:6px;font:600 9.5px/1.35 ui-monospace,monospace;letter-spacing:.11em;text-transform:uppercase;color:#64748b;}
+    .pm-stat em{display:block;margin-top:4px;font:500 10.5px/1.4 ui-monospace,monospace;color:#64748b;font-style:normal;}
+    .pm-stat.good b{color:#4ade80;}
+    .pm-stat.warn b{color:#fbbf24;}
+    .pm-stat.bad b{color:#fb7185;}
+
+    .pm-meta{font:500 11.5px/1.6 ui-monospace,monospace;color:#64748b;margin:20px 0 0;}
+    .pm-meta.bad{color:#fb7185;}
+    .pm-meta.good{color:#4ade80;}
+    .pm-h2{margin:30px 0 4px;font:700 13px/1.2 ui-monospace,monospace;letter-spacing:.1em;text-transform:uppercase;color:#94a3b8;}
+    .pm-h2 em{font-style:normal;color:#64748b;letter-spacing:0;text-transform:none;font-weight:500;}
+    .pm-note{margin:6px 0 0;color:#64748b;font:500 11.5px/1.6 ui-monospace,monospace;}
+
+    .pm-open{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,330px),1fr));gap:12px;margin-top:12px;}
+    .pm-inv{background:#0e0e16;border:1px solid #2a2a3d;border-radius:14px;padding:15px 16px;min-width:0;display:flex;flex-direction:column;gap:10px;}
+    .pm-inv.hot{border-color:#7f1d1d;background:#150b0d;}
+    .pm-inv-top{display:flex;flex-wrap:wrap;align-items:flex-start;justify-content:space-between;gap:8px;}
+    .pm-amt{font:800 27px/1 ui-monospace,SFMono-Regular,Menlo,monospace;color:#f1f5f9;font-variant-numeric:tabular-nums;}
+    .pm-amt small{display:block;margin-top:5px;font:600 10px/1.3 ui-monospace,monospace;letter-spacing:.1em;text-transform:uppercase;color:#64748b;}
+    .pm-mail{font:700 12.5px/1.4 ui-monospace,SFMono-Regular,Menlo,monospace;color:#e2e8f0;overflow-wrap:anywhere;}
+    .pm-kv{display:grid;grid-template-columns:auto minmax(0,1fr);gap:4px 12px;font:500 11.5px/1.5 ui-monospace,monospace;color:#94a3b8;}
+    .pm-kv dt{color:#64748b;}
+    .pm-kv dd{margin:0;color:#cbd5e1;overflow-wrap:anywhere;text-align:right;}
+    .pm-kv dd b{color:#f1f5f9;font-weight:700;}
+    .pm-kv dd.rel{color:#94a3b8;}
+    .pm-chips{display:flex;flex-wrap:wrap;gap:5px;}
+    .pm-chip{font:600 9.5px/1 ui-monospace,monospace;letter-spacing:.05em;padding:5px 7px;border-radius:5px;background:#171722;border:1px solid #262636;color:#94a3b8;white-space:nowrap;max-width:100%;overflow-wrap:anywhere;}
+    .pm-chip.ok{background:#052e16;border-color:#166534;color:#86efac;}
+    .pm-chip.warn{background:#3b2f05;border-color:#854d0e;color:#fcd34d;}
+    .pm-chip.bad{background:#3f0a12;border-color:#7f1d1d;color:#fda4af;}
+    .pm-chip.plan{background:#2e1065;border-color:#4c1d95;color:#c4b5fd;}
+    .pm-inv-act{display:flex;flex-wrap:wrap;gap:7px;margin-top:2px;}
+    .pm-inv-act .pm-btn{flex:1 1 130px;}
+    .pm-result{font:500 11.5px/1.55 ui-monospace,monospace;padding:9px 11px;border-radius:9px;background:#0b0b12;border:1px solid #262636;color:#cbd5e1;overflow-wrap:anywhere;}
+    .pm-result.ok{border-color:#166534;background:#04170d;color:#86efac;}
+    .pm-result.bad{border-color:#7f1d1d;background:#170709;color:#fda4af;}
+    .pm-result:empty{display:none;}
+
+    .pm-list{display:flex;flex-direction:column;gap:7px;margin-top:12px;}
+    .pm-row{display:grid;grid-template-columns:minmax(0,1.35fr) minmax(0,1.5fr) minmax(0,.9fr) minmax(0,1.5fr);gap:6px 14px;align-items:center;background:#0e0e16;border:1px solid #1b1b28;border-radius:10px;padding:11px 13px;min-width:0;}
+    .pm-row.fail{border-color:#5c1a24;background:#120a0c;}
+    .pm-row.good{border-color:#14532d;background:#08120c;}
+    .pm-cell{min-width:0;overflow-wrap:anywhere;}
+    .pm-when{font:500 11px/1.5 ui-monospace,monospace;color:#94a3b8;}
+    .pm-when b{display:block;color:#e2e8f0;font:700 12px/1.4 ui-monospace,monospace;}
+    .pm-when em{font-style:normal;color:#64748b;font-size:10.5px;}
+    .pm-who{font:700 12.5px/1.35 ui-monospace,SFMono-Regular,Menlo,monospace;color:#f1f5f9;}
+    .pm-who small{display:block;font:500 10.5px/1.45 ui-monospace,monospace;color:#64748b;margin-top:3px;}
+    .pm-amt-sm{font:800 14px/1.2 ui-monospace,SFMono-Regular,Menlo,monospace;color:#f1f5f9;font-variant-numeric:tabular-nums;}
+    .pm-amt-sm.neg{color:#fb7185;}
+    .pm-amt-sm.pos{color:#4ade80;}
+    .pm-empty{padding:24px 4px;color:#94a3b8;font-size:13px;line-height:1.6;}
+    .pm-empty b{color:#e2e8f0;}
+    .pm-foot{margin-top:30px;padding-top:16px;border-top:1px solid #1b1b28;color:#64748b;font:500 11.5px/1.65 ui-monospace,monospace;}
+    .pm-foot a{color:#a78bfa;}
+    .pm-foot code{color:#cbd5e1;}
+    @media (max-width:900px){.pm-row{grid-template-columns:1fr;}.pm-head{align-items:stretch;}.pm-actions .pm-btn{flex:1 1 150px;}}
+    @media (max-width:480px){.pm-wrap{padding-left:18px;padding-right:18px;}.pm-btn.sm{min-height:42px;font-size:12px;}}
+  </style>
+
+  <div class="pm-wrap">
+    <header class="pm-head">
+      <div>
+        <p class="pm-eyebrow">Owner only · money in</p>
+        <h1 class="pm-title">Payments &amp; recharges</h1>
+        <p class="pm-sub">
+          Every charge this box recorded, every decline Stripe reported, every invoice still open, and a
+          <b>paid-through counter</b> per account — paid off until which date, on which payment, and whether a
+          charge is due yet. A failed charge has no receipt row of its own, so it is read from the webhook
+          log; an open invoice is read live from Stripe. Read-only until you press <b>Recharge now</b> or
+          <b>Mark paid</b> on an invoice and confirm it.
+        </p>
+      </div>
+      <div class="pm-actions">
+        <button type="button" class="pm-btn primary" id="pm-refresh">↻ Refresh</button>
+        <a class="pm-btn" href="/admin/billing">🧾 Cards &amp; renewals</a>
+      </div>
+    </header>
+
+    <div class="pm-clock">
+      <div><b id="pm-clock-utc">—</b> <span>UTC · this box's clock</span></div>
+      <div><b id="pm-clock-local">—</b> <span>your local time</span></div>
+      <span class="pm-live" id="pm-live"><i></i><span id="pm-live-text">live</span></span>
+    </div>
+
+    <section class="pm-stats" aria-label="Payment totals">
+      <div class="pm-stat good" id="pm-t-collected-wrap">
+        <b id="pm-t-collected">—</b><span>Collected, all time</span><em id="pm-t-collected-n">—</em>
+      </div>
+      <div class="pm-stat bad" id="pm-t-failed-wrap">
+        <b id="pm-t-failed">—</b><span>Declined attempts</span><em id="pm-t-failed-n">—</em>
+      </div>
+      <div class="pm-stat warn" id="pm-t-open-wrap">
+        <b id="pm-t-open">—</b><span>Open invoices</span><em id="pm-t-open-n">—</em>
+      </div>
+      <div class="pm-stat" id="pm-t-next-wrap">
+        <b id="pm-t-next">—</b><span>Next auto-retry</span><em id="pm-t-next-at">—</em>
+      </div>
+      <div class="pm-stat"><b id="pm-t-last">—</b><span>Last payment</span><em id="pm-t-last-at">—</em></div>
+      <div class="pm-stat" id="pm-t-covered-wrap"><b id="pm-t-covered">—</b><span>Paid through now</span><em id="pm-t-covered-n">—</em></div>
+    </section>
+
+    <p class="pm-meta" id="pm-meta">Waiting for the first read…</p>
+
+    <h2 class="pm-h2">Paid-through counter <em>— who is paid off, and until when</em></h2>
+    <p class="pm-note" id="pm-cov-note">Each account is paid off until the date shown. No charge is due before it, and the charge button refuses one.</p>
+    <div class="pm-list" id="pm-coverage" aria-live="polite">
+      <p class="pm-empty">Loading…</p>
+    </div>
+
+    <h2 class="pm-h2">Open invoices <em>— click Recharge to collect now</em></h2>
+    <p class="pm-note" id="pm-open-note">Stripe retries these on its own schedule; the retry times below are Stripe's.</p>
+    <div class="pm-open" id="pm-open" aria-live="polite">
+      <p class="pm-empty">Loading…</p>
+    </div>
+
+    <h2 class="pm-h2">Payment attempts <em>— every charge and decline, newest first</em></h2>
+    <div class="pm-list" id="pm-attempts" aria-live="polite">
+      <p class="pm-empty">Loading…</p>
+    </div>
+
+    <p class="pm-foot">
+      A decline is recorded here the moment Stripe reports it; the receipt row only appears once money
+      actually moved, which is why the same charge can appear twice — once declined, once collected.
+      A row marked <code>duplicate</code> is a receipt double and is excluded from the totals.
+      <br><br>
+      <b>Recharge now</b> pays the invoice Stripe already raised, with the card Stripe would use, so it is
+      collected exactly once and never becomes a parallel charge. <b>Mark paid · stop retries</b> is the
+      opposite: it moves no money — it tells Stripe an invoice the account has already paid for was
+      collected, so its automatic retry stops and the account stays paid off until the date in the counter.
+      The charge endpoint refuses a new charge while the counter is still in the future.
+      See <a href="/admin/billing">Cards &amp; renewals</a> for the subscription mirror.
+    </p>
+  </div>
+
+  <script>
+    (function () {
+      var token = '';
+      try { token = localStorage.getItem('hakster_google_token') || localStorage.getItem('hakster_api_key') || ''; } catch (e) {}
+
+      var $ = function (id) { return document.getElementById(id); };
+      var openEl = $('pm-open');
+      var covEl = $('pm-coverage');
+      var attEl = $('pm-attempts');
+      var metaEl = $('pm-meta');
+      var liveEl = $('pm-live');
+      var liveTextEl = $('pm-live-text');
+
+      var skewMs = 0;            // server clock minus browser clock
+      var lastReadMs = 0;        // browser time of the last successful read
+      var inflight = false;
+      var busyInvoice = null;
+
+      function esc(s) {
+        return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) {
+          return ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c];
+        });
+      }
+      function num(n) { return n == null || isNaN(n) ? '—' : Number(n).toLocaleString('en-US'); }
+      function money(cents, currency) {
+        if (cents == null || isNaN(cents)) return '—';
+        var cur = String(currency || 'usd').toUpperCase();
+        try {
+          return new Intl.NumberFormat('en-US', { style: 'currency', currency: cur }).format(Number(cents) / 100);
+        } catch (e) { return (Number(cents) / 100).toFixed(2) + ' ' + cur; }
+      }
+      function pad(n) { return n < 10 ? '0' + n : String(n); }
+      function serverNowMs() { return Date.now() + skewMs; }
+      function absUTC(ms) {
+        if (!ms) return '—';
+        var d = new Date(ms);
+        if (isNaN(d.getTime())) return '—';
+        return d.getUTCFullYear() + '-' + pad(d.getUTCMonth() + 1) + '-' + pad(d.getUTCDate()) + ' '
+          + pad(d.getUTCHours()) + ':' + pad(d.getUTCMinutes()) + ':' + pad(d.getUTCSeconds()) + ' UTC';
+      }
+      function absLocal(ms) {
+        if (!ms) return '—';
+        var d = new Date(ms);
+        if (isNaN(d.getTime())) return '—';
+        return d.toLocaleString('en-US', { month: 'short', day: 'numeric', year: 'numeric', hour: '2-digit', minute: '2-digit' });
+      }
+      // Relative age against the server clock, so a wrong browser clock cannot
+      // make a charge look older or newer than it is.
+      function rel(ms) {
+        if (!ms) return '—';
+        var d = Math.round((serverNowMs() - ms) / 1000);
+        var future = d < 0; d = Math.abs(d);
+        var out;
+        if (d < 60) out = d + 's';
+        else if (d < 3600) out = Math.floor(d / 60) + 'm ' + (d % 60) + 's';
+        else if (d < 86400) out = Math.floor(d / 3600) + 'h ' + Math.floor((d % 3600) / 60) + 'm';
+        else out = Math.floor(d / 86400) + 'd ' + Math.floor((d % 86400) / 3600) + 'h';
+        return future ? 'in ' + out : out + ' ago';
+      }
+
+      // Countdown to a future server-clock instant: the paid-through date is a
+      // duration the owner reasons about ("29d 4h left"), not just a timestamp.
+      function until(ms) {
+        if (!ms) return '—';
+        var d = Math.round((ms - serverNowMs()) / 1000);
+        if (d <= 0) return 'due now';
+        var out;
+        if (d < 60) out = d + 's';
+        else if (d < 3600) out = Math.floor(d / 60) + 'm';
+        else if (d < 86400) out = Math.floor(d / 3600) + 'h ' + Math.floor((d % 3600) / 60) + 'm';
+        else out = Math.floor(d / 86400) + 'd ' + Math.floor((d % 86400) / 3600) + 'h';
+        return 'in ' + out;
+      }
+
+      function covChip(a) {
+        var cls = a.status === 'paid' ? 'ok' : a.status === 'due-soon' ? 'warn'
+          : a.status === 'overdue' ? 'bad' : '';
+        var label = a.status === 'paid' ? 'paid through'
+          : a.status === 'due-soon' ? 'due soon'
+          : a.status === 'overdue' ? 'overdue' : 'no payment';
+        return '<span class="pm-chip ' + cls + '">' + esc(label) + '</span>';
+      }
+
+      // Who is paid off, on what payment, and until when. Sorted by urgency so
+      // an overdue account is never buried under a paid one.
+      function renderCoverage(cov) {
+        // `cov` missing means the running server predates this endpoint — say
+        // so instead of claiming there are no payments.
+        if (!cov) {
+          covEl.innerHTML = '<p class="pm-empty"><b>Counter is not on the running server yet.</b> '
+            + 'The page is built; the process needs the new code (§45) — it applies in the next idle window.</p>';
+          return;
+        }
+        var list = cov.accounts || [];
+        if (!list.length) {
+          covEl.innerHTML = '<p class="pm-empty"><b>No payments on record yet.</b> The counter fills the moment a charge is collected.</p>';
+          return;
+        }
+        var rank = { overdue: 0, 'due-soon': 1, paid: 2, 'no-coverage': 3 };
+        list = list.slice().sort(function (a, b) {
+          var d = (rank[a.status] != null ? rank[a.status] : 9) - (rank[b.status] != null ? rank[b.status] : 9);
+          if (d) return d;
+          return (b.paidThrough || 0) - (a.paidThrough || 0);
+        });
+        var html = '';
+        list.slice(0, 60).forEach(function (a) {
+          var cls = a.status === 'paid' ? 'good' : a.status === 'overdue' ? 'fail' : '';
+          html += '<div class="pm-row ' + cls + '">'
+            + '<div class="pm-cell pm-who">' + esc(a.email || a.username || ('user ' + String(a.userId).slice(0, 8)))
+            + '<small>' + esc(a.plan || '—') + (a.subscriptionStatus ? ' · sub ' + esc(a.subscriptionStatus) : '') + '</small>'
+            + '<div class="pm-chips">'
+            + (a.source ? '<span class="pm-chip">' + esc(a.source) + '</span>' : '')
+            + (a.cancelAtPeriodEnd ? '<span class="pm-chip warn">cancels at period end</span>' : '')
+            + '</div></div>'
+            + '<div class="pm-cell pm-when">'
+            + (a.paidThrough
+                ? '<b>' + esc(absUTC(a.paidThrough * 1000)) + '</b><em class="until" data-until="' + a.paidThrough + '">' + esc(until(a.paidThrough * 1000)) + '</em>'
+                : '<b>—</b><em>no coverage</em>')
+            + '<em>' + esc(a.status === 'overdue' ? 'paid-through passed — next cycle is due' : 'next charge becomes due here') + '</em></div>'
+            + '<div class="pm-cell"><div class="pm-amt-sm ' + (a.status === 'overdue' ? 'neg' : 'pos') + '">'
+            + esc(a.lastPaymentAt ? money(a.lastAmountCents, a.lastCurrency) : '—') + '</div>'
+            + '<div class="pm-chips">' + (a.lastPaymentAt ? '<span class="pm-chip">' + esc(rel(a.lastPaymentAt * 1000)) + '</span>' : '<span class="pm-chip">never paid</span>') + '</div></div>'
+            + '<div class="pm-cell"><div class="pm-chips">' + covChip(a) + '</div>'
+            + (a.lastInvoiceId ? '<span class="pm-when"><em>' + esc(String(a.lastInvoiceId).slice(0, 30)) + '</em></span>' : '')
+            + '</div></div>';
+        });
+        covEl.innerHTML = html;
+      }
+
+      function statusChip(a) {
+        var cls = a.status === 'failed' ? 'bad'
+          : (a.status === 'completed' || a.status === 'recharged' || a.status === 'settled') ? 'ok'
+          : a.status === 'duplicate' ? 'warn' : '';
+        var label = a.status === 'recharged' ? 'owner recharge'
+          : a.status === 'settled' ? 'settled — no charge' : a.status;
+        return '<span class="pm-chip ' + cls + '">' + esc(label) + '</span>';
+      }
+
+      function renderOpen(list) {
+        if (!list || !list.length) {
+          openEl.innerHTML = '<p class="pm-empty"><b>Nothing open.</b> Every invoice Stripe raised has been collected. A card that declines later will appear here with its own Recharge button.</p>';
+          $('pm-open-note').textContent = 'Nothing is waiting to be collected.';
+          return;
+        }
+        $('pm-open-note').textContent = 'Stripe retries these on its own schedule; the retry times below are Stripe\'s. Recharge collects now instead of waiting.';
+        var html = '';
+        list.forEach(function (inv) {
+          var tried = inv.attemptCount || 0;
+          html += '<div class="pm-inv' + (tried >= 2 ? ' hot' : '') + '" data-invoice="' + esc(inv.id) + '">'
+            + '<div class="pm-inv-top">'
+            + '<div><div class="pm-amt">' + esc(money(inv.amountCents, inv.currency)) + '<small>amount due</small></div></div>'
+            + '<div class="pm-chips">'
+            + '<span class="pm-chip bad">open</span>'
+            + (tried ? '<span class="pm-chip warn">' + num(tried) + ' attempt' + (tried === 1 ? '' : 's') + '</span>' : '<span class="pm-chip warn">no attempt yet</span>')
+            + (inv.hasCard ? '' : '<span class="pm-chip bad">no card on file</span>')
+            + (inv.coveredByPayment ? '<span class="pm-chip ok">already paid through</span>' : '')
+            + (inv.hasCard && !inv.canRecharge && inv.coveredByPayment
+                ? '<span class="pm-chip warn" title="the payment on record already reaches this invoice\u2019s period">covered \u00b7 not charged again</span>' : '')
+            + '</div></div>'
+            + '<div class="pm-mail">' + esc(inv.email || ('customer ' + (inv.customerId || '—'))) + '</div>'
+            + '<dl class="pm-kv">'
+            + '<dt>Raised</dt><dd><b>' + esc(absUTC(inv.created)) + '</b><br><span class="rel" data-at="' + (inv.created || 0) + '">' + esc(rel((inv.created || 0) * 1000)) + '</span></dd>'
+            + '<dt>Auto-retry</dt><dd>' + (inv.nextAttempt
+                ? '<b>' + esc(absUTC(inv.nextAttempt * 1000)) + '</b><br><span class="rel" data-at="' + inv.nextAttempt + '">' + esc(rel(inv.nextAttempt * 1000)) + '</span>'
+                : '<span style="color:#94a3b8">none scheduled</span>') + '</dd>'
+            + '<dt>Card</dt><dd>' + esc(inv.card || (inv.hasCard ? 'on file (details unreadable)' : 'none')) + '</dd>'
+            + (inv.accountPaidThrough
+                ? '<dt>Paid through</dt><dd><b>' + esc(inv.accountPaidThrough) + '</b></dd>' : '')
+            + '<dt>Invoice</dt><dd>' + esc(inv.id) + '</dd>'
+            + '</dl>'
+            + '<div class="pm-inv-act">'
+            + '<button type="button" class="pm-btn pay pm-recharge" data-invoice="' + esc(inv.id) + '"'
+            + (inv.canRecharge ? '' : ' disabled')
+            + ' title="' + esc(inv.hasCard
+                ? (inv.coveredByPayment ? 'this invoice is already covered by the payment on record — charging it would collect twice' : 'not rechargeable')
+                : 'no card on file for this customer') + '"'
+            + '>💳 Recharge now</button>'
+            + (inv.coveredByPayment
+                ? '<button type="button" class="pm-btn pm-settle" data-invoice="' + esc(inv.id) + '">⏹ Mark paid · stop retries</button>'
+                : '')
+            + '</div>'
+            + '<div class="pm-result" id="pm-res-' + esc(inv.id) + '"></div>'
+            + '</div>';
+        });
+        openEl.innerHTML = html;
+      }
+
+      function renderAttempts(list) {
+        if (!list || !list.length) {
+          attEl.innerHTML = '<p class="pm-empty"><b>No payments yet.</b> Nothing has been collected and nothing has been declined on this box.</p>';
+          return;
+        }
+        var html = '';
+        list.slice(0, 60).forEach(function (a) {
+          var cls = a.status === 'failed' ? 'fail'
+            : (a.status === 'completed' || a.status === 'recharged' || a.status === 'settled') ? 'good' : '';
+          var sign = (a.status === 'failed') ? 'neg'
+            : (a.status === 'completed' || a.status === 'recharged' || a.status === 'settled') ? 'pos' : '';
+          var amount = money(a.amountCents, a.currency);
+          var row = '<div class="pm-row ' + cls + '">'
+            + '<div class="pm-cell pm-when"><b>' + esc(absUTC(a.atEpoch ? a.atEpoch * 1000 : 0)) + '</b>'
+            + '<em class="rel" data-at="' + (a.atEpoch || 0) + '">' + esc(rel(a.atEpoch ? a.atEpoch * 1000 : 0)) + '</em>'
+            + '<em>' + esc(absLocal(a.atEpoch ? a.atEpoch * 1000 : 0)) + ' local</em></div>'
+            + '<div class="pm-cell pm-who">' + esc(a.email || (a.userId ? 'user ' + String(a.userId).slice(0, 8) : 'unattributed'))
+            + '<small>' + esc(a.note || a.kind || '') + '</small>'
+            + '<div class="pm-chips"><span class="pm-chip plan">' + esc(a.plan || '—') + '</span>'
+            + '<span class="pm-chip">' + esc(a.method || a.source) + '</span>'
+            + (a.providerId ? '<span class="pm-chip">' + esc(String(a.providerId).slice(0, 26)) + '</span>' : '')
+            + '</div></div>'
+            + '<div class="pm-cell"><div class="pm-amt-sm ' + sign + '">' + (a.status === 'failed' ? '−' : '') + esc(amount) + '</div>'
+            + '<div class="pm-chips">' + statusChip(a) + '</div></div>'
+            + '<div class="pm-cell">' + (a.rechargeInvoiceId && a.status === 'failed'
+                ? '<button type="button" class="pm-btn sm pm-recharge" data-invoice="' + esc(a.rechargeInvoiceId) + '">💳 Recharge</button>'
+                : '<span class="pm-when"><em>' + esc(a.kind || '') + '</em></span>')
+            + '</div></div>';
+          html += row;
+        });
+        attEl.innerHTML = html;
+      }
+
+      function renderStats(d) {
+        var t = d.totals || {};
+        $('pm-t-collected').textContent = money(t.collectedCents, t.currency);
+        $('pm-t-collected-n').textContent = num(t.collectedCount) + ' payment' + (t.collectedCount === 1 ? '' : 's') + ' recorded';
+        $('pm-t-failed').textContent = num(t.failedCount);
+        $('pm-t-failed-n').textContent = t.failedCount ? money(t.failedCents, t.currency) + ' never collected' : 'no decline on record';
+        $('pm-t-open').textContent = num(t.openCount);
+        $('pm-t-open-n').textContent = t.openCount ? money(t.openCents, t.currency) + ' waiting' : 'nothing waiting';
+        $('pm-t-open-wrap').className = 'pm-stat' + (t.openCount ? ' warn' : ' good');
+        $('pm-t-failed-wrap').className = 'pm-stat' + (t.failedCount ? ' bad' : ' good');
+        $('pm-t-next').textContent = t.nextAttemptEpoch ? rel(t.nextAttemptEpoch * 1000) : '—';
+        $('pm-t-next-at').textContent = t.nextAttemptAt ? absUTC(t.nextAttemptEpoch * 1000) : 'no retry scheduled';
+        $('pm-t-last').textContent = t.lastPaymentAt ? rel(new Date(t.lastPaymentAt).getTime()) : 'never';
+        $('pm-t-last-at').textContent = t.lastPaymentAt ? absUTC(new Date(t.lastPaymentAt).getTime()) : 'no payment on record';
+        var c = (d.coverage && d.coverage.counts) || null;
+        if (c) {
+          $('pm-t-covered').textContent = num(c.paid);
+          $('pm-t-covered-n').textContent = c.overdue
+            ? num(c.overdue) + ' overdue · ' + num(c.dueSoon) + ' due soon'
+            : (c.dueSoon ? num(c.dueSoon) + ' due soon' : 'nothing overdue');
+          $('pm-t-covered-wrap').className = 'pm-stat' + (c.overdue ? ' bad' : c.paid ? ' good' : '');
+        }
+      }
+
+      function tick() {
+        $('pm-clock-utc').textContent = absUTC(serverNowMs());
+        $('pm-clock-local').textContent = absLocal(serverNowMs());
+        var rels = document.querySelectorAll('.rel');
+        for (var i = 0; i < rels.length; i++) {
+          var at = Number(rels[i].getAttribute('data-at') || 0);
+          if (at) rels[i].textContent = rel(at * 1000);
+        }
+        var untils = document.querySelectorAll('.until');
+        for (var j = 0; j < untils.length; j++) {
+          var u = Number(untils[j].getAttribute('data-until') || 0);
+          if (u) untils[j].textContent = until(u * 1000);
+        }
+        if (lastReadMs) {
+          var ageS = Math.max(0, Math.round((Date.now() - lastReadMs) / 1000));
+          var stale = ageS > 60;
+          liveEl.className = 'pm-live' + (stale ? ' stale' : '');
+          liveTextEl.textContent = stale ? ('last read ' + ageS + 's ago — retrying') : ('live · read ' + ageS + 's ago');
+        }
+      }
+
+      async function load() {
+        if (inflight) return;
+        if (!token) {
+          metaEl.className = 'pm-meta bad';
+          metaEl.textContent = 'owner sign-in required';
+          openEl.innerHTML = '<p class="pm-empty">Sign in with the owner account to read payments.</p>';
+          attEl.innerHTML = '<p class="pm-empty">Owner sign-in required.</p>';
+          return;
+        }
+        inflight = true;
+        try {
+          var r = await fetch('/api/admin/payments/ledger', { headers: { 'x-api-key': token }, cache: 'no-store' });
+          if (r.status === 401 || r.status === 403) {
+            metaEl.className = 'pm-meta bad';
+            metaEl.textContent = 'owner sign-in required';
+            openEl.innerHTML = '<p class="pm-empty">This area is owner-only.</p>';
+            attEl.innerHTML = '<p class="pm-empty">This area is owner-only.</p>';
+            return;
+          }
+          if (r.status === 404) {
+            metaEl.className = 'pm-meta bad';
+            metaEl.textContent = 'not live on this running server yet — restart pending (§45)';
+            openEl.innerHTML = '<p class="pm-empty"><b>NOT LIVE</b> · /api/admin/payments/ledger is not on the running server. The page is built; the process needs the new code.</p>';
+            attEl.innerHTML = '<p class="pm-empty">Pending the same restart.</p>';
+            return;
+          }
+          var d = await r.json().catch(function () { return {}; });
+          if (!r.ok) throw new Error(d.error || ('HTTP ' + r.status));
+          if (d.serverNow) skewMs = (Number(d.serverNow) * 1000) - Date.now();
+          lastReadMs = Date.now();
+          renderCoverage(d.coverage);
+          renderOpen(d.openInvoices);
+          renderAttempts(d.attempts);
+          renderStats(d);
+          var bits = ['read ' + absUTC(Date.now() + skewMs)];
+          if (d.stripeError) bits.push('Stripe read failed: ' + d.stripeError);
+          else bits.push('Stripe read ok');
+          if (d.ledgerError) bits.push('ledger note: ' + d.ledgerError);
+          metaEl.className = 'pm-meta' + (d.stripeError ? ' bad' : '');
+          metaEl.textContent = bits.join(' · ');
+          liveEl.className = 'pm-live';
+          tick();
+        } catch (e) {
+          metaEl.className = 'pm-meta bad';
+          metaEl.textContent = 'unavailable — ' + ((e && e.message) || 'unknown error');
+          if (!lastReadMs) {
+            openEl.innerHTML = '<p class="pm-empty">Payments could not be read.</p>';
+            attEl.innerHTML = '<p class="pm-empty">Payments could not be read.</p>';
+          }
+        } finally {
+          inflight = false;
+        }
+      }
+
+      function say(invoiceId, cls, text) {
+        var box = document.getElementById('pm-res-' + invoiceId);
+        if (box) { box.className = 'pm-result ' + cls; box.textContent = text; }
+        else { metaEl.className = 'pm-meta ' + (cls === 'bad' ? 'bad' : cls === 'ok' ? 'good' : ''); metaEl.textContent = text; }
+      }
+
+      // Recharge an open invoice. The first call is always a dry run so the
+      // owner confirms against the real card and the real amount; only the
+      // second call, with `confirm: true`, can move money (§10, §13).
+      async function recharge(invoiceId, btn) {
+        if (!token) { metaEl.className = 'pm-meta bad'; metaEl.textContent = 'owner sign-in required'; return; }
+        if (busyInvoice) return;
+        busyInvoice = invoiceId;
+        if (btn) btn.disabled = true;
+        say(invoiceId, '', 'Checking the card on Stripe (no charge yet)…');
+        try {
+          var r = await fetch('/api/admin/payments/retry', {
+            method: 'POST',
+            headers: { 'content-type': 'application/json', 'x-api-key': token },
+            cache: 'no-store',
+            body: JSON.stringify({ invoiceId: invoiceId })
+          });
+          if (r.status === 404) { say(invoiceId, 'bad', '/api/admin/payments/retry is not on the running server yet (restart pending, §45)'); return; }
+          var d = await r.json().catch(function () { return {}; });
+          if (!r.ok) { say(invoiceId, 'bad', d.error || ('HTTP ' + r.status)); return; }
+
+          var go = window.confirm(
+            'Recharge invoice ' + invoiceId + '\n\n'
+            + 'Account: ' + (d.email || 'unknown') + '\n'
+            + 'Amount: ' + money(d.amountCents, d.currency) + '\n'
+            + 'Card: ' + (d.card || (d.hasCard ? 'on file (details unreadable)' : 'NONE on file')) + '\n'
+            + 'Attempts so far: ' + (d.attemptCount || 0) + '\n'
+            + 'Paid through: ' + ((d.coverage && d.coverage.paidThroughIso) ? d.coverage.paidThroughIso : 'no coverage on record') + '\n\n'
+            + 'This charges the card now. Continue?'
+          );
+          if (!go) { say(invoiceId, '', 'Nothing charged — you cancelled the confirmation.'); return; }
+
+          say(invoiceId, '', 'Charging ' + money(d.amountCents, d.currency) + '…');
+          var w = await fetch('/api/admin/payments/retry', {
+            method: 'POST',
+            headers: { 'content-type': 'application/json', 'x-api-key': token },
+            cache: 'no-store',
+            body: JSON.stringify({
+              invoiceId: invoiceId,
+              confirm: true,
+              idempotencyKey: 'recharge-' + invoiceId + '-' + Date.now() + '-' + Math.random().toString(36).slice(2, 8)
+            })
+          });
+          var wd = await w.json().catch(function () { return {}; });
+          if (w.status === 402) {
+            say(invoiceId, 'bad', 'Declined — ' + (wd.detail || 'the card was refused') + '. The invoice stays open; nothing was collected.');
+            await load();
+            return;
+          }
+          if (!w.ok) { say(invoiceId, 'bad', 'Recharge failed: ' + (wd.error || ('HTTP ' + w.status))); return; }
+          say(invoiceId, 'ok', 'Collected ' + money(wd.amountCents, wd.currency) + ' · ' + (wd.card || 'card on file')
+            + ' · invoice ' + (wd.invoiceId || invoiceId) + ' is ' + (wd.status || 'paid')
+            + ' · ' + absUTC(Date.now() + skewMs));
+          await load();
+        } catch (e) {
+          say(invoiceId, 'bad', 'Recharge failed: ' + ((e && e.message) || 'unknown error'));
+        } finally {
+          busyInvoice = null;
+          if (btn) btn.disabled = false;
+        }
+      }
+
+      // Mark an invoice the customer has ALREADY paid for as collected, so
+      // Stripe stops retrying it. No card is charged — the dry run says so
+      // before anything changes (§10, §13).
+      async function settle(invoiceId, btn) {
+        if (!token) { metaEl.className = 'pm-meta bad'; metaEl.textContent = 'owner sign-in required'; return; }
+        if (busyInvoice) return;
+        busyInvoice = invoiceId;
+        if (btn) btn.disabled = true;
+        say(invoiceId, '', 'Checking what settling this invoice would do (no charge)…');
+        try {
+          var r = await fetch('/api/admin/payments/settle-invoice', {
+            method: 'POST',
+            headers: { 'content-type': 'application/json', 'x-api-key': token },
+            cache: 'no-store',
+            body: JSON.stringify({ invoiceId: invoiceId })
+          });
+          if (r.status === 404) { say(invoiceId, 'bad', '/api/admin/payments/settle-invoice is not on the running server yet (restart pending, §45)'); return; }
+          var d = await r.json().catch(function () { return {}; });
+          if (!r.ok) { say(invoiceId, 'bad', d.error || ('HTTP ' + r.status)); return; }
+          var go = window.confirm(
+            'Mark invoice ' + invoiceId + ' as paid?\n\n'
+            + 'Account: ' + (d.email || 'unknown') + '\n'
+            + 'Amount: ' + money(d.amountCents, d.currency) + '\n'
+            + 'Invoice period: ' + (d.periodStart || '?') + ' → ' + (d.periodEnd || '?') + '\n'
+            + 'Coverage: ' + ((d.coverage && d.coverage.paidThroughIso) ? 'paid through ' + d.coverage.paidThroughIso : 'none on record') + '\n\n'
+            + (d.warning ? 'WARNING: ' + d.warning + '\n\n' : '')
+            + 'This does NOT charge a card. It tells Stripe the invoice was collected so its automatic retry stops. Continue?'
+          );
+          if (!go) { say(invoiceId, '', 'Nothing changed — you cancelled.'); return; }
+          say(invoiceId, '', 'Marking paid…');
+          var w = await fetch('/api/admin/payments/settle-invoice', {
+            method: 'POST',
+            headers: { 'content-type': 'application/json', 'x-api-key': token },
+            cache: 'no-store',
+            body: JSON.stringify({ invoiceId: invoiceId, confirm: true })
+          });
+          var wd = await w.json().catch(function () { return {}; });
+          if (!w.ok) { say(invoiceId, 'bad', 'Could not settle: ' + (wd.error || ('HTTP ' + w.status))); return; }
+          say(invoiceId, 'ok', 'Stripe will stop retrying ' + (wd.invoiceId || invoiceId) + ' · status ' + (wd.status || 'paid')
+            + ((wd.coverage && wd.coverage.paidThroughIso) ? ' · account paid through ' + wd.coverage.paidThroughIso : '')
+            + ' · ' + absUTC(Date.now() + skewMs));
+          await load();
+        } catch (e) {
+          say(invoiceId, 'bad', 'Settle failed: ' + ((e && e.message) || 'unknown error'));
+        } finally {
+          busyInvoice = null;
+          if (btn) btn.disabled = false;
+        }
+      }
+
+      // Delegated, so the buttons work on cards rendered after the first read.
+      document.addEventListener('click', function (ev) {
+        var target = ev.target && ev.target.closest ? ev.target : null;
+        if (!target || !target.closest) return;
+        var settleBtn = target.closest('.pm-settle');
+        if (settleBtn) {
+          var sid = settleBtn.getAttribute('data-invoice');
+          if (sid) settle(sid, settleBtn);
+          return;
+        }
+        var btn = target.closest('.pm-recharge');
+        if (!btn) return;
+        var id = btn.getAttribute('data-invoice');
+        if (id) recharge(id, btn);
+      });
+
+      $('pm-refresh').addEventListener('click', load);
+
+      // Live clock + a read every 20s while the tab is visible, so a decline that
+      // lands while the page is open shows up without a reload.
+      setInterval(tick, 1000);
+      setInterval(function () { if (!document.hidden) load(); }, 20000);
+      document.addEventListener('visibilitychange', function () { if (!document.hidden) { tick(); load(); } });
+
+      tick();
+      load();
+    })();
+  </script>
+</Layout>

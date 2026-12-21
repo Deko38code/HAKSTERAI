@@ -1406,8 +1406,26 @@ const IDLE_TIMEOUT_MS = 120000; // 2 minutes idle → auto review
 // Use IIFE to handle both empty strings and explicit zero values correctly.
 const REFRESH_MS    = (() => { const v = process.env.REFRESH_MS;    return v !== undefined && v !== '' ? parseInt(v, 10) || 200 : 200; })();
 const SCROLL_SPEED  = (() => { const v = process.env.SCROLL_SPEED;  return v !== undefined && v !== '' ? parseInt(v, 10) || 1   : 1;   })();
-const HAKSTER_SHELL_MAX_TIMEOUT = (() => { const v = process.env.HAKSTER_SHELL_MAX_TIMEOUT; return v !== undefined && v !== '' ? (parseInt(v, 10) || 300) : 300; })();  // cap any single shell command (default 300s — matches providers.exec_shell's SHELL_TIMEOUT_MAX_MS and the tool schema; env override for tighter boxes). Raised from 120s on 2026-12-16: the box's I/O stalls (~49 % io pressure) outran a 2-minute cap, so builds and installs were killed mid-flight and reported as timeouts.
+const HAKSTER_SHELL_MAX_TIMEOUT = (() => { const v = process.env.HAKSTER_SHELL_MAX_TIMEOUT; return v !== undefined && v !== '' ? (parseInt(v, 10) || 1800) : 1800; })();  // cap any single shell command (default 1800s = 30 min; matches providers.exec_shell's SHELL_TIMEOUT_MAX_MS and the tool schema; env override for tighter boxes). Raised 120s → 300s on 2026-12-16 (I/O stalls outran 2 min), then 300s → 1800s on 2026-12-21: the owner's report was "bash tools keep abandoning work", and a cap that a build or install routinely crosses is a cap that throws work away. A command that crosses it is now RELEASED to a background job, never killed.
 const MAX_LOG_LINES = (() => { const v = process.env.MAX_LOG_LINES; return v !== undefined && v !== '' ? parseInt(v, 10) || 12  : 12;  })();
+// ── Shell nudges (owner, 2026-12-21: "the 5 min bash no output from server
+// needs to always finish add nudges") ───────────────────────────────────────
+// A silent command used to produce nothing at all — no bytes, and before this
+// no heartbeat either — so a 5-minute build was indistinguishable from a dead
+// session. Every interval without output now emits one compact nudge carrying
+// elapsed time and the last REAL line; the command is never touched, and the
+// over-budget path still RELEASES the job instead of killing it. The sink lets
+// any front end (CLI, TUI, SSE) render those nudges.
+const SHELL_NUDGE_MS = (() => {
+  const v = Number(process.env.HAKSTER_SHELL_NUDGE_MS);
+  return Number.isFinite(v) && v > 0 ? Math.min(Math.max(Math.round(v), 250), 120000) : 15000;
+})();
+let _shellNudgeSink = null;
+function setShellNudgeSink(fn) { _shellNudgeSink = typeof fn === 'function' ? fn : null; }
+function _shellClock(ms) {
+  const total = Math.max(0, Math.round(Number(ms) || 0) / 1000);
+  return `${Math.floor(total / 60)}:${String(Math.floor(total % 60)).padStart(2, '0')}`;
+}
 
 // ── Module-level state for stuck-loop detection (shared with agentLoop) ──
 let _lastAssistantResponse = '';   // Tracks last model response for loop detection
@@ -3289,7 +3307,11 @@ function renderToolPanel() {
       const lastLine = outLines.length > 0 ? outLines[outLines.length - 1] : '';
       right = `${C.mustard}${_truncPad(lastLine.substring(0, rightW - 3), rightW - 3)}${C.reset}`;
     } else if (t.status === 'running') {
-      right = `${C.mustard}${C.bold}⏳ running...${C.reset}`;
+      // Elapsed time is the cheapest nudge there is: a frozen "running..." looks
+      // identical to a hung call, while "running 1:05" says the work is moving.
+      const _runMs = t.startTime ? Date.now() - t.startTime : 0;
+      const _runStr = _runMs >= 1000 ? ` ${_shellClock(_runMs)}` : '';
+      right = `${C.mustard}${C.bold}⏳ running${_runStr || '...'}${C.reset}`;
     } else {
       // Completed: show output truncated with status-based color
       const outPreview = (t.output || '').substring(0, rightW - 2);
@@ -3778,7 +3800,7 @@ let TOOLS = [
         type: 'object',
         properties: {
           command: { type: 'string', description: 'Shell command to execute' },
-          timeout: { type: 'number', description: 'Timeout in seconds (default 30, max 300 — capped by HAKSTER_SHELL_MAX_TIMEOUT). Use shell_bg for longer jobs.' },
+          timeout: { type: 'number', description: 'Budget in seconds (default 300, max 1800 — capped by HAKSTER_SHELL_MAX_TIMEOUT). A command that outlives it is not killed: it is released to a background job and you are handed its id and log so the work still finishes. While it runs, progress nudges (elapsed time + last output line) are emitted every ~15s, so a silent build is visibly still working rather than abandoned.' },
         },
         required: ['command'],
       },
@@ -4741,9 +4763,66 @@ let TOOLS = [
 // ── Background process registry ──────────────────────────────────────────
 const bgProcesses = new Map();
 
+// ── Release, never kill ───────────────────────────────────────────────────
+// Owner, 2026-12-21: "bash tools keep abandoning work". The shell executor ran
+// with a 30 s default budget and SIGKILL'd the whole process group when it ran
+// out, so a build, an install, a scan or a migration stopped half-applied and
+// the model was handed a timeout string — the work was simply gone. The child
+// already runs in its own process group, so the safe move is to RELEASE it:
+// its remaining output keeps landing in a job log, the job is registered beside
+// shell_bg's entries, and the caller gets a handle plus the tail it can already
+// see. Nothing that was started is thrown away, and no process is signalled.
+function releaseShellJob({ child, command, cwd, timeout, stdout, stderr }) {
+  const fs = require('fs');
+  const path = require('path');
+  const id = `bg_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
+  let logPath = null;
+  let fd = null;
+  try {
+    const dir = path.join(process.env.HOME || '/home/ghost', '.hakster', 'jobs');
+    fs.mkdirSync(dir, { recursive: true });
+    logPath = path.join(dir, `${id}.log`);
+    fd = fs.openSync(logPath, 'a');
+    fs.writeSync(fd, `# ${new Date().toISOString()} released to background after ${timeout}s\n# cwd: ${cwd}\n# $ ${command}\n${stdout || ''}${stderr || ''}`);
+  } catch (_) {
+    fd = null; // a job that cannot be logged still runs; only the handle is weaker
+  }
+  const entry = {
+    process: child,
+    pid: child.pid,
+    label: String(command).slice(0, 60),
+    command,
+    cwd,
+    startedAt: Date.now(),
+    stdout: String(stdout || '').slice(-50000),
+    stderr: String(stderr || '').slice(-50000),
+    logPath,
+    released: true,
+  };
+  bgProcesses.set(id, entry);
+  const append = (d) => { if (fd !== null) { try { fs.writeSync(fd, d); } catch (_) { /* log closed */ } } };
+  try { if (child.stdout) child.stdout.on('data', append); } catch (_) {}
+  try { if (child.stderr) child.stderr.on('data', append); } catch (_) {}
+  child.on('exit', (code) => {
+    entry.exitCode = code;
+    entry.endedAt = Date.now();
+    if (fd !== null) { try { fs.closeSync(fd); } catch (_) {} fd = null; }
+  });
+  // The pipes must not hold the server's event loop open for a job that now
+  // lives on its own.
+  try { child.unref(); } catch (_) {}
+  try { if (child.stdout && child.stdout.unref) child.stdout.unref(); } catch (_) {}
+  try { if (child.stderr && child.stderr.unref) child.stderr.unref(); } catch (_) {}
+  return { id, logPath };
+}
+
 // ── Async shell (replaces execSync — non-blocking, proper timeout kill) ──
 function asyncShell(command, opts = {}) {
-  const { cwd = WORK_DIR, timeout = 30, maxBuffer = 1024 * 1024 * 5, sudoPassword = null } = opts;
+  // 30 s default threw away ordinary commands (owner, 2026-12-21: "fix bash
+  // timing out"). A caller that names no budget gets the tool schema's own
+  // default; the ceiling is still HAKSTER_SHELL_MAX_TIMEOUT, and crossing it
+  // releases the job instead of killing it.
+  const { cwd = WORK_DIR, timeout = 180, maxBuffer = 1024 * 1024 * 5, sudoPassword = null } = opts;
   // If a sudo password was supplied, switch to `sudo -S` and feed it via stdin so
   // sudo authenticates headlessly (no TTY needed). Only rewrites a leading `sudo `.
   const useSudoS = sudoPassword && /^\s*sudo(\s+-\w+)*\s+/i.test(command);
@@ -4761,23 +4840,71 @@ function asyncShell(command, opts = {}) {
     let stdout = '', stderr = '';
     let killed = false;
     let resolved = false;
+    const startedAt = Date.now();
+    let lastOutputAt = startedAt;
+    let nudgeBeacon = null;
+    const stopBeacon = () => { if (nudgeBeacon) { clearInterval(nudgeBeacon); nudgeBeacon = null; } };
 
+    // The nudge is a heartbeat, not output: elapsed + last real line. It never
+    // writes to the child, never signals it, and is cleared by every exit path.
+    nudgeBeacon = setInterval(() => {
+      if (resolved) { stopBeacon(); return; }
+      const silentMs = Date.now() - lastOutputAt;
+      if (silentMs < SHELL_NUDGE_MS) return;
+      const elapsedMs = Date.now() - startedAt;
+      const tail = (stdout + stderr).replace(/\r/g, '');
+      const lastLine = tail.split('\n').map((l) => l.trim()).filter(Boolean).pop() || '';
+      const nudge = {
+        tool: 'shell',
+        command: finalCommand,
+        elapsed_ms: elapsedMs,
+        elapsed: _shellClock(elapsedMs),
+        silent_ms: silentMs,
+        silent: !lastLine,
+        last_line: lastLine.slice(-200),
+        budget: _shellClock(Math.min(timeout, HAKSTER_SHELL_MAX_TIMEOUT) * 1000),
+        note: lastLine
+          ? `still running ${_shellClock(elapsedMs)} (last output ${_shellClock(silentMs)} ago)`
+          : `still running ${_shellClock(elapsedMs)} — no output yet; work over the budget is released to a background job, never killed`,
+      };
+      // Keep the TUI's OUTPUT cell alive instead of leaving "running..." frozen.
+      if (_tuiCurrentTool && /shell/i.test(String(_tuiCurrentTool))) {
+        _tuiCurrentOutput = lastLine
+          ? `${lastLine.slice(0, 300)}\n⏳ ${_shellClock(elapsedMs)} · last output ${_shellClock(silentMs)} ago`
+          : `⏳ running ${_shellClock(elapsedMs)} — no output yet (released to a job at ${nudge.budget}, never killed)`;
+      }
+      if (_shellNudgeSink) { try { _shellNudgeSink(nudge); } catch (_) { /* a nudge must never break the call */ } }
+    }, SHELL_NUDGE_MS);
+    if (nudgeBeacon.unref) { try { nudgeBeacon.unref(); } catch (_) {} }
+
+    const budgetMs = Math.min(timeout, HAKSTER_SHELL_MAX_TIMEOUT) * 1000;
     const timer = setTimeout(() => {
-      killed = true;
-      try { child.kill('SIGKILL'); } catch (_) {}
-      // Kill entire process group to clean up any child processes
-      try { process.kill(-child.pid, 'SIGKILL'); } catch (_) {}
-      // Force-resolve after SIGKILL if close event never fires (zombie stdio pipes)
-      setTimeout(() => {
-        if (!resolved) {
-          resolved = true;
-          const out = [stdout.trim(), stderr.trim()].filter(Boolean).join('\n');
-          resolve({ ok: false, stdout: stdout.trim(), stderr: stderr.trim(), exitCode: -1, killed: true, output: out + `\n[timeout after ${timeout}s, force-resolved]` });
-        }
-      }, 2000);  // 2s grace after SIGKILL for close to fire
-    }, Math.min(timeout, HAKSTER_SHELL_MAX_TIMEOUT) * 1000);
+      if (resolved) return;
+      resolved = true;
+      stopBeacon();
+      // The budget ran out. Hand the work over — do not end it.
+      const job = releaseShellJob({ child, command: finalCommand, cwd, timeout, stdout, stderr });
+      const tail = [stdout.trim(), stderr.trim()].filter(Boolean).join('\n').slice(-4000);
+      resolve({
+        ok: true,                 // not a failure: the command is still working
+        stdout: stdout.trim(),
+        stderr: stderr.trim(),
+        exitCode: null,
+        running: true,
+        jobId: job.id,
+        logPath: job.logPath,
+        output: [
+          'exit_code: running',
+          `Command still running after ${timeout}s — released to background job ${job.id}. Nothing was killed; the work continues on its own.`,
+          job.logPath ? `Log: ${job.logPath}` : 'Log: (registry only — the job still runs)',
+          job.logPath ? `Poll it: tail -n 60 ${job.logPath}   (or run_background with id ${job.id})` : `Poll it: run_background with id ${job.id}`,
+          tail ? `\nOutput so far (tail):\n${tail}` : '',
+        ].filter(Boolean).join('\n'),
+      });
+    }, budgetMs);
 
     child.stdout.on('data', (d) => {
+      lastOutputAt = Date.now();
       if (stdout.length < maxBuffer) stdout += d.toString('utf8').replace(/\x00/g, '').replace(/\x1b\[[0-9;]*m/g, '');
       // Feed the TOOL GRID's OUTPUT column real streamed content (not just a
       // post-completion snapshot) — the nudge timer picks this up and redraws
@@ -4785,12 +4912,14 @@ function asyncShell(command, opts = {}) {
       if (_tuiCurrentTool === 'shell') _tuiCurrentOutput = stdout.slice(-500);
     });
     child.stderr.on('data', (d) => {
+      lastOutputAt = Date.now();
       if (stderr.length < maxBuffer) stderr += d.toString('utf8').replace(/\x00/g, '').replace(/\x1b\[[0-9;]*m/g, '');
       if (_tuiCurrentTool === 'shell') _tuiCurrentOutput = (stdout + stderr).slice(-500);
     });
 
     child.on('close', (code) => {
       clearTimeout(timer);
+      stopBeacon();
       if (resolved) return;
       resolved = true;
       let result;
@@ -4800,7 +4929,11 @@ function asyncShell(command, opts = {}) {
       } else if (code !== 0) {
         result = { ok: false, stdout: stdout.trim(), stderr: stderr.trim(), exitCode: code, output: [stdout.trim(), stderr.trim(), `exit code: ${code}`].filter(Boolean).join('\n') };
       } else {
-        result = { ok: true, stdout: stdout.trim(), stderr: stderr.trim(), exitCode: 0, output: stdout.trim() || '(command produced no output)' };
+        // A command that exited 0 with nothing on stdout but something on stderr is
+        // NOT "no output" — it is `rg: command not found`, a permission denial, a
+        // missing file. Reporting the silence made the model believe a search found
+        // nothing and retry blindly (owner, 2026-12-21: "fix bash timing out").
+        result = { ok: true, stdout: stdout.trim(), stderr: stderr.trim(), exitCode: 0, output: stdout.trim() || stderr.trim() || '(command produced no output)' };
       }
       const looksLikeLockedKeyring = /(?:keyring|secret service|gnome[- ]keyring|org\.freedesktop\.secrets).{0,100}\blocked\b|\blocked\b.{0,100}(?:keyring|secret service|org\.freedesktop\.secrets)/i.test(result.output);
       if (looksLikeLockedKeyring && _keyringUnlockFn) {
@@ -4815,6 +4948,7 @@ function asyncShell(command, opts = {}) {
 
     child.on('error', (err) => {
       clearTimeout(timer);
+      stopBeacon();
       if (resolved) return;
       resolved = true;
       resolve({ ok: false, stdout: '', stderr: err.message, exitCode: -1, output: `Error: ${err.message}` });
@@ -4866,7 +5000,7 @@ const toolExecutors = {
     }
   },
 
-   async shell({ command, timeout = 30, sudoPassword = null }) {
+   async shell({ command, timeout = 300, sudoPassword = null }) {
     // ── Auto-wrap unbounded grep/rg/find commands with output limits ──
     let finalCmd = command;
     const cmdLower = command.trim().toLowerCase();
@@ -4902,6 +5036,17 @@ const toolExecutors = {
     const isFindLike = /\b(find|fd|locate)\b/i.test(cmdLower);
     const isSearchCmd = isGrepLike || isFindLike;
 
+    // ── Search budget: only a command whose OWN purpose is the search ─────
+    // Owner, 2026-12-21: "fix bash timing out". Every command that merely
+    // CONTAINED the word grep/rg/find/fd/locate — or any `ls /path` — had its
+    // budget crushed to 15 s, so an ordinary chain (`rg foo src && npm test`,
+    // `cat log | grep err`, `ls /home/ghost/x && node -c f.js`) was handed off
+    // after 15 s and read as a timeout. The output caps below already bound a
+    // real search; a search that is part of a chain keeps the caller's budget.
+    const _startsWithSearch = /^\s*(?:sudo\s+(?:-\w+\s+)*)?(?:rg|grep|egrep|fgrep|ag|ack|ripgrep|find|fd|locate)\b/i.test(command);
+    const _isShellChain = /&&|\|\||;/.test(command);
+    const capSearchBudget = () => { if (_startsWithSearch && !_isShellChain && timeout > 120) timeout = 120; };
+
     if (isGrepLike) {
       // Auto-add --max-count if not present and pipe through head for safety
       const hasMaxCount = /--max-count|-m\s+\d+|-c\b/.test(cmdLower);
@@ -4909,7 +5054,7 @@ const toolExecutors = {
       const hasCount = /\b-c\b/.test(cmdLower);  // -c = count mode
       const isRg = /\brg\b/i.test(cmdLower);
       // Reduce timeout for grep commands — they should be fast
-      if (timeout > 15) timeout = Math.min(timeout, 15);
+      capSearchBudget();
       if (!hasMaxCount && !hasHead && !hasCount) {
         if (isRg) {
           const hasDashDash = /\s--\s+/.test(command);
@@ -4918,25 +5063,29 @@ const toolExecutors = {
           } else {
             finalCmd = command.replace(/\s+--\s+/, ' --max-count 50 -- ');
           }
-          finalCmd = finalCmd + ' 2>/dev/null | head -n 200';
+          finalCmd = finalCmd + ' | head -n 200';
         } else {
-          finalCmd = command + ' 2>/dev/null | head -n 200';
+          finalCmd = command + ' | head -n 200';
         }
       }
     }
 
-    const isRecursiveLs = /\bls\b.*\s-[a-zA-Z]*R/i.test(cmdLower) || /\bls\s+.*\//i.test(cmdLower);
+    const isRecursiveLs = /^\s*ls\b.*\s-[a-zA-Z]*R\b/i.test(command) || /^\s*ls\s+.*\//i.test(command);
     if (isRecursiveLs && !/\|\s*head\b/.test(cmdLower)) {
-      finalCmd = command + ' 2>/dev/null | head -n 300';
-      if (timeout > 15) timeout = Math.min(timeout, 15);
+      finalCmd = command + ' | head -n 300';
+      // `ls -R` / `ls /deep/path` is bounded by the head cap, but still keeps a
+      // sane ceiling of its own — capSearchBudget() only knows the rg/grep/find
+      // family. Anchored to `^ls`, so a chain that merely contains a path is
+      // never touched (owner, 2026-12-21: "fix bash timing out").
+      if (timeout > 120) timeout = 120;
     }
 
     if (isFindLike && !/\|\s*head\b/.test(cmdLower) && !/-maxdepth\b/.test(cmdLower) && !/-depth\b/.test(cmdLower)) {
       if (/\bfind\b/i.test(cmdLower)) {
         finalCmd = command.replace(/\bfind\b/i, 'find -maxdepth 8');
-        finalCmd = finalCmd + ' 2>/dev/null | head -n 300';
+        finalCmd = finalCmd + ' | head -n 300';
       }
-      if (timeout > 15) timeout = Math.min(timeout, 15);
+      capSearchBudget();
     }
 
     // ── curl acceleration (owner 2026-12-16: "audit all for faster … don't break
@@ -4968,18 +5117,29 @@ const toolExecutors = {
     const _repeat = _checkShellRepeatLoop(command);
     if (_repeat.loop) {
       _shellRepeatBreak = true;
-      _recentShellCommands = [];
-      const _rlWarn = `\n[🔴 SHELL REPEAT-LOOP: ran the same command ${_repeat.count}× in a row. SKIPPED execution to avoid a stall. STOP repeating "${_repeat.sig.substring(0, 60)}". You already have its output — act on it: edit a file, run a DIFFERENT command, or answer the user. Do NOT re-run the same command.]\n`;
-      return _rlWarn;
+      // Owner, 2026-12-21: "bash tools keep abandoning work". Refusing to execute the
+      // 4th identical command threw away real work — polling a build, re-running a
+      // test right after a fix, re-checking a service. It now RUNS and reports its
+      // output while the caller still nudges; only a command that fills the entire
+      // window on its own (every one of SHELL_LOOP_WINDOW calls identical) is refused.
+      if (_repeat.count >= SHELL_LOOP_WINDOW) {
+        _recentShellCommands = [];
+        const _rlWarn = `\n[🔴 SHELL REPEAT-LOOP: ran the same command ${_repeat.count}× in a row. SKIPPED execution to avoid a stall. STOP repeating "${_repeat.sig.substring(0, 60)}". You already have its output — act on it: edit a file, run a DIFFERENT command, or answer the user. Do NOT re-run the same command.]\n`;
+        return _rlWarn;
+      }
     }
 
     // Check for grep/search loop — inject warning if detected
     const grepLikeCount = _recentShellCommands.filter(c => c.tool === 'grep' || c.tool === 'find').length;
     if (grepLikeCount >= GREP_LOOP_LIMIT && _recentShellCommands.length >= 3) {
-// LOOP WARNING disabled
+      // Owner, 2026-12-21: "bash tools keep abandoning work". The loop warning was
+      // disabled but its variable stayed in the return statement, so once a session
+      // hit 7 search commands in the window EVERY shell call threw
+      // "ReferenceError: warning is not defined" — the command never ran and the work
+      // was dropped. Run it and hand back the real output; any nudge belongs upstream.
       const result = await asyncShell(finalCmd, { timeout, sudoPassword });
       _recentShellCommands = [];
-      return result.output + warning;
+      return result.output;
     }
 
     const result = await asyncShell(finalCmd, { timeout, sudoPassword });
@@ -5018,9 +5178,9 @@ const toolExecutors = {
       if (q) cmd = `rg -n --max-count 50 --no-ignore ${_skip} -- ${shellQuote(q)} ${shellQuote(target)}`;
       else   cmd = `rg --files --no-ignore ${shellQuote(target)}`;
     }
-    if (!/\|\s*head\b/.test(cmd)) cmd = cmd + ' 2>/dev/null | head -n 200';
+    if (!/\|\s*head\b/.test(cmd)) cmd = cmd + ' | head -n 200';
     try {
-      const r = await asyncShell(cmd, { timeout: Math.min(args.timeout || 15, 15), sudoPassword: null });
+      const r = await asyncShell(cmd, { timeout: Math.min(Math.max(Number(args.timeout) || 60, 1), HAKSTER_SHELL_MAX_TIMEOUT), sudoPassword: null });
       return r.output || '(no matches)';
     } catch (e) { return `Error: ${e.message}`; }
   },
@@ -6778,7 +6938,7 @@ process.stdout.write(`\r\x1b[K${C.primary} ◆ ${taskName}: ${task.goal.substrin
     }
   },
 
-  async parallel_shell({ commands, timeout = 30 }) {
+  async parallel_shell({ commands, timeout = 180 }) {
     if (!commands || !Array.isArray(commands) || commands.length === 0) {
       return '❌ commands array is required';
     }
@@ -9267,12 +9427,12 @@ process.stdout.write(`\r\x1b[K${C.success}✓ Retry after compact succeeded${C.r
       _noProgressCount = 0;
       _explorationCalls = [];
       _recentResponsePrefixes = [];
+      // Owner, 2026-12-21: keep the owner's queued instructions on a search-loop
+      // break instead of deleting them.
       _stuckCooldown = Math.max(3, _messageQueue.length);
-      const drainedGrep = _messageQueue.length;
-      _messageQueue.length = 0;
       if (_batch?.timer) clearTimeout(_batch.timer);
       _batch = null;
-      if (drainedGrep > 0) log(C.dim + '   (' + drainedGrep + ' queued message(s) cleared)' + C.reset);
+      if (_messageQueue.length > 0) log(C.dim + '   (' + _messageQueue.length + ' queued message(s) held, not dropped)' + C.reset);
       // Inject hard nudge to break the loop
       history.push({ role: 'system', content: 'SEARCH LOOP BREAK: You have been running too many grep/find/search commands without making progress. STOP searching. You already have enough information. Do one of: (1) Write or edit the file. (2) Run a concrete fix command. (3) Give the user a direct answer. Do NOT run any more search commands.' });
       // Trim recent history to remove search context
@@ -9297,12 +9457,13 @@ process.stdout.write(`\r\x1b[K${C.success}✓ Retry after compact succeeded${C.r
       _noProgressCount = 0;
       _explorationCalls = [];
       _recentResponsePrefixes = [];
+      // Owner, 2026-12-21: queued messages are the owner's own instructions typed
+      // mid-turn — a repeat-loop break used to delete them outright. Hold them for
+      // one nudge instead of dropping the work the user asked for.
       _stuckCooldown = Math.max(3, _messageQueue.length);
-      const drainedShell = _messageQueue.length;
-      _messageQueue.length = 0;
       if (_batch?.timer) clearTimeout(_batch.timer);
       _batch = null;
-      if (drainedShell > 0) log(`${C.dim}   (${drainedShell} queued message(s) cleared)${C.reset}`);
+      if (_messageQueue.length > 0) log(`${C.dim}   (${_messageQueue.length} queued message(s) held, not dropped)${C.reset}`);
       history.push({ role: 'system', content: 'SHELL REPEAT-LOOP BREAK: You re-ran the same shell command multiple times without making progress. The command was skipped. You already have its output from the first run. STOP repeating commands. Do one of: (1) Edit or write a file. (2) Run a DIFFERENT command. (3) Give the user a direct answer. Do NOT re-run the same command.' });
       let shellTrim = 3;
       while (shellTrim > 0 && history.length > 4) {
@@ -11974,6 +12135,6 @@ async function repl() {
 }
 
 // ── Export for use as module or direct run ───────────────────────────────
-module.exports = { agentLoop, TOOLS, toolExecutors, banner, buildSystemPrompt, initMcpTools, shutdownMcp, msgPush, msgDrain, msgPeek, msgClear, msgSize, serverNotify, setConfirmFn, setApprovalMode, setUserId, getUserId, loadAgentsMd, getPentesterFingerprint };
+module.exports = { agentLoop, TOOLS, toolExecutors, banner, buildSystemPrompt, initMcpTools, shutdownMcp, msgPush, msgDrain, msgPeek, msgClear, msgSize, serverNotify, setConfirmFn, setApprovalMode, setUserId, getUserId, loadAgentsMd, getPentesterFingerprint, setShellNudgeSink };
 function setConfirmFn(fn) { _confirmFn = fn; }
 if (require.main === module) repl();
