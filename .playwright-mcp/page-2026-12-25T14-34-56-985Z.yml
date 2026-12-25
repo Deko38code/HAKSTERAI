@@ -1,0 +1,510 @@
+- generic [active] [ref=f63e1]:
+  - generic [ref=f63e2]:
+    - note [ref=f63e3]: Lian Li Lancool 3 RGB CASE White for Sale in San Gabriel, CA - OfferUp
+    - alert [ref=f63e4]
+    - note [ref=f63e5]
+    - note [ref=f63e6]
+    - banner [ref=f63e7]:
+      - button "Skip to main content" [ref=f63e9] [cursor=pointer]
+      - generic [ref=f63e12]:
+        - generic [ref=f63e13]:
+          - generic [ref=f63e14]:
+            - link "OfferUp" [ref=f63e15] [cursor=pointer]:
+              - /url: /
+              - img "OfferUp Logo" [ref=f63e16]
+            - generic [ref=f63e30]:
+              - button "Search category" [ref=f63e34] [cursor=pointer]:
+                - generic [ref=f63e35]: For sale
+              - generic [ref=f63e39]:
+                - generic [ref=f63e43]:
+                  - generic [ref=f63e44]: Search For sale
+                  - generic [ref=f63e46]:
+                    - button "Search For sale button" [ref=f63e48] [cursor=pointer]
+                    - searchbox "Search For sale" [ref=f63e51]
+                - generic [ref=f63e52]: Use the down arrow to enter the dropdown. Use the up and down arrows to move through the list, and enter to select. To remove the current item in the list, use the tab key to move to the remove button of the currently selected item. Use Escape to close the dropdown and return to the search box.
+                - generic [ref=f63e53]: No results found
+              - button "Set my location currently set to Los Angeles" [ref=f63e56] [cursor=pointer]:
+                - generic [ref=f63e59]: Los Angeles
+          - generic [ref=f63e61]:
+            - button "Post" [ref=f63e65] [cursor=pointer]
+            - button "Get the app" [ref=f63e72] [cursor=pointer]
+            - button "Log in" [ref=f63e75] [cursor=pointer]
+        - separator [aria-hidden] [ref=f63e77]
+        - generic [ref=f63e78]:
+          - generic [ref=f63e79]:
+            - link "For sale" [ref=f63e80] [cursor=pointer]:
+              - /url: /
+            - link "Services" [ref=f63e82] [cursor=pointer]:
+              - /url: /services
+            - link "Jobs" [ref=f63e84] [cursor=pointer]:
+              - /url: /jobs
+            - link "Rentals" [ref=f63e86] [cursor=pointer]:
+              - /url: /rentals
+          - generic [ref=f63e89]:
+            - navigation [ref=f63e90]:
+              - list [ref=f63e91]:
+                - listitem [ref=f63e92]:
+                  - link "Electronics & Media" [ref=f63e93] [cursor=pointer]:
+                    - /url: /c/electronics-and-media
+                - listitem [ref=f63e95]:
+                  - link "Home & Garden" [ref=f63e96] [cursor=pointer]:
+                    - /url: /c/home-and-garden
+                - listitem [ref=f63e98]:
+                  - link "Clothing, Shoes, & Accessories" [ref=f63e99] [cursor=pointer]:
+                    - /url: /c/clothing-shoes-and-accessories
+                - listitem [ref=f63e101]:
+                  - link "Baby & Kids" [ref=f63e102] [cursor=pointer]:
+                    - /url: /c/baby-and-kids
+                - listitem [ref=f63e104]:
+                  - link "Vehicles" [ref=f63e105] [cursor=pointer]:
+                    - /url: /c/vehicles
+                - listitem [ref=f63e107]:
+                  - button "More categories" [ref=f63e108] [cursor=pointer]:
+                    - generic [ref=f63e109]: More
+            - generic [ref=f63e110]: Navigate Categories by tabbing to the major areas. Use the Down key to open the subcategory and then use the Down key once more to enter it. Navigate the subcategory using the Up and down keys. Once on the subcategory you are interested in. Use the Enter key to navigate to that page.
+    - generic [ref=f63e111]:
+      - generic [ref=f63e113]:
+        - menu "Go to Listing Details area" [ref=f63e115]:
+          - menuitem "Skip to Make Offer" [ref=f63e116] [cursor=pointer]
+          - menuitem "Skip to Save, Report, and Share" [ref=f63e117] [cursor=pointer]
+          - menuitem "Back to Top" [ref=f63e118] [cursor=pointer]
+        - main [ref=f63e119]:
+          - navigation "Breadcrumbs" [ref=f63e121]:
+            - list [ref=f63e122]:
+              - listitem [ref=f63e123]:
+                - link "Home" [ref=f63e124] [cursor=pointer]:
+                  - /url: /
+              - listitem [aria-hidden] [ref=f63e125]: ›
+              - listitem [ref=f63e126]:
+                - link "States" [ref=f63e127] [cursor=pointer]:
+                  - /url: /explore/state
+              - listitem [aria-hidden] [ref=f63e128]: ›
+              - listitem [ref=f63e129]:
+                - link "California" [ref=f63e130] [cursor=pointer]:
+                  - /url: /explore/state/ca
+              - listitem [aria-hidden] [ref=f63e131]: ›
+              - listitem [ref=f63e132]:
+                - link "Rosemead" [ref=f63e133] [cursor=pointer]:
+                  - /url: /in/rosemead-ca
+              - listitem [aria-hidden] [ref=f63e134]: ›
+              - listitem [ref=f63e135]:
+                - link "Electronics & Media" [ref=f63e136] [cursor=pointer]:
+                  - /url: /c/electronics-and-media/in/rosemead-ca
+              - listitem [aria-hidden] [ref=f63e137]: ›
+              - listitem [ref=f63e138]:
+                - link "Computers & Accessories" [ref=f63e139] [cursor=pointer]:
+                  - /url: /c/computers-and-accessories/in/rosemead-ca
+              - listitem [aria-hidden] [ref=f63e140]: ›
+              - listitem [ref=f63e141]:
+                - link "Other - Computers & Accessories" [ref=f63e142] [cursor=pointer]:
+                  - /url: /c/other-computers-and-accessories/in/rosemead-ca
+              - listitem [aria-hidden] [ref=f63e143]: ›
+              - listitem [ref=f63e144]: Lian Li Lancool 3 RGB CASE White
+          - generic [ref=f63e145]:
+            - generic [ref=f63e146]:
+              - generic [ref=f63e148]:
+                - generic [ref=f63e150]:
+                  - generic [ref=f63e151]:
+                    - generic [ref=f63e152]:
+                      - heading "Take action" [level=2] [ref=f63e154]
+                      - button [ref=f63e156] [cursor=pointer]
+                      - button [ref=f63e161] [cursor=pointer]
+                      - button [ref=f63e166] [cursor=pointer]
+                    - button "Back to main" [ref=f63e171] [cursor=pointer]
+                  - generic [ref=f63e173]:
+                    - generic [ref=f63e175]:
+                      - paragraph [ref=f63e177]: $100
+                      - generic [ref=f63e178]: $125
+                    - heading "Lian Li Lancool 3 RGB CASE White" [level=1] [ref=f63e181]
+                    - paragraph [ref=f63e183]:
+                      - generic [ref=f63e184]: Last updated 19 days ago
+                      - text: in San Gabriel, CA
+                    - paragraph:
+                      - generic [ref=f63e185]: "Listed in categories:"
+                - generic [ref=f63e186]:
+                  - button "Back to main" [ref=f63e188] [cursor=pointer]
+                  - heading "Sold by" [level=2] [ref=f63e191]
+                  - link "THENEXAVENGER" [ref=f63e192] [cursor=pointer]:
+                    - /url: /p/34903489
+                    - generic [ref=f63e193]:
+                      - generic [ref=f63e195]:
+                        - img "THENEXAVENGER" [ref=f63e198]
+                        - img "TruYou" [ref=f63e199]
+                      - generic [ref=f63e204]:
+                        - paragraph [ref=f63e205]: THENEXAVENGER
+                        - generic [ref=f63e206]:
+                          - paragraph [ref=f63e207]: Joined Sep 2017
+                          - paragraph [ref=f63e208]: "|"
+                          - generic [ref=f63e209]:
+                            - figure "5 rating" [ref=f63e210]
+                            - paragraph [ref=f63e221]:
+                              - text: (151)
+                              - generic [ref=f63e222]: offer up reviews
+                - generic [ref=f63e224]:
+                  - button "Ask" [ref=f63e226] [cursor=pointer]
+                  - button "Make offer" [ref=f63e229] [cursor=pointer]
+                - separator [aria-hidden] [ref=f63e232]
+                - generic [ref=f63e236]:
+                  - paragraph [ref=f63e238]: Chat securely on the app
+                  - generic [ref=f63e240]:
+                    - button [ref=f63e242] [cursor=pointer]:
+                      - img "Download on the App Store" [ref=f63e243]
+                    - button [ref=f63e257] [cursor=pointer]:
+                      - img "Get it on Google Play" [ref=f63e258]
+                - generic [ref=f63e275]:
+                  - button "Skip Advertisement" [ref=f63e277] [cursor=pointer]
+                  - iframe [ref=f63e282]:
+                    - generic [ref=f68e1]:
+                      - link [ref=f68e2] [cursor=pointer]:
+                        - /url: https://googleads.g.doubleclick.net/pcs/click?xai=AKAOjssCmDL7wGCq5PbTE5sQtMyUT6tS9ZW7AjhwhrpcwG2Ss9WSXaySe0kgBHXFLVwOBPY2O77I_M1NG-uOF0JCepYKRcXsUjHNWtckTBkuPu6b5usGGN_X0kKSQ60xCJT6it0n5qhb15RReD-6NU9jBgwAER23n7N73VQJepzxHe-PrExTIxNNDZuTHwB2uuyE2htfg1hlYmgMUq7KYWDnVn9ynpuk-mpuQNQQupAirBpW_1PGUln_aNqqi5TpD8Fp95OcIJt-HnVKh-WrCTULF7HU5IbWSG7bW7s7bFgpltfVoq10R3dPZvIsrRq2fgT8kTQGnbZTGaHUJtba2oX9b0-Fr0h99wTM-WcxZx2bsOGUGT2yHpMNvka-zCu56sjWaNrYDMHKkLvq1M7evWEfS8slaYHJVzjkzZEtbsQt79UqQ1Ulz_pGyrIA&sai=AMfl-YROM2QGPEDJ1vp1PJXdjsB_7oWy53NyIuqL3L8pmCPiTkrTQt_qWfhTvoL-9TNRYuKrX8NK4dob5TcEAbWaIAGfempoqxzuGSkEt1k6uFkPCvli3PRMEreeunyq4MPw0UvMmKcHi1TCJJj0SzcPkSGgkZ1W0oUSUspBGQ2c3cDvAME45BxG3fC3tK8KNyYVY8HgrbtOgzXqeLd5lFFhjxOkT_vNZL0dVNwGPDrWQwDNepVaDj3C0BhvjGZgeWI2eqf-P14ezMP2MBMeDjlLgOW7VmaHOae1ZIbKjPIgEPM4fvN_cN4ifEYtvjgA1KGBEXOIU8B62Og8h5RW_-4QcTCKSFsCKnt-dIsXhw99lJitBuHdEMjaCabBxVBpUi_8WAYPBPrg638w3BDvzVkquWVk7MFVWPVZqoyszhtfhoHYRerndA&sig=Cg0ArKJSzM-XAkafbNw-&fbs_aeid=%5Bgw_fbsaeid%5D&adurl=https://offerup.com/services
+                      - generic [ref=f68e3] [cursor=pointer]
+                      - button [ref=f68e10] [cursor=pointer]
+              - generic [ref=f63e284]:
+                - 'img "Image #1" [ref=f63e295] [cursor=pointer]'
+                - generic [ref=f63e297]:
+                  - heading "Description" [level=2] [ref=f63e299]
+                  - paragraph [ref=f63e302]: For sale in box sealed. Lian li lancool 3 case . Rgb fans included. 100.00 is price. Local pick up only. No shipping
+                - generic [ref=f63e304]:
+                  - heading "Details" [level=2] [ref=f63e306]
+                  - generic [ref=f63e309]:
+                    - generic [ref=f63e310]:
+                      - term [ref=f63e311]:
+                        - paragraph [ref=f63e312]: Condition
+                      - definition [ref=f63e313]:
+                        - paragraph [ref=f63e314]: New
+                    - generic [ref=f63e315]:
+                      - term [ref=f63e316]:
+                        - paragraph [ref=f63e317]: Brand
+                      - definition [ref=f63e318]:
+                        - paragraph [ref=f63e319]: Lian li
+                - generic [ref=f63e320]:
+                  - button "Skip Advertisement" [ref=f63e322] [cursor=pointer]
+                  - iframe [ref=f63e327]:
+                    - generic [ref=f69e1]:
+                      - link [ref=f69e2] [cursor=pointer]:
+                        - /url: https://googleads.g.doubleclick.net/pcs/click?xai=AKAOjstRS8HSQf6SjRC6HBWkaSQ46bmXu4GoPwkdEENfJy8FIxTNe8LxyrCrWTX0iJFpaF_lIHKyyhwwNCRVMs3nismu1AbqRtkZng72AbcdEOXpZpXpZK-lT-AUGYcDZEDHVFIH16DmjLqwhGxdkPrcWIILP64NAXAhPj5PzaTkav2M6BQrhTtLjYyNVK8ibJAs5ltXtZSLTkBOyXi6nOH5D77j_L3qwD0xgrINzdn03dpNJuSSy2hiXYo1UfpNte8QubA_PyJxQFLuJel8tPsR0NtBsE0omZJQfdJDKA7O-XhvAWd5pTnrWAhwGTnhZckrVA-ptlnbL4bpWzNGN_PKJG4I1xkflOQKPd8nXgddPxLtTb8-luhuV8Ynp6t2_Clpgj4F-sxEAGYG7dS9xGSdXVS-h5mOZ-Ph2ohc7WExWGI&sai=AMfl-YR0BlVlaAKRWRBEhqTdgivv4dUadiZE7h1y4Dfn6841e9ocV1CBBQbp1ZNVvK9odIZ-1qnf5ctxDBGgYzS0lxuMQz2CTINrJ5OcIJZjLz5o_IjlEo4U3P263j4bIBNdFcVTrmRWRkVGNxGZobiHDyvdoWti_E_b5-AlPUAdWiBo8Uz5spRNv5ZOrcRoJ-fq3Qpm4JYB14u1HrX5wP-gFGwnd83xZxK9IZTkaJbqFDgnLKBDIc8tGxXN6AZjI4A_I788qcFZWr9IZL7iEYwzCtyYG3tb2rSj3AcjLgAtYTwSmGyoj5kw24MU8nrucJTpQVLkqGjesKIeTv__5FV1AYPo_hcmZcKX5UcGHBpc0aBwc7cJ_NTxpwarn6UVDEc1fpSjzIgRiilpwMvG_THBplBoWRD69qK1l8r45NRBSvlhhoBMGQ&sig=Cg0ArKJSzF81_Tz7N8Wd&fbs_aeid=%5Bgw_fbsaeid%5D&adurl=https://offerup.com/services
+                      - generic [ref=f69e3] [cursor=pointer]
+                      - button [ref=f69e10] [cursor=pointer]
+                - generic [ref=f63e329]:
+                  - heading "Item location map" [level=2] [ref=f63e331]
+                  - paragraph [ref=f63e335]: Map is approximate to keep seller’s location private.
+            - generic [ref=f63e337]:
+              - heading "Related searches" [level=2] [ref=f63e339]
+              - generic [ref=f63e343]:
+                - list [ref=f63e344]:
+                  - listitem [ref=f63e345]:
+                    - link "PS5" [ref=f63e346] [cursor=pointer]:
+                      - /url: /c/video-games-and-consoles/ps5
+                  - listitem [ref=f63e348]:
+                    - link "iPhone" [ref=f63e349] [cursor=pointer]:
+                      - /url: /c/cell-phones-and-accessories/iphone
+                  - listitem [ref=f63e351]:
+                    - link "Nintendo Switch" [ref=f63e352] [cursor=pointer]:
+                      - /url: /c/video-games-and-consoles/nintendo-switch
+                  - listitem [ref=f63e354]:
+                    - link "Laptop" [ref=f63e355] [cursor=pointer]:
+                      - /url: /c/computers-and-accessories/laptop
+                  - listitem [ref=f63e357]:
+                    - link "Xbox Series X" [ref=f63e358] [cursor=pointer]:
+                      - /url: /c/video-games-and-consoles/xbox-series-x
+                  - listitem [ref=f63e360]:
+                    - link "Nintendo" [ref=f63e361] [cursor=pointer]:
+                      - /url: /c/video-games-and-consoles/nintendo
+                  - listitem [ref=f63e363]:
+                    - link "PS4" [ref=f63e364] [cursor=pointer]:
+                      - /url: /c/video-games-and-consoles/ps4
+                  - listitem [ref=f63e366]:
+                    - link "Xbox Series S" [ref=f63e367] [cursor=pointer]:
+                      - /url: /c/video-games-and-consoles/xbox-series-s
+                  - listitem [ref=f63e369]:
+                    - link "Apple Watch" [ref=f63e370] [cursor=pointer]:
+                      - /url: /c/electronics-and-media/apple-watch
+                  - listitem [ref=f63e372]:
+                    - link "AirPods" [ref=f63e373] [cursor=pointer]:
+                      - /url: /c/audio-and-speakers/airpods
+                  - listitem [ref=f63e375]:
+                    - link "Nintendo Switch 2" [ref=f63e376] [cursor=pointer]:
+                      - /url: /c/video-games-and-consoles/nintendo-switch-2
+                  - listitem [ref=f63e378]:
+                    - link "iPhone 13" [ref=f63e379] [cursor=pointer]:
+                      - /url: /c/cell-phones-and-accessories/iphone-13
+                  - listitem [ref=f63e381]:
+                    - link "iPhone 15" [ref=f63e382] [cursor=pointer]:
+                      - /url: /c/cell-phones-and-accessories/iphone-15
+                  - listitem [ref=f63e384]:
+                    - link "iPhone 16" [ref=f63e385] [cursor=pointer]:
+                      - /url: /c/cell-phones-and-accessories/iphone-16
+                  - listitem [ref=f63e387]:
+                    - link "iPhone 17" [ref=f63e388] [cursor=pointer]:
+                      - /url: /c/cell-phones-and-accessories/iphone-17
+                  - listitem [ref=f63e390]:
+                    - link "JBL speaker" [ref=f63e391] [cursor=pointer]:
+                      - /url: /c/audio-and-speakers/jbl-speaker
+                  - listitem [ref=f63e393]:
+                    - link "iPhone 14" [ref=f63e394] [cursor=pointer]:
+                      - /url: /c/cell-phones-and-accessories/iphone-14
+                  - listitem [ref=f63e396]:
+                    - link "PS3" [ref=f63e397] [cursor=pointer]:
+                      - /url: /c/video-games-and-consoles/ps3
+                  - listitem [ref=f63e399]:
+                    - link "PSP" [ref=f63e400] [cursor=pointer]:
+                      - /url: /c/video-games-and-consoles/psp
+                  - listitem [ref=f63e402]:
+                    - link "Bluetooth speaker" [ref=f63e403] [cursor=pointer]:
+                      - /url: /c/electronics-and-media/bluetooth-speaker
+                  - listitem [ref=f63e405]:
+                    - link "MacBook Pro" [ref=f63e406] [cursor=pointer]:
+                      - /url: /c/computers-and-accessories/macbook-pro
+                  - listitem [ref=f63e408]:
+                    - link "PS2" [ref=f63e409] [cursor=pointer]:
+                      - /url: /c/video-games-and-consoles/ps2
+                  - listitem [ref=f63e411]:
+                    - link "Bose" [ref=f63e412] [cursor=pointer]:
+                      - /url: /c/audio-and-speakers/bose
+                  - listitem [ref=f63e414]:
+                    - link "Digital camera" [ref=f63e415] [cursor=pointer]:
+                      - /url: /c/camera-and-camcorder-accessories/digital-camera
+                  - listitem [ref=f63e417]:
+                    - link "iPhone 12" [ref=f63e418] [cursor=pointer]:
+                      - /url: /c/cell-phones-and-accessories/iphone-12
+                  - listitem [ref=f63e420]:
+                    - link "Samsung Galaxy" [ref=f63e421] [cursor=pointer]:
+                      - /url: /c/cell-phones-and-accessories/samsung-galaxy
+                  - listitem [ref=f63e423]:
+                    - link "Tablet" [ref=f63e424] [cursor=pointer]:
+                      - /url: /c/computers-and-accessories/tablet
+                  - listitem [ref=f63e426]:
+                    - link "Headphones" [ref=f63e427] [cursor=pointer]:
+                      - /url: /c/electronics-and-media/headphones
+                  - listitem [ref=f63e429]:
+                    - link "Sony camera" [ref=f63e430] [cursor=pointer]:
+                      - /url: /c/camera-and-camcorder-accessories/sony-camera
+                  - listitem [ref=f63e432]:
+                    - link "Game Boy" [ref=f63e433] [cursor=pointer]:
+                      - /url: /c/video-games-and-consoles/gameboy
+                  - listitem [ref=f63e435]:
+                    - link "iPhone 11" [ref=f63e436] [cursor=pointer]:
+                      - /url: /c/cell-phones-and-accessories/iphone-11
+                  - listitem [ref=f63e438]:
+                    - link "Xbox One" [ref=f63e439] [cursor=pointer]:
+                      - /url: /c/video-games-and-consoles/xbox-one
+                  - listitem [ref=f63e441]:
+                    - link "Canon" [ref=f63e442] [cursor=pointer]:
+                      - /url: /c/camera-and-camcorder-accessories/canon
+                  - listitem [ref=f63e444]:
+                    - link "iPad Pro" [ref=f63e445] [cursor=pointer]:
+                      - /url: /c/computers-and-accessories/ipad-pro
+                  - listitem [ref=f63e447]:
+                    - link "GameCube" [ref=f63e448] [cursor=pointer]:
+                      - /url: /c/video-games-and-consoles/gamecube
+                  - listitem [ref=f63e450]:
+                    - link "Drone" [ref=f63e451] [cursor=pointer]:
+                      - /url: /c/electronics-and-media/drone
+                  - listitem [ref=f63e453]:
+                    - link "CD player" [ref=f63e454] [cursor=pointer]:
+                      - /url: /c/cds-dvds-and-blu-ray/cd-player
+                  - listitem [ref=f63e456]:
+                    - link "Beats" [ref=f63e457] [cursor=pointer]:
+                      - /url: /c/electronics-and-media/beats
+                  - listitem [ref=f63e459]:
+                    - link "Nintendo 64" [ref=f63e460] [cursor=pointer]:
+                      - /url: /c/video-games-and-consoles/nintendo-64
+                  - listitem [ref=f63e462]:
+                    - link "Meta Quest 3" [ref=f63e463] [cursor=pointer]:
+                      - /url: /c/electronics-and-media/meta-quest-3
+                  - listitem [ref=f63e465]:
+                    - link "Car audio" [ref=f63e466] [cursor=pointer]:
+                      - /url: /c/audio-and-speakers/car-audio
+                  - listitem [ref=f63e468]:
+                    - link "Nintendo 3DS" [ref=f63e469] [cursor=pointer]:
+                      - /url: /c/video-games-and-consoles/nintendo-3ds
+                  - listitem [ref=f63e471]:
+                    - link "MacBook Air" [ref=f63e472] [cursor=pointer]:
+                      - /url: /c/computers-and-accessories/macbook-air
+                  - listitem [ref=f63e474]:
+                    - link "Bose speakers" [ref=f63e475] [cursor=pointer]:
+                      - /url: /c/audio-and-speakers/bose-speakers
+                  - listitem [ref=f63e477]:
+                    - link "Klipsch" [ref=f63e478] [cursor=pointer]:
+                      - /url: /c/audio-and-speakers/klipsch
+                  - listitem [ref=f63e480]:
+                    - link "Apple Watch Ultra" [ref=f63e481] [cursor=pointer]:
+                      - /url: /c/electronics-and-media/apple-watch-ultra
+                  - listitem [ref=f63e483]:
+                    - link "Computer monitor" [ref=f63e484] [cursor=pointer]:
+                      - /url: /c/computers-and-accessories/computer-monitor
+                  - listitem [ref=f63e486]:
+                    - link "Grinch" [ref=f63e487] [cursor=pointer]:
+                      - /url: /c/cds-dvds-and-blu-ray/grinch
+                  - listitem [ref=f63e489]:
+                    - link "Gaming computer" [ref=f63e490] [cursor=pointer]:
+                      - /url: /c/computers-and-accessories/gaming-computer
+                  - listitem [ref=f63e492]:
+                    - link "Desktop computer" [ref=f63e493] [cursor=pointer]:
+                      - /url: /c/computers-and-accessories/desktop-computer
+                  - listitem [ref=f63e495]:
+                    - link "Earbuds" [ref=f63e496] [cursor=pointer]:
+                      - /url: /c/audio-and-speakers/earbuds
+                  - listitem [ref=f63e498]:
+                    - link "GoPro" [ref=f63e499] [cursor=pointer]:
+                      - /url: /c/cameras-and-photography/gopro
+                  - listitem [ref=f63e501]:
+                    - link "Subwoofers" [ref=f63e502] [cursor=pointer]:
+                      - /url: /c/audio-and-speakers/subwoofers
+                  - listitem [ref=f63e504]:
+                    - link "Computer parts" [ref=f63e505] [cursor=pointer]:
+                      - /url: /c/computers-and-accessories/computer-parts
+                  - listitem [ref=f63e507]:
+                    - link "Super Nintendo" [ref=f63e508] [cursor=pointer]:
+                      - /url: /c/video-games-and-consoles/super-nintendo
+                  - listitem [ref=f63e510]:
+                    - link "DJ equipment" [ref=f63e511] [cursor=pointer]:
+                      - /url: /c/audio-and-speakers/dj-equipment
+                  - listitem [ref=f63e513]:
+                    - link "Film camera" [ref=f63e514] [cursor=pointer]:
+                      - /url: /c/camera-and-camcorder-accessories/film-camera
+                  - listitem [ref=f63e516]:
+                    - link "DVD player" [ref=f63e517] [cursor=pointer]:
+                      - /url: /c/tvs-and-media-players/dvd-player
+                  - listitem [ref=f63e519]:
+                    - link "Beats headphones" [ref=f63e520] [cursor=pointer]:
+                      - /url: /c/electronics-and-media/beats-headphones
+                  - listitem [ref=f63e522]:
+                    - link "55 inch TV" [ref=f63e523] [cursor=pointer]:
+                      - /url: /c/tvs-and-media-players/55-inch-tv
+                - button "Scroll next" [ref=f63e525] [cursor=pointer]
+            - heading "Similar items" [level=2] [ref=f63e530]
+            - list [ref=f63e534]:
+              - listitem [ref=f63e536]:
+                - link "PC Case $200 in Anaheim, CA" [ref=f63e537] [cursor=pointer]:
+                  - /url: /item/detail/13468d6a-0a6f-330c-bc2c-657174bcf0c3
+                  - generic [ref=f63e539]:
+                    - generic [ref=f63e540]: PC Case
+                    - generic [ref=f63e541]: $200
+                    - generic [ref=f63e543]: Anaheim, CA
+              - listitem [ref=f63e545]:
+                - link "Lian Li LANCOOL II Mesh RGB White Mid Tower ATX Computer Case Tempered Glass $49 in Alhambra, CA" [ref=f63e546] [cursor=pointer]:
+                  - /url: /item/detail/d57e2540-b4d5-3120-90a1-f814c34a9f01
+                  - generic [ref=f63e548]:
+                    - generic [ref=f63e549]: Lian Li LANCOOL II Mesh RGB White Mid Tower ATX Computer Case Tempered Glass
+                    - generic [ref=f63e550]: $49
+                    - generic [ref=f63e552]: Alhambra, CA
+              - listitem [ref=f63e554]:
+                - link "Lina li A3 PC $3,200 in South Gate, CA" [ref=f63e555] [cursor=pointer]:
+                  - /url: /item/detail/bf84e4fc-8a43-3c77-8b8e-9b0236cfaaf1
+                  - generic [ref=f63e557]:
+                    - generic [ref=f63e558]: Lina li A3 PC
+                    - generic [ref=f63e559]: $3,200
+                    - generic [ref=f63e561]: South Gate, CA
+              - listitem [ref=f63e563]:
+                - link "lian Li Lancool 206 Compact ATX RGB gaming computer case $50 in El Monte, CA" [ref=f63e564] [cursor=pointer]:
+                  - /url: /item/detail/8db480cf-b39a-354e-bcc6-279fdbe535bc
+                  - generic [ref=f63e566]:
+                    - generic [ref=f63e567]: lian Li Lancool 206 Compact ATX RGB gaming computer case
+                    - generic [ref=f63e568]: $50
+                    - generic [ref=f63e570]: El Monte, CA
+              - listitem [ref=f63e572]:
+                - link "Lian Li Der Bauer Gaming PC Case $100 in Santa Ana, CA" [ref=f63e573] [cursor=pointer]:
+                  - /url: /item/detail/3d430517-a432-3e88-aa4c-b72f9055f581
+                  - generic [ref=f63e575]:
+                    - generic [ref=f63e576]: Lian Li Der Bauer Gaming PC Case
+                    - generic [ref=f63e577]: $100
+                    - generic [ref=f63e579]: Santa Ana, CA
+      - contentinfo [ref=f63e580]:
+        - generic [ref=f63e582]:
+          - heading "Footer links" [level=2] [ref=f63e584]
+          - generic [ref=f63e585]:
+            - link "Offerup flywheel logo, link to home page" [ref=f63e587] [cursor=pointer]:
+              - /url: /
+              - img "OfferUp Logo" [ref=f63e588]
+            - link "Visit our Help Center (opens in a new window)" [ref=f63e591] [cursor=pointer]:
+              - /url: /support/sso?return_to=/hc/en-us
+              - text: Visit our Help Center
+            - generic [ref=f63e593]:
+              - generic [ref=f63e595]:
+                - heading "Company" [level=2] [ref=f63e596]
+                - list [ref=f63e597]:
+                  - listitem [ref=f63e598]:
+                    - link "About Us (opens in a new window)" [ref=f63e599] [cursor=pointer]:
+                      - /url: https://about.offerup.com
+                      - text: About Us
+                  - listitem [ref=f63e600]:
+                    - link "Careers (opens in a new window)" [ref=f63e601] [cursor=pointer]:
+                      - /url: https://about.offerup.com/careers
+                      - text: Careers
+                  - listitem [ref=f63e602]:
+                    - link "Press Center (opens in a new window)" [ref=f63e603] [cursor=pointer]:
+                      - /url: https://about.offerup.com/press
+                      - text: Press Center
+                  - listitem [ref=f63e604]:
+                    - link "Trust & Safety (opens in a new window)" [ref=f63e605] [cursor=pointer]:
+                      - /url: https://about.offerup.com/trust-safety
+                      - text: Trust & Safety
+                  - listitem [ref=f63e606]:
+                    - link "Insights (opens in a new window)" [ref=f63e607] [cursor=pointer]:
+                      - /url: https://about.offerup.com/insights
+                      - text: Insights
+                  - listitem [ref=f63e608]:
+                    - link "Recommerce Report (opens in a new window)" [ref=f63e609] [cursor=pointer]:
+                      - /url: https://recommercereport.com/
+                      - text: Recommerce Report
+                  - listitem [ref=f63e610]:
+                    - link "Leadership (opens in a new window)" [ref=f63e611] [cursor=pointer]:
+                      - /url: https://about.offerup.com/leadership
+                      - text: Leadership
+              - generic [ref=f63e613]:
+                - heading "OfferUp for Business" [level=2] [ref=f63e614]
+                - list [ref=f63e615]:
+                  - listitem [ref=f63e616]:
+                    - link "Business Portal (opens in a new window)" [ref=f63e617] [cursor=pointer]:
+                      - /url: https://offerup.com/business/selling/create
+                      - text: Business Portal
+                  - listitem [ref=f63e618]:
+                    - link "Motors (opens in a new window)" [ref=f63e619] [cursor=pointer]:
+                      - /url: https://business.offerup.com/motors
+                      - text: Motors
+                  - listitem [ref=f63e620]:
+                    - link "Services (opens in a new window)" [ref=f63e621] [cursor=pointer]:
+                      - /url: https://business.offerup.com/services
+                      - text: Services
+                  - listitem [ref=f63e622]:
+                    - link "Storefronts (opens in a new window)" [ref=f63e623] [cursor=pointer]:
+                      - /url: https://business.offerup.com/storefronts
+                      - text: Storefronts
+                  - listitem [ref=f63e624]:
+                    - link "Jobs (opens in a new window)" [ref=f63e625] [cursor=pointer]:
+                      - /url: https://business.offerup.com/jobs
+                      - text: Jobs
+                  - listitem [ref=f63e626]:
+                    - link "Business Help Center (opens in a new window)" [ref=f63e627] [cursor=pointer]:
+                      - /url: https://help.business.offerup.com/hc/en-us
+                      - text: Business Help Center
+            - generic [ref=f63e629]:
+              - generic [ref=f63e631]:
+                - heading "Find us on social media" [level=2] [ref=f63e633]
+                - button "Twitter social page, opens in a new tab," [ref=f63e635] [cursor=pointer]
+                - button "Facebook social page, opens in a new tab," [ref=f63e639] [cursor=pointer]
+                - button "Instagram social page, opens in a new tab," [ref=f63e643] [cursor=pointer]
+                - button "LinkedIn social page, opens in a new tab," [ref=f63e647] [cursor=pointer]
+              - button "Get the app" [ref=f63e651] [cursor=pointer]
+          - generic [ref=f63e653]:
+            - paragraph [ref=f63e656]: © 2026 OfferUp Inc.
+            - generic [ref=f63e657]:
+              - link "Terms of Service" [ref=f63e658] [cursor=pointer]:
+                - /url: /terms
+              - link "Privacy Policy" [ref=f63e659] [cursor=pointer]:
+                - /url: /privacy
+              - link "Do Not Sell or Share My Personal Information" [ref=f63e660] [cursor=pointer]:
+                - /url: /support/sso?return_to=/hc/en-us/articles/16899107359508#h_01J5VG83DJ870MZY76R1RHZ0WY
+              - link "Accessibility Statement" [ref=f63e661] [cursor=pointer]:
+                - /url: https://about.offerup.com/accessibility
+              - link "Sitemap" [ref=f63e662] [cursor=pointer]:
+                - /url: /sitemap
+    - region "Privacy Policy" [ref=f63e663]:
+      - paragraph [ref=f63e664]:
+        - text: To customize your experience and make it more user-friendly, we use cookies and similar tools for functional and analytics purposes. You can learn more about our privacy practices by reading our
+        - link "Privacy Policy" [ref=f63e665] [cursor=pointer]:
+          - /url: /privacy
+        - text: .
+      - button "Ok" [ref=f63e666] [cursor=pointer]
+  - alert [ref=f63e668]

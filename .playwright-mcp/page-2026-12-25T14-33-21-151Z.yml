@@ -1,0 +1,524 @@
+- generic [active] [ref=f20e1]:
+  - generic [ref=f20e2]:
+    - note [ref=f20e3]: "Search: atx mid tower case near Los Angeles, CA - OfferUp"
+    - alert [ref=f20e4]
+    - note [ref=f20e5]
+    - note [ref=f20e6]
+    - banner [ref=f20e7]:
+      - button "Skip to main content" [ref=f20e9] [cursor=pointer]
+      - generic [ref=f20e12]:
+        - generic [ref=f20e13]:
+          - generic [ref=f20e14]:
+            - link "OfferUp" [ref=f20e15] [cursor=pointer]:
+              - /url: /
+              - img "OfferUp Logo" [ref=f20e16]
+            - generic [ref=f20e30]:
+              - button "Search category" [ref=f20e34] [cursor=pointer]:
+                - generic [ref=f20e35]: For sale
+              - generic [ref=f20e39]:
+                - generic [ref=f20e43]:
+                  - generic [ref=f20e44]: Search For sale
+                  - generic [ref=f20e46]:
+                    - button "Search For sale button" [ref=f20e48] [cursor=pointer]
+                    - searchbox "Search For sale" [ref=f20e51]: atx mid tower case
+                    - button "Clear search text" [ref=f20e55] [cursor=pointer]:
+                      - img "Clear search text" [ref=f20e56]
+                - generic [ref=f20e58]: Use the down arrow to enter the dropdown. Use the up and down arrows to move through the list, and enter to select. To remove the current item in the list, use the tab key to move to the remove button of the currently selected item. Use Escape to close the dropdown and return to the search box.
+                - generic [ref=f20e59]: No results found
+              - button "Set my location currently set to" [ref=f20e62] [cursor=pointer]:
+                - generic [ref=f20e65]: Los Angeles · 30 miles
+          - generic [ref=f20e67]:
+            - button "Post" [ref=f20e71] [cursor=pointer]
+            - button "Get the app" [ref=f20e78] [cursor=pointer]
+            - button "Log in" [ref=f20e81] [cursor=pointer]
+        - separator [aria-hidden] [ref=f20e83]
+        - generic [ref=f20e84]:
+          - generic [ref=f20e85]:
+            - link "For sale" [ref=f20e86] [cursor=pointer]:
+              - /url: /
+            - link "Services" [ref=f20e88] [cursor=pointer]:
+              - /url: /services
+            - link "Jobs" [ref=f20e90] [cursor=pointer]:
+              - /url: /jobs
+            - link "Rentals" [ref=f20e92] [cursor=pointer]:
+              - /url: /rentals
+          - generic [ref=f20e95]:
+            - navigation [ref=f20e96]:
+              - list [ref=f20e97]:
+                - listitem [ref=f20e98]:
+                  - link "Electronics & Media" [ref=f20e99] [cursor=pointer]:
+                    - /url: /c/electronics-and-media
+                - listitem [ref=f20e101]:
+                  - link "Home & Garden" [ref=f20e102] [cursor=pointer]:
+                    - /url: /c/home-and-garden
+                - listitem [ref=f20e104]:
+                  - link "Clothing, Shoes, & Accessories" [ref=f20e105] [cursor=pointer]:
+                    - /url: /c/clothing-shoes-and-accessories
+                - listitem [ref=f20e107]:
+                  - link "Baby & Kids" [ref=f20e108] [cursor=pointer]:
+                    - /url: /c/baby-and-kids
+                - listitem [ref=f20e110]:
+                  - link "Vehicles" [ref=f20e111] [cursor=pointer]:
+                    - /url: /c/vehicles
+                - listitem [ref=f20e113]:
+                  - button "More categories" [ref=f20e114] [cursor=pointer]:
+                    - generic [ref=f20e115]: More
+            - generic [ref=f20e116]: Navigate Categories by tabbing to the major areas. Use the Down key to open the subcategory and then use the Down key once more to enter it. Navigate the subcategory using the Up and down keys. Once on the subcategory you are interested in. Use the Enter key to navigate to that page.
+    - generic [ref=f20e119]:
+      - navigation "Breadcrumbs" [ref=f20e121]:
+        - list [ref=f20e122]:
+          - listitem [ref=f20e123]: Home
+      - generic [ref=f20e124]:
+        - complementary [ref=f20e125]:
+          - generic [ref=f20e126]:
+            - generic [ref=f20e127]:
+              - heading "Filters" [level=2] [ref=f20e128]
+              - button "Clear all" [disabled] [ref=f20e129]
+            - generic [ref=f20e130]:
+              - heading "Categories" [level=2] [ref=f20e131]
+              - list [ref=f20e132]:
+                - listitem [ref=f20e133]:
+                  - link "Electronics & Media" [ref=f20e134] [cursor=pointer]:
+                    - /url: /search?q=atx+mid+tower+case&category=electronics-and-media
+                - listitem [ref=f20e135]:
+                  - link "Home & Garden" [ref=f20e136] [cursor=pointer]:
+                    - /url: /search?q=atx+mid+tower+case&category=home-and-garden
+                - listitem [ref=f20e137]:
+                  - link "Clothing, Shoes, & Accessories" [ref=f20e138] [cursor=pointer]:
+                    - /url: /search?q=atx+mid+tower+case&category=clothing-shoes-and-accessories
+                - listitem [ref=f20e139]:
+                  - link "Baby & Kids" [ref=f20e140] [cursor=pointer]:
+                    - /url: /search?q=atx+mid+tower+case&category=baby-and-kids
+                - listitem [ref=f20e141]:
+                  - link "Vehicles" [ref=f20e142] [cursor=pointer]:
+                    - /url: /search?q=atx+mid+tower+case&category=vehicles
+                - listitem [ref=f20e143]:
+                  - link "Toys, Games, & Hobbies" [ref=f20e144] [cursor=pointer]:
+                    - /url: /search?q=atx+mid+tower+case&category=toys-games-and-hobbies
+              - button "Show 8 more" [ref=f20e145] [cursor=pointer]
+            - region [ref=f20e146]:
+              - heading "Price range" [level=3] [ref=f20e148]
+              - generic [ref=f20e149]:
+                - slider "Minimum Price range": "0"
+                - slider "Maximum Price range": "1000"
+              - generic [ref=f20e152]:
+                - generic [ref=f20e153]:
+                  - generic [ref=f20e154]: $
+                  - textbox "Minimum Price range" [ref=f20e155]:
+                    - /placeholder: Min
+                - generic [ref=f20e156]: –
+                - generic [ref=f20e157]:
+                  - generic [ref=f20e158]: $
+                  - textbox "Maximum Price range" [ref=f20e159]:
+                    - /placeholder: Max
+              - generic [ref=f20e160]:
+                - button "Under $25" [ref=f20e161] [cursor=pointer]
+                - button "$25–100" [ref=f20e162] [cursor=pointer]
+                - button "$100–500" [ref=f20e163] [cursor=pointer]
+                - button "$500+" [ref=f20e164] [cursor=pointer]
+            - region [ref=f20e165]:
+              - heading "Condition" [level=3] [ref=f20e167]
+              - group "Condition" [ref=f20e168]:
+                - generic [ref=f20e169] [cursor=pointer]:
+                  - checkbox "New Unused, sealed box, undamaged" [ref=f20e170]
+                  - generic [ref=f20e172]:
+                    - generic [ref=f20e173]: New
+                    - generic [ref=f20e174]: Unused, sealed box, undamaged
+                - generic [ref=f20e175] [cursor=pointer]:
+                  - checkbox "Open box Unused, undamaged" [ref=f20e176]
+                  - generic [ref=f20e178]:
+                    - generic [ref=f20e179]: Open box
+                    - generic [ref=f20e180]: Unused, undamaged
+                - generic [ref=f20e181] [cursor=pointer]:
+                  - checkbox "Reconditioned Restored by seller or a third party" [ref=f20e182]
+                  - generic [ref=f20e184]:
+                    - generic [ref=f20e185]: Reconditioned
+                    - generic [ref=f20e186]: Restored by seller or a third party
+                - generic [ref=f20e187] [cursor=pointer]:
+                  - checkbox "Used Works perfectly, may show signs of wear" [ref=f20e188]
+                  - generic [ref=f20e190]:
+                    - generic [ref=f20e191]: Used
+                    - generic [ref=f20e192]: Works perfectly, may show signs of wear
+                - generic [ref=f20e193] [cursor=pointer]:
+                  - checkbox "For parts" [ref=f20e194]
+                  - generic [ref=f20e196]: For parts
+                - generic [ref=f20e198] [cursor=pointer]:
+                  - checkbox "Other See item details" [ref=f20e199]
+                  - generic [ref=f20e201]:
+                    - generic [ref=f20e202]: Other
+                    - generic [ref=f20e203]: See item details
+        - main [ref=f20e204]:
+          - generic [ref=f20e206]:
+            - heading "atx mid tower case" [level=1] [ref=f20e208]
+            - generic [ref=f20e210]:
+              - text: Sort by
+              - combobox "Sort by" [ref=f20e211] [cursor=pointer]:
+                - option "Best match (Default)" [selected]
+                - option "Recent first"
+                - option "Closest first"
+                - 'option "Price: Low to high"'
+                - 'option "Price: High to low"'
+          - heading "Selected filters" [level=2] [ref=f20e212]
+          - generic [ref=f20e213]:
+            - heading "Current listings" [level=2] [ref=f20e214]
+            - generic [ref=f20e215]:
+              - list [ref=f20e217]:
+                - listitem [ref=f20e219]:
+                  - link "Rosewill Mid-Tower ATX PC Case $30 in Monrovia, CA" [ref=f20e220] [cursor=pointer]:
+                    - /url: /item/detail/a7259e4b-c966-3d78-bffd-c66c2aa21215
+                    - img "Rosewill Mid-Tower ATX PC Case" [ref=f20e223]
+                    - generic [ref=f20e224]:
+                      - generic [ref=f20e225]: Rosewill Mid-Tower ATX PC Case
+                      - generic [ref=f20e226]: $30
+                      - generic [ref=f20e228]: Monrovia, CA
+                - listitem [ref=f20e230]:
+                  - link "Rosewill ATX Mid Tower Gaming PC Case (Black) - Open Box / New $40 in Phillips Ranch, CA" [ref=f20e231] [cursor=pointer]:
+                    - /url: /item/detail/5af65969-38c9-3b02-8422-ff79591553b7
+                    - img "Rosewill ATX Mid Tower Gaming PC Case (Black) - Open Box / New" [ref=f20e234]
+                    - generic [ref=f20e235]:
+                      - generic [ref=f20e236]: Rosewill ATX Mid Tower Gaming PC Case (Black) - Open Box / New
+                      - generic [ref=f20e237]: $40
+                      - generic [ref=f20e239]: Phillips Ranch, CA
+                - listitem [ref=f20e241]:
+                  - link "Montech X5M Black Gaming PC Case – 4 RGB Fans $45 in Brea, CA" [ref=f20e242] [cursor=pointer]:
+                    - /url: /item/detail/25f2fc5b-92c8-3f2a-b4c3-803c60756510
+                    - img "Montech X5M Black Gaming PC Case – 4 RGB Fans" [ref=f20e245]
+                    - generic [ref=f20e246]:
+                      - generic [ref=f20e247]: Montech X5M Black Gaming PC Case – 4 RGB Fans
+                      - generic [ref=f20e248]: $45
+                      - generic [ref=f20e250]: Brea, CA
+                - listitem [ref=f20e252]:
+                  - link "Xbox series x $650 in Fullerton, CA" [ref=f20e253] [cursor=pointer]:
+                    - /url: /item/detail/0e76e8f5-44bf-3ab5-bfae-e65ccc307eac
+                    - img "Xbox series x" [ref=f20e256]
+                    - generic [ref=f20e257]:
+                      - generic [ref=f20e258]: Xbox series x
+                      - generic [ref=f20e259]: $650
+                      - generic [ref=f20e261]: Fullerton, CA
+                - listitem [ref=f20e263]:
+                  - link "PC parts 4TB Nvme ssd | Aorus b650 mother board $499 in Fullerton, CA" [ref=f20e264] [cursor=pointer]:
+                    - /url: /item/detail/978ecefe-ef3b-3c1e-9687-72694a5bb2cc
+                    - generic [ref=f20e269]:
+                      - generic [ref=f20e270]: PC parts 4TB Nvme ssd | Aorus b650 mother board
+                      - generic [ref=f20e271]: $499
+                      - generic [ref=f20e273]: Fullerton, CA
+                - listitem [ref=f20e275]:
+                  - link "Rosewill PRISM S500 ATX Mid Tower Gaming PC Computer Case $65 in Anaheim, CA" [ref=f20e276] [cursor=pointer]:
+                    - /url: /item/detail/da88c1a2-a1b8-3882-8433-d29cd6e01e0c
+                    - img "Rosewill PRISM S500 ATX Mid Tower Gaming PC Computer Case" [ref=f20e279]
+                    - generic [ref=f20e280]:
+                      - generic [ref=f20e281]: Rosewill PRISM S500 ATX Mid Tower Gaming PC Computer Case
+                      - generic [ref=f20e282]: $65
+                      - generic [ref=f20e284]: Anaheim, CA
+                - listitem [ref=f20e286]:
+                  - link "Computer case Corsair 7000d $50 in Chino Hills, CA" [ref=f20e287] [cursor=pointer]:
+                    - /url: /item/detail/dd0bf4d4-a9ea-33b7-9406-a0a0254e1feb
+                    - img "Computer case Corsair 7000d" [ref=f20e290]
+                    - generic [ref=f20e291]:
+                      - generic [ref=f20e292]: Computer case Corsair 7000d
+                      - generic [ref=f20e293]: $50
+                      - generic [ref=f20e295]: Chino Hills, CA
+                - listitem [ref=f20e297]:
+                  - link "NZXT H5 Flow ATX Mid-Tower PC Case Black $80 in Los Angeles, CA" [ref=f20e298] [cursor=pointer]:
+                    - /url: /item/detail/ea09746c-eb84-344b-b384-e8897c2992e9
+                    - img "NZXT H5 Flow ATX Mid-Tower PC Case Black" [ref=f20e301]
+                    - generic [ref=f20e302]:
+                      - generic [ref=f20e303]: NZXT H5 Flow ATX Mid-Tower PC Case Black
+                      - generic [ref=f20e304]: $80
+                      - generic [ref=f20e306]: Los Angeles, CA
+                - listitem [ref=f20e308]:
+                  - link "4000D Tempered Glass Mid-Tower ATX Case — Black $60 in Anaheim, CA" [ref=f20e309] [cursor=pointer]:
+                    - /url: /item/detail/501485e3-e252-3a3a-8fea-89934f09cf02
+                    - generic [ref=f20e311]:
+                      - generic [ref=f20e312]: 4000D Tempered Glass Mid-Tower ATX Case — Black
+                      - generic [ref=f20e313]: $60
+                      - generic [ref=f20e315]: Anaheim, CA
+                - listitem [ref=f20e317]:
+                  - link "Mid-Tower ATX PC case $65 in South Gate, CA" [ref=f20e318] [cursor=pointer]:
+                    - /url: /item/detail/4cb67640-e11b-361a-8cfa-cb5da8052353
+                    - generic [ref=f20e320]:
+                      - generic [ref=f20e321]: Mid-Tower ATX PC case
+                      - generic [ref=f20e322]: $65
+                      - generic [ref=f20e324]: South Gate, CA
+                - listitem [ref=f20e326]:
+                  - link "4000D AIRFLOW Tempered Glass Mid-Tower ATX Case — Black $60 in Anaheim, CA" [ref=f20e327] [cursor=pointer]:
+                    - /url: /item/detail/152bd1f8-a1ad-36fb-a1fb-f7254bd6918c
+                    - generic [ref=f20e329]:
+                      - generic [ref=f20e330]: 4000D AIRFLOW Tempered Glass Mid-Tower ATX Case — Black
+                      - generic [ref=f20e331]: $60
+                      - generic [ref=f20e333]: Anaheim, CA
+                - listitem [ref=f20e335]:
+                  - link "1080p budget gaming pc $350 in Los Angeles, CA" [ref=f20e336] [cursor=pointer]:
+                    - /url: /item/detail/4e2d6cdb-748c-35bf-91ba-9a9b1af1695a
+                    - generic [ref=f20e338]:
+                      - generic [ref=f20e339]: 1080p budget gaming pc
+                      - generic [ref=f20e340]: $350
+                      - generic [ref=f20e342]: Los Angeles, CA
+                - listitem [ref=f20e344]:
+                  - link "Gaming pc $700 in Downey, CA" [ref=f20e345] [cursor=pointer]:
+                    - /url: /item/detail/17dc4051-7a7c-3fe5-960c-e2b5a323e581
+                    - generic [ref=f20e347]:
+                      - generic [ref=f20e348]: Gaming pc
+                      - generic [ref=f20e349]: $700
+                      - generic [ref=f20e351]: Downey, CA
+                - listitem [ref=f20e353]:
+                  - link "Lina li A3 PC $3,200 in South Gate, CA" [ref=f20e354] [cursor=pointer]:
+                    - /url: /item/detail/bf84e4fc-8a43-3c77-8b8e-9b0236cfaaf1
+                    - generic [ref=f20e356]:
+                      - generic [ref=f20e357]: Lina li A3 PC
+                      - generic [ref=f20e358]: $3,200
+                      - generic [ref=f20e360]: South Gate, CA
+                - listitem [ref=f20e362]:
+                  - link "NZXT H3 Flow pc case $55 in Downey, CA" [ref=f20e363] [cursor=pointer]:
+                    - /url: /item/detail/8af023ab-d8b4-3688-998b-f54712034a66
+                    - generic [ref=f20e365]:
+                      - generic [ref=f20e366]: NZXT H3 Flow pc case
+                      - generic [ref=f20e367]: $55
+                      - generic [ref=f20e369]: Downey, CA
+                - listitem [ref=f20e371]:
+                  - link "NZXT White Mid-Tower ATX PC Case And Custom Built Pc $800 in Lake View Terrace, CA" [ref=f20e372] [cursor=pointer]:
+                    - /url: /item/detail/f6bb8db1-2655-3d51-965c-d692bd2a9d53
+                    - generic [ref=f20e374]:
+                      - generic [ref=f20e375]: NZXT White Mid-Tower ATX PC Case And Custom Built Pc
+                      - generic [ref=f20e376]: $800
+                      - generic [ref=f20e378]: Lake View Terrace, CA
+                - listitem [ref=f20e380]:
+                  - link "ATX Mid Tower Computer Case $30 in Los Angeles, CA" [ref=f20e381] [cursor=pointer]:
+                    - /url: /item/detail/97edbbfb-0751-3aee-b486-38b405c36879
+                    - generic [ref=f20e383]:
+                      - generic [ref=f20e384]: ATX Mid Tower Computer Case
+                      - generic [ref=f20e385]: $30
+                      - generic [ref=f20e387]: Los Angeles, CA
+                - listitem [ref=f20e389]:
+                  - link "BitFenix White ATX Mid-Tower PC Case $50 in Los Angeles, CA" [ref=f20e390] [cursor=pointer]:
+                    - /url: /item/detail/b45a3329-41bb-36fe-a2a3-d449bcc5326f
+                    - generic [ref=f20e392]:
+                      - generic [ref=f20e393]: BitFenix White ATX Mid-Tower PC Case
+                      - generic [ref=f20e394]: $50
+                      - generic [ref=f20e396]: Los Angeles, CA
+                - listitem [ref=f20e398]:
+                  - link "IBUYPOWER pc case $15 in Downey, CA" [ref=f20e399] [cursor=pointer]:
+                    - /url: /item/detail/a95a9933-6534-343b-a286-6ef2964748cf
+                    - generic [ref=f20e401]:
+                      - generic [ref=f20e402]: IBUYPOWER pc case
+                      - generic [ref=f20e403]: $15
+                      - generic [ref=f20e405]: Downey, CA
+                - listitem [ref=f20e407]:
+                  - link "Okinos Aqua 9 Mid Tower PC Case 5 × 120mm ARGB PWM Fan Pre-Installed $65 in Irwindale, CA" [ref=f20e408] [cursor=pointer]:
+                    - /url: /item/detail/0bbc65b2-dbc1-313a-8c65-8eb0673de9a8
+                    - generic [ref=f20e410]:
+                      - generic [ref=f20e411]: Okinos Aqua 9 Mid Tower PC Case 5 × 120mm ARGB PWM Fan Pre-Installed
+                      - generic [ref=f20e412]: $65
+                      - generic [ref=f20e414]: Irwindale, CA
+                - listitem [ref=f20e416]:
+                  - link "MSI Mid-Tower ATX PC Case with RGB Fans $275 in Monrovia, CA" [ref=f20e417] [cursor=pointer]:
+                    - /url: /item/detail/3a880f45-b59a-3898-b4c8-88e3d5879bcc
+                    - generic [ref=f20e419]:
+                      - generic [ref=f20e420]: MSI Mid-Tower ATX PC Case with RGB Fans
+                      - generic [ref=f20e421]: $275
+                      - generic [ref=f20e423]: Monrovia, CA
+                - listitem [ref=f20e425]:
+                  - link "Aires $607 in El Monte, CA" [ref=f20e426] [cursor=pointer]:
+                    - /url: /item/detail/e9c50a7c-ad5f-3ed1-8cfd-122fb899c61b
+                    - generic [ref=f20e428]:
+                      - generic [ref=f20e429]: Aires
+                      - generic [ref=f20e430]: $607
+                      - generic [ref=f20e432]: El Monte, CA
+                - listitem [ref=f20e434]:
+                  - link "ATX Mid Tower Computer Case Airflow $10 in Long Beach, CA" [ref=f20e435] [cursor=pointer]:
+                    - /url: /item/detail/49d944ad-93e4-37df-b7c3-38e4291d61b9
+                    - generic [ref=f20e437]:
+                      - generic [ref=f20e438]: ATX Mid Tower Computer Case Airflow
+                      - generic [ref=f20e439]: $10
+                      - generic [ref=f20e441]: Long Beach, CA
+                - listitem [ref=f20e443]:
+                  - link "Computers $850 in Los Angeles, CA" [ref=f20e444] [cursor=pointer]:
+                    - /url: /item/detail/afe8de6e-bf80-3c71-bf6a-f6c9da550218
+                    - generic [ref=f20e446]:
+                      - generic [ref=f20e447]: Computers
+                      - generic [ref=f20e448]: $850
+                      - generic [ref=f20e450]: Los Angeles, CA
+                - listitem [ref=f20e452]:
+                  - link "Gaming pc $500 in Los Angeles, CA" [ref=f20e453] [cursor=pointer]:
+                    - /url: /item/detail/0856c4ca-676c-35f5-9263-835e343b7b90
+                    - generic [ref=f20e455]:
+                      - generic [ref=f20e456]: Gaming pc
+                      - generic [ref=f20e457]: $500
+                      - generic [ref=f20e459]: Los Angeles, CA
+                - listitem [ref=f20e461]:
+                  - link "Rosewill - PRISM S-LITE ATX Mid Tower Gaming PC Computer Case with 2 x 120mm Fans PC Case $40 in Anaheim, CA" [ref=f20e462] [cursor=pointer]:
+                    - /url: /item/detail/4ea9dc87-843a-3c10-ab0c-5d708dc727d3
+                    - generic [ref=f20e464]:
+                      - generic [ref=f20e465]: Rosewill - PRISM S-LITE ATX Mid Tower Gaming PC Computer Case with 2 x 120mm Fans PC Case
+                      - generic [ref=f20e466]: $40
+                      - generic [ref=f20e468]: Anaheim, CA
+                - listitem [ref=f20e470]:
+                  - link "LIAN LI SUP01 White Steel / Tempered Glass ATX Mid Tower Computer Case $65 in Irwindale, CA" [ref=f20e471] [cursor=pointer]:
+                    - /url: /item/detail/59929183-87bc-359b-9379-ec1c62749b4e
+                    - generic [ref=f20e473]:
+                      - generic [ref=f20e474]: LIAN LI SUP01 White Steel / Tempered Glass ATX Mid Tower Computer Case
+                      - generic [ref=f20e475]: $65
+                      - generic [ref=f20e477]: Irwindale, CA
+                - listitem [ref=f20e479]:
+                  - link "LIAN LI SUP01 Black Steel / Tempered Glass ATX Mid Tower Computer Case $65 in Irwindale, CA" [ref=f20e480] [cursor=pointer]:
+                    - /url: /item/detail/a03d19ac-3550-35e2-b1fe-20dcb4bf11f2
+                    - generic [ref=f20e482]:
+                      - generic [ref=f20e483]: LIAN LI SUP01 Black Steel / Tempered Glass ATX Mid Tower Computer Case
+                      - generic [ref=f20e484]: $65
+                      - generic [ref=f20e486]: Irwindale, CA
+                - listitem [ref=f20e488]:
+                  - link "NZXT H6 Flow Mid-Tower PC Case $60 in Los Angeles, CA" [ref=f20e489] [cursor=pointer]:
+                    - /url: /item/detail/4893130f-46e3-3a49-a34c-2930abef6f0a
+                    - generic [ref=f20e491]:
+                      - generic [ref=f20e492]: NZXT H6 Flow Mid-Tower PC Case
+                      - generic [ref=f20e493]: $60
+                      - generic [ref=f20e495]: Los Angeles, CA
+                - listitem [ref=f20e497]:
+                  - link "Thermaltake V200tg ATX Mid Tower Case $50 in Los Angeles, CA" [ref=f20e498] [cursor=pointer]:
+                    - /url: /item/detail/8582a21e-baf9-3b9f-9869-636a2cc13d7f
+                    - generic [ref=f20e500]:
+                      - generic [ref=f20e501]: Thermaltake V200tg ATX Mid Tower Case
+                      - generic [ref=f20e502]: $50
+                      - generic [ref=f20e504]: Los Angeles, CA
+                - listitem [ref=f20e506]:
+                  - link "Mid Tower ATX PC Case Tempered Glass $30 in Whittier, CA" [ref=f20e507] [cursor=pointer]:
+                    - /url: /item/detail/a5e06611-407b-3803-a6f8-dae284c0ac66
+                    - generic [ref=f20e509]:
+                      - generic [ref=f20e510]: Mid Tower ATX PC Case Tempered Glass
+                      - generic [ref=f20e511]: $30
+                      - generic [ref=f20e513]: Whittier, CA
+                - listitem [ref=f20e515]:
+                  - link "pink Apevia X-Mirage ATX Mid Tower Case $25 in Santa Ana, CA" [ref=f20e516] [cursor=pointer]:
+                    - /url: /item/detail/4e97fc48-e39b-3287-99b5-f7f02f8d2e60
+                    - generic [ref=f20e518]:
+                      - generic [ref=f20e519]: pink Apevia X-Mirage ATX Mid Tower Case
+                      - generic [ref=f20e520]: $25
+                      - generic [ref=f20e522]: Santa Ana, CA
+                - listitem [ref=f20e524]:
+                  - link "Fractal Design FDCMES2A03 Meshify 2 Black ATX Mid Tower PC Case $50 in Fullerton, CA" [ref=f20e525] [cursor=pointer]:
+                    - /url: /item/detail/d21c1b3c-236d-3fc1-855d-d2d0b4458d3f
+                    - generic [ref=f20e527]:
+                      - generic [ref=f20e528]: Fractal Design FDCMES2A03 Meshify 2 Black ATX Mid Tower PC Case
+                      - generic [ref=f20e529]: $50
+                      - generic [ref=f20e531]: Fullerton, CA
+                - listitem [ref=f20e533]:
+                  - link "High-End Gaming PC | RX 7900 XTX 24GB | Ryzen 7 7800X3D | 64GB DDR5 | 2TB SSD $2,200 in City Of Industry, CA" [ref=f20e534] [cursor=pointer]:
+                    - /url: /item/detail/a6ef1751-b6ff-3b19-a990-7a8aefcf0e91
+                    - generic [ref=f20e536]:
+                      - generic [ref=f20e537]: High-End Gaming PC | RX 7900 XTX 24GB | Ryzen 7 7800X3D | 64GB DDR5 | 2TB SSD
+                      - generic [ref=f20e538]: $2,200
+                      - generic [ref=f20e540]: City Of Industry, CA
+                - listitem [ref=f20e542]:
+                  - link "NZXT H700i - ATX Mid-Tower PC Case $125 in Norwalk, CA" [ref=f20e543] [cursor=pointer]:
+                    - /url: /item/detail/d09b8692-219f-3512-adde-05a4f6c94759
+                    - generic [ref=f20e545]:
+                      - generic [ref=f20e546]: NZXT H700i - ATX Mid-Tower PC Case
+                      - generic [ref=f20e547]: $125
+                      - generic [ref=f20e549]: Norwalk, CA
+                - listitem [ref=f20e551]:
+                  - link "Corsair 4000D Airflow ATX Mid Tower Case $45 in Long Beach, CA" [ref=f20e552] [cursor=pointer]:
+                    - /url: /item/detail/6fa158d8-5284-3a5a-b91c-2a3ad1e131bf
+                    - generic [ref=f20e554]:
+                      - generic [ref=f20e555]: Corsair 4000D Airflow ATX Mid Tower Case
+                      - generic [ref=f20e556]: $45
+                      - generic [ref=f20e558]: Long Beach, CA
+                - listitem [ref=f20e560]:
+                  - link "NZXT mid tower ATX case $40 in Bellflower, CA" [ref=f20e561] [cursor=pointer]:
+                    - /url: /item/detail/5c5cdeb1-f337-307f-8441-45b3ee1bec70
+                    - generic [ref=f20e563]:
+                      - generic [ref=f20e564]: NZXT mid tower ATX case
+                      - generic [ref=f20e565]: $40
+                      - generic [ref=f20e567]: Bellflower, CA
+                - listitem [ref=f20e569]:
+                  - link "Mid-Tower ATX PC Case with Fan and Cables $30 in Los Angeles, CA" [ref=f20e570] [cursor=pointer]:
+                    - /url: /item/detail/75916fd7-31b8-3638-8214-5fa421c55848
+                    - generic [ref=f20e572]:
+                      - generic [ref=f20e573]: Mid-Tower ATX PC Case with Fan and Cables
+                      - generic [ref=f20e574]: $30
+                      - generic [ref=f20e576]: Los Angeles, CA
+                - listitem [ref=f20e578]:
+                  - link "CORSAIR - iCUE 5000D RGB AIRFLOW ATX Mid-Tower PC Case - True White $105 in Hawthorne, CA" [ref=f20e579] [cursor=pointer]:
+                    - /url: /item/detail/368a921c-a33d-37a7-8cd2-7c45fc4a63db
+                    - generic [ref=f20e581]:
+                      - generic [ref=f20e582]: CORSAIR - iCUE 5000D RGB AIRFLOW ATX Mid-Tower PC Case - True White
+                      - generic [ref=f20e583]: $105
+                      - generic [ref=f20e585]: Hawthorne, CA
+                - listitem [ref=f20e587]:
+                  - link "CFI Prime 211 CFI-A4896 Black ATX Mid Tower Computer Case With LG DVD RW And 30 Blank Disc $50 in Pasadena, CA" [ref=f20e588] [cursor=pointer]:
+                    - /url: /item/detail/d174ad5b-e794-32a4-850c-78859b3d2443
+                    - generic [ref=f20e590]:
+                      - generic [ref=f20e591]: CFI Prime 211 CFI-A4896 Black ATX Mid Tower Computer Case With LG DVD RW And 30 Blank Disc
+                      - generic [ref=f20e592]: $50
+                      - generic [ref=f20e594]: Pasadena, CA
+                - listitem [ref=f20e596]:
+                  - link "Customized Cyberpower Desktop PC Tower $500 in Los Angeles, CA" [ref=f20e597] [cursor=pointer]:
+                    - /url: /item/detail/67bcb45f-bf57-3e63-8dae-901ab605b85d
+                    - generic [ref=f20e599]:
+                      - generic [ref=f20e600]: Customized Cyberpower Desktop PC Tower
+                      - generic [ref=f20e601]: $500
+                      - generic [ref=f20e603]: Los Angeles, CA
+                - listitem [ref=f20e605]:
+                  - link "mid-tower ATX computer case NZXT H440 $75 in Santa Ana, CA" [ref=f20e606] [cursor=pointer]:
+                    - /url: /item/detail/f1a02890-0486-3aa8-aa38-88c44d3e7510
+                    - generic [ref=f20e608]:
+                      - generic [ref=f20e609]: mid-tower ATX computer case NZXT H440
+                      - generic [ref=f20e610]: $75
+                      - generic [ref=f20e612]: Santa Ana, CA
+                - listitem [ref=f20e614]:
+                  - link "PART OUT — i9-12900K, ASUS ROG Z690 Hero, Lancool III, 850W $550 in Cypress, CA" [ref=f20e615] [cursor=pointer]:
+                    - /url: /item/detail/7a0d8172-13c0-35ae-9462-9ed44feca339
+                    - generic [ref=f20e617]:
+                      - generic [ref=f20e618]: PART OUT — i9-12900K, ASUS ROG Z690 Hero, Lancool III, 850W
+                      - generic [ref=f20e619]: $550
+                      - generic [ref=f20e621]: Cypress, CA
+                - listitem [ref=f20e623]:
+                  - link "Geometric Future M5 Mid Tower ATX PC Case $80 in City Of Industry, CA" [ref=f20e624] [cursor=pointer]:
+                    - /url: /item/detail/73d4026a-863b-36c3-ad2a-6ed6989df5c6
+                    - generic [ref=f20e626]:
+                      - generic [ref=f20e627]: Geometric Future M5 Mid Tower ATX PC Case
+                      - generic [ref=f20e628]: $80
+                      - generic [ref=f20e630]: City Of Industry, CA
+                - listitem [ref=f20e632]:
+                  - link "White Mid-Tower ATX PC Case $45 in El Monte, CA" [ref=f20e633] [cursor=pointer]:
+                    - /url: /item/detail/64b6b600-e346-3361-a4c3-cc16d50c480d
+                    - generic [ref=f20e635]:
+                      - generic [ref=f20e636]: White Mid-Tower ATX PC Case
+                      - generic [ref=f20e637]: $45
+                      - generic [ref=f20e639]: El Monte, CA
+                - listitem [ref=f20e641]:
+                  - link "Musetek 903-S6 ATX Mid-Tower Computer Case $100 in Anaheim, CA" [ref=f20e642] [cursor=pointer]:
+                    - /url: /item/detail/469a36ba-6008-354f-b3d2-54fba7e14d4e
+                    - generic [ref=f20e644]:
+                      - generic [ref=f20e645]: Musetek 903-S6 ATX Mid-Tower Computer Case
+                      - generic [ref=f20e646]: $100
+                      - generic [ref=f20e648]: Anaheim, CA
+                - listitem [ref=f20e650]:
+                  - link "Corsair iCUE 4000X RGB Mid-Tower ATX Case $60 in Placentia, CA" [ref=f20e651] [cursor=pointer]:
+                    - /url: /item/detail/6d1adbfb-5fa6-3c6f-bce8-1833edf0debf
+                    - generic [ref=f20e653]:
+                      - generic [ref=f20e654]: Corsair iCUE 4000X RGB Mid-Tower ATX Case
+                      - generic [ref=f20e655]: $60
+                      - generic [ref=f20e657]: Placentia, CA
+                - listitem [ref=f20e659]:
+                  - link "ATX Mid-Tower PC Case Empty Shell has both sides $45 in Pico Rivera, CA" [ref=f20e660] [cursor=pointer]:
+                    - /url: /item/detail/e414bc44-2fdb-3f19-92b9-4f2b82e7a4e1
+                    - generic [ref=f20e662]:
+                      - generic [ref=f20e663]: ATX Mid-Tower PC Case Empty Shell has both sides
+                      - generic [ref=f20e664]: $45
+                      - generic [ref=f20e666]: Pico Rivera, CA
+                - listitem [ref=f20e668]:
+                  - link "Corsair Carbide Spec Alpha ATX Mid Tower Case $55 in Los Angeles, CA" [ref=f20e669] [cursor=pointer]:
+                    - /url: /item/detail/4ed989e9-f65b-3c23-9b32-977eccf92845
+                    - generic [ref=f20e671]:
+                      - generic [ref=f20e672]: Corsair Carbide Spec Alpha ATX Mid Tower Case
+                      - generic [ref=f20e673]: $55
+                      - generic [ref=f20e675]: Los Angeles, CA
+              - progressbar "Spinner" [ref=f20e677]
+    - region "Privacy Policy" [ref=f20e680]:
+      - paragraph [ref=f20e681]:
+        - text: To customize your experience and make it more user-friendly, we use cookies and similar tools for functional and analytics purposes. You can learn more about our privacy practices by reading our
+        - link "Privacy Policy" [ref=f20e682] [cursor=pointer]:
+          - /url: /privacy
+        - text: .
+      - button "Ok" [ref=f20e683] [cursor=pointer]
+  - alert [ref=f20e685]

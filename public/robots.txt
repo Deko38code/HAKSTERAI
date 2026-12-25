@@ -1,0 +1,22 @@
+# robots.txt — haksterai.com
+#
+# Before 2026-12-25 this path returned the homepage HTML as text/plain (the SPA
+# fallback had no robots.txt to serve), so the file Google fetched was a 71 KB
+# page of markup with no Sitemap directive. This is the real file.
+#
+# Public marketing pages are crawlable; owner and app surfaces are disallowed
+# here AND carry <meta name="robots" content="noindex,nofollow"> in their own
+# markup, so a stray inbound link still cannot get them indexed.
+
+User-agent: *
+Allow: /
+
+Disallow: /api/
+Disallow: /admin/
+Disallow: /dashboard/
+Disallow: /hakterm/
+Disallow: /terminal/
+Disallow: /hack/
+Disallow: /portal/
+
+Sitemap: https://haksterai.com/sitemap.xml

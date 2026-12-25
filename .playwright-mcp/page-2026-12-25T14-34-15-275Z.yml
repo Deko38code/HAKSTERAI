@@ -1,0 +1,496 @@
+- generic [active] [ref=f36e1]:
+  - generic [ref=f36e2]:
+    - note [ref=f36e3]: Computer case Corsair 7000d for Sale in Chino Hills, CA - OfferUp
+    - alert [ref=f36e4]
+    - note [ref=f36e5]
+    - note [ref=f36e6]
+    - banner [ref=f36e7]:
+      - button "Skip to main content" [ref=f36e9] [cursor=pointer]
+      - generic [ref=f36e12]:
+        - generic [ref=f36e13]:
+          - generic [ref=f36e14]:
+            - link "OfferUp" [ref=f36e15] [cursor=pointer]:
+              - /url: /
+              - img "OfferUp Logo" [ref=f36e16]
+            - generic [ref=f36e30]:
+              - button "Search category" [ref=f36e34] [cursor=pointer]:
+                - generic [ref=f36e35]: For sale
+              - generic [ref=f36e39]:
+                - generic [ref=f36e43]:
+                  - generic [ref=f36e44]: Search For sale
+                  - generic [ref=f36e46]:
+                    - button "Search For sale button" [ref=f36e48] [cursor=pointer]
+                    - searchbox "Search For sale" [ref=f36e51]
+                - generic [ref=f36e52]: Use the down arrow to enter the dropdown. Use the up and down arrows to move through the list, and enter to select. To remove the current item in the list, use the tab key to move to the remove button of the currently selected item. Use Escape to close the dropdown and return to the search box.
+                - generic [ref=f36e53]: No results found
+              - button "Set my location currently set to Los Angeles" [ref=f36e56] [cursor=pointer]:
+                - generic [ref=f36e59]: Los Angeles
+          - generic [ref=f36e61]:
+            - button "Post" [ref=f36e65] [cursor=pointer]
+            - button "Get the app" [ref=f36e72] [cursor=pointer]
+            - button "Log in" [ref=f36e75] [cursor=pointer]
+        - separator [aria-hidden] [ref=f36e77]
+        - generic [ref=f36e78]:
+          - generic [ref=f36e79]:
+            - link "For sale" [ref=f36e80] [cursor=pointer]:
+              - /url: /
+            - link "Services" [ref=f36e82] [cursor=pointer]:
+              - /url: /services
+            - link "Jobs" [ref=f36e84] [cursor=pointer]:
+              - /url: /jobs
+            - link "Rentals" [ref=f36e86] [cursor=pointer]:
+              - /url: /rentals
+          - generic [ref=f36e89]:
+            - navigation [ref=f36e90]:
+              - list [ref=f36e91]:
+                - listitem [ref=f36e92]:
+                  - link "Electronics & Media" [ref=f36e93] [cursor=pointer]:
+                    - /url: /c/electronics-and-media
+                - listitem [ref=f36e95]:
+                  - link "Home & Garden" [ref=f36e96] [cursor=pointer]:
+                    - /url: /c/home-and-garden
+                - listitem [ref=f36e98]:
+                  - link "Clothing, Shoes, & Accessories" [ref=f36e99] [cursor=pointer]:
+                    - /url: /c/clothing-shoes-and-accessories
+                - listitem [ref=f36e101]:
+                  - link "Baby & Kids" [ref=f36e102] [cursor=pointer]:
+                    - /url: /c/baby-and-kids
+                - listitem [ref=f36e104]:
+                  - link "Vehicles" [ref=f36e105] [cursor=pointer]:
+                    - /url: /c/vehicles
+                - listitem [ref=f36e107]:
+                  - button "More categories" [ref=f36e108] [cursor=pointer]:
+                    - generic [ref=f36e109]: More
+            - generic [ref=f36e110]: Navigate Categories by tabbing to the major areas. Use the Down key to open the subcategory and then use the Down key once more to enter it. Navigate the subcategory using the Up and down keys. Once on the subcategory you are interested in. Use the Enter key to navigate to that page.
+    - generic [ref=f36e111]:
+      - generic [ref=f36e113]:
+        - menu "Go to Listing Details area" [ref=f36e115]:
+          - menuitem "Skip to Make Offer" [ref=f36e116] [cursor=pointer]
+          - menuitem "Skip to Save, Report, and Share" [ref=f36e117] [cursor=pointer]
+          - menuitem "Back to Top" [ref=f36e118] [cursor=pointer]
+        - main [ref=f36e119]:
+          - navigation "Breadcrumbs" [ref=f36e121]:
+            - list [ref=f36e122]:
+              - listitem [ref=f36e123]:
+                - link "Home" [ref=f36e124] [cursor=pointer]:
+                  - /url: /
+              - listitem [aria-hidden] [ref=f36e125]: ›
+              - listitem [ref=f36e126]:
+                - link "States" [ref=f36e127] [cursor=pointer]:
+                  - /url: /explore/state
+              - listitem [aria-hidden] [ref=f36e128]: ›
+              - listitem [ref=f36e129]:
+                - link "California" [ref=f36e130] [cursor=pointer]:
+                  - /url: /explore/state/ca
+              - listitem [aria-hidden] [ref=f36e131]: ›
+              - listitem [ref=f36e132]:
+                - link "Chino Hills" [ref=f36e133] [cursor=pointer]:
+                  - /url: /in/chino-hills-ca
+              - listitem [aria-hidden] [ref=f36e134]: ›
+              - listitem [ref=f36e135]:
+                - link "Electronics & Media" [ref=f36e136] [cursor=pointer]:
+                  - /url: /c/electronics-and-media/in/chino-hills-ca
+              - listitem [aria-hidden] [ref=f36e137]: ›
+              - listitem [ref=f36e138]:
+                - link "Computers & Accessories" [ref=f36e139] [cursor=pointer]:
+                  - /url: /c/computers-and-accessories/in/chino-hills-ca
+              - listitem [aria-hidden] [ref=f36e140]: ›
+              - listitem [ref=f36e141]: Computer case Corsair 7000d
+          - generic [ref=f36e142]:
+            - generic [ref=f36e143]:
+              - generic [ref=f36e145]:
+                - generic [ref=f36e147]:
+                  - generic [ref=f36e148]:
+                    - generic [ref=f36e149]:
+                      - heading "Take action" [level=2] [ref=f36e151]
+                      - button [ref=f36e153] [cursor=pointer]
+                      - button [ref=f36e158] [cursor=pointer]
+                      - button [ref=f36e163] [cursor=pointer]
+                    - button "Back to main" [ref=f36e168] [cursor=pointer]
+                  - generic [ref=f36e170]:
+                    - paragraph [ref=f36e174]: $50
+                    - heading "Computer case Corsair 7000d" [level=1] [ref=f36e177]
+                    - paragraph [ref=f36e179]:
+                      - generic [ref=f36e180]: Posted about 20 hours ago
+                      - text: in Chino Hills, CA
+                    - paragraph:
+                      - generic [ref=f36e181]: "Listed in categories:"
+                - generic [ref=f36e182]:
+                  - button "Back to main" [ref=f36e184] [cursor=pointer]
+                  - heading "Sold by" [level=2] [ref=f36e187]
+                  - link "Axel M. V." [ref=f36e188] [cursor=pointer]:
+                    - /url: /p/135973071
+                    - generic [ref=f36e189]:
+                      - img "Axel M. V." [ref=f36e192]
+                      - generic [ref=f36e193]:
+                        - paragraph [ref=f36e194]: Axel M. V.
+                        - generic [ref=f36e195]:
+                          - paragraph [ref=f36e196]: Joined Apr 2022
+                          - paragraph [ref=f36e197]: "|"
+                          - generic [ref=f36e198]:
+                            - figure "5 rating" [ref=f36e199]
+                            - paragraph [ref=f36e210]:
+                              - text: (8)
+                              - generic [ref=f36e211]: offer up reviews
+                - generic [ref=f36e213]:
+                  - button "Ask" [ref=f36e215] [cursor=pointer]
+                  - button "Make offer" [ref=f36e218] [cursor=pointer]
+                - separator [aria-hidden] [ref=f36e221]
+                - generic [ref=f36e225]:
+                  - paragraph [ref=f36e227]: Chat securely on the app
+                  - generic [ref=f36e229]:
+                    - button [ref=f36e231] [cursor=pointer]:
+                      - img "Download on the App Store" [ref=f36e232]
+                    - button [ref=f36e246] [cursor=pointer]:
+                      - img "Get it on Google Play" [ref=f36e247]
+              - generic [ref=f36e265]:
+                - 'img "Image #1" [ref=f36e276] [cursor=pointer]'
+                - generic [ref=f36e278]:
+                  - heading "Description" [level=2] [ref=f36e280]
+                  - paragraph [ref=f36e283]: Used Empty pc case supports up to a full atx motherboard
+                - generic [ref=f36e285]:
+                  - heading "Details" [level=2] [ref=f36e287]
+                  - generic [ref=f36e291]:
+                    - term [ref=f36e292]:
+                      - paragraph [ref=f36e293]: Condition
+                    - definition [ref=f36e294]:
+                      - paragraph [ref=f36e295]: Used (normal wear)
+                - generic [ref=f36e297]:
+                  - heading "Item location map" [level=2] [ref=f36e299]
+                  - paragraph [ref=f36e303]: Map is approximate to keep seller’s location private.
+            - generic [ref=f36e305]:
+              - heading "Related searches" [level=2] [ref=f36e307]
+              - generic [ref=f36e311]:
+                - list [ref=f36e312]:
+                  - listitem [ref=f36e313]:
+                    - link "PS5" [ref=f36e314] [cursor=pointer]:
+                      - /url: /c/video-games-and-consoles/ps5
+                  - listitem [ref=f36e316]:
+                    - link "iPhone" [ref=f36e317] [cursor=pointer]:
+                      - /url: /c/cell-phones-and-accessories/iphone
+                  - listitem [ref=f36e319]:
+                    - link "Nintendo Switch" [ref=f36e320] [cursor=pointer]:
+                      - /url: /c/video-games-and-consoles/nintendo-switch
+                  - listitem [ref=f36e322]:
+                    - link "Laptop" [ref=f36e323] [cursor=pointer]:
+                      - /url: /c/computers-and-accessories/laptop
+                  - listitem [ref=f36e325]:
+                    - link "Xbox Series X" [ref=f36e326] [cursor=pointer]:
+                      - /url: /c/video-games-and-consoles/xbox-series-x
+                  - listitem [ref=f36e328]:
+                    - link "Nintendo" [ref=f36e329] [cursor=pointer]:
+                      - /url: /c/video-games-and-consoles/nintendo
+                  - listitem [ref=f36e331]:
+                    - link "PS4" [ref=f36e332] [cursor=pointer]:
+                      - /url: /c/video-games-and-consoles/ps4
+                  - listitem [ref=f36e334]:
+                    - link "Xbox Series S" [ref=f36e335] [cursor=pointer]:
+                      - /url: /c/video-games-and-consoles/xbox-series-s
+                  - listitem [ref=f36e337]:
+                    - link "Apple Watch" [ref=f36e338] [cursor=pointer]:
+                      - /url: /c/electronics-and-media/apple-watch
+                  - listitem [ref=f36e340]:
+                    - link "AirPods" [ref=f36e341] [cursor=pointer]:
+                      - /url: /c/audio-and-speakers/airpods
+                  - listitem [ref=f36e343]:
+                    - link "Nintendo Switch 2" [ref=f36e344] [cursor=pointer]:
+                      - /url: /c/video-games-and-consoles/nintendo-switch-2
+                  - listitem [ref=f36e346]:
+                    - link "iPhone 13" [ref=f36e347] [cursor=pointer]:
+                      - /url: /c/cell-phones-and-accessories/iphone-13
+                  - listitem [ref=f36e349]:
+                    - link "iPhone 15" [ref=f36e350] [cursor=pointer]:
+                      - /url: /c/cell-phones-and-accessories/iphone-15
+                  - listitem [ref=f36e352]:
+                    - link "iPhone 16" [ref=f36e353] [cursor=pointer]:
+                      - /url: /c/cell-phones-and-accessories/iphone-16
+                  - listitem [ref=f36e355]:
+                    - link "iPhone 17" [ref=f36e356] [cursor=pointer]:
+                      - /url: /c/cell-phones-and-accessories/iphone-17
+                  - listitem [ref=f36e358]:
+                    - link "JBL speaker" [ref=f36e359] [cursor=pointer]:
+                      - /url: /c/audio-and-speakers/jbl-speaker
+                  - listitem [ref=f36e361]:
+                    - link "iPhone 14" [ref=f36e362] [cursor=pointer]:
+                      - /url: /c/cell-phones-and-accessories/iphone-14
+                  - listitem [ref=f36e364]:
+                    - link "PS3" [ref=f36e365] [cursor=pointer]:
+                      - /url: /c/video-games-and-consoles/ps3
+                  - listitem [ref=f36e367]:
+                    - link "PSP" [ref=f36e368] [cursor=pointer]:
+                      - /url: /c/video-games-and-consoles/psp
+                  - listitem [ref=f36e370]:
+                    - link "Bluetooth speaker" [ref=f36e371] [cursor=pointer]:
+                      - /url: /c/electronics-and-media/bluetooth-speaker
+                  - listitem [ref=f36e373]:
+                    - link "MacBook Pro" [ref=f36e374] [cursor=pointer]:
+                      - /url: /c/computers-and-accessories/macbook-pro
+                  - listitem [ref=f36e376]:
+                    - link "PS2" [ref=f36e377] [cursor=pointer]:
+                      - /url: /c/video-games-and-consoles/ps2
+                  - listitem [ref=f36e379]:
+                    - link "Bose" [ref=f36e380] [cursor=pointer]:
+                      - /url: /c/audio-and-speakers/bose
+                  - listitem [ref=f36e382]:
+                    - link "Digital camera" [ref=f36e383] [cursor=pointer]:
+                      - /url: /c/camera-and-camcorder-accessories/digital-camera
+                  - listitem [ref=f36e385]:
+                    - link "iPhone 12" [ref=f36e386] [cursor=pointer]:
+                      - /url: /c/cell-phones-and-accessories/iphone-12
+                  - listitem [ref=f36e388]:
+                    - link "Samsung Galaxy" [ref=f36e389] [cursor=pointer]:
+                      - /url: /c/cell-phones-and-accessories/samsung-galaxy
+                  - listitem [ref=f36e391]:
+                    - link "Tablet" [ref=f36e392] [cursor=pointer]:
+                      - /url: /c/computers-and-accessories/tablet
+                  - listitem [ref=f36e394]:
+                    - link "Headphones" [ref=f36e395] [cursor=pointer]:
+                      - /url: /c/electronics-and-media/headphones
+                  - listitem [ref=f36e397]:
+                    - link "Sony camera" [ref=f36e398] [cursor=pointer]:
+                      - /url: /c/camera-and-camcorder-accessories/sony-camera
+                  - listitem [ref=f36e400]:
+                    - link "Game Boy" [ref=f36e401] [cursor=pointer]:
+                      - /url: /c/video-games-and-consoles/gameboy
+                  - listitem [ref=f36e403]:
+                    - link "iPhone 11" [ref=f36e404] [cursor=pointer]:
+                      - /url: /c/cell-phones-and-accessories/iphone-11
+                  - listitem [ref=f36e406]:
+                    - link "Xbox One" [ref=f36e407] [cursor=pointer]:
+                      - /url: /c/video-games-and-consoles/xbox-one
+                  - listitem [ref=f36e409]:
+                    - link "Canon" [ref=f36e410] [cursor=pointer]:
+                      - /url: /c/camera-and-camcorder-accessories/canon
+                  - listitem [ref=f36e412]:
+                    - link "iPad Pro" [ref=f36e413] [cursor=pointer]:
+                      - /url: /c/computers-and-accessories/ipad-pro
+                  - listitem [ref=f36e415]:
+                    - link "GameCube" [ref=f36e416] [cursor=pointer]:
+                      - /url: /c/video-games-and-consoles/gamecube
+                  - listitem [ref=f36e418]:
+                    - link "Drone" [ref=f36e419] [cursor=pointer]:
+                      - /url: /c/electronics-and-media/drone
+                  - listitem [ref=f36e421]:
+                    - link "CD player" [ref=f36e422] [cursor=pointer]:
+                      - /url: /c/cds-dvds-and-blu-ray/cd-player
+                  - listitem [ref=f36e424]:
+                    - link "Beats" [ref=f36e425] [cursor=pointer]:
+                      - /url: /c/electronics-and-media/beats
+                  - listitem [ref=f36e427]:
+                    - link "Nintendo 64" [ref=f36e428] [cursor=pointer]:
+                      - /url: /c/video-games-and-consoles/nintendo-64
+                  - listitem [ref=f36e430]:
+                    - link "Meta Quest 3" [ref=f36e431] [cursor=pointer]:
+                      - /url: /c/electronics-and-media/meta-quest-3
+                  - listitem [ref=f36e433]:
+                    - link "Car audio" [ref=f36e434] [cursor=pointer]:
+                      - /url: /c/audio-and-speakers/car-audio
+                  - listitem [ref=f36e436]:
+                    - link "Nintendo 3DS" [ref=f36e437] [cursor=pointer]:
+                      - /url: /c/video-games-and-consoles/nintendo-3ds
+                  - listitem [ref=f36e439]:
+                    - link "MacBook Air" [ref=f36e440] [cursor=pointer]:
+                      - /url: /c/computers-and-accessories/macbook-air
+                  - listitem [ref=f36e442]:
+                    - link "Bose speakers" [ref=f36e443] [cursor=pointer]:
+                      - /url: /c/audio-and-speakers/bose-speakers
+                  - listitem [ref=f36e445]:
+                    - link "Klipsch" [ref=f36e446] [cursor=pointer]:
+                      - /url: /c/audio-and-speakers/klipsch
+                  - listitem [ref=f36e448]:
+                    - link "Apple Watch Ultra" [ref=f36e449] [cursor=pointer]:
+                      - /url: /c/electronics-and-media/apple-watch-ultra
+                  - listitem [ref=f36e451]:
+                    - link "Computer monitor" [ref=f36e452] [cursor=pointer]:
+                      - /url: /c/computers-and-accessories/computer-monitor
+                  - listitem [ref=f36e454]:
+                    - link "Grinch" [ref=f36e455] [cursor=pointer]:
+                      - /url: /c/cds-dvds-and-blu-ray/grinch
+                  - listitem [ref=f36e457]:
+                    - link "Gaming computer" [ref=f36e458] [cursor=pointer]:
+                      - /url: /c/computers-and-accessories/gaming-computer
+                  - listitem [ref=f36e460]:
+                    - link "Desktop computer" [ref=f36e461] [cursor=pointer]:
+                      - /url: /c/computers-and-accessories/desktop-computer
+                  - listitem [ref=f36e463]:
+                    - link "Earbuds" [ref=f36e464] [cursor=pointer]:
+                      - /url: /c/audio-and-speakers/earbuds
+                  - listitem [ref=f36e466]:
+                    - link "GoPro" [ref=f36e467] [cursor=pointer]:
+                      - /url: /c/cameras-and-photography/gopro
+                  - listitem [ref=f36e469]:
+                    - link "Subwoofers" [ref=f36e470] [cursor=pointer]:
+                      - /url: /c/audio-and-speakers/subwoofers
+                  - listitem [ref=f36e472]:
+                    - link "Computer parts" [ref=f36e473] [cursor=pointer]:
+                      - /url: /c/computers-and-accessories/computer-parts
+                  - listitem [ref=f36e475]:
+                    - link "Super Nintendo" [ref=f36e476] [cursor=pointer]:
+                      - /url: /c/video-games-and-consoles/super-nintendo
+                  - listitem [ref=f36e478]:
+                    - link "DJ equipment" [ref=f36e479] [cursor=pointer]:
+                      - /url: /c/audio-and-speakers/dj-equipment
+                  - listitem [ref=f36e481]:
+                    - link "Film camera" [ref=f36e482] [cursor=pointer]:
+                      - /url: /c/camera-and-camcorder-accessories/film-camera
+                  - listitem [ref=f36e484]:
+                    - link "DVD player" [ref=f36e485] [cursor=pointer]:
+                      - /url: /c/tvs-and-media-players/dvd-player
+                  - listitem [ref=f36e487]:
+                    - link "Beats headphones" [ref=f36e488] [cursor=pointer]:
+                      - /url: /c/electronics-and-media/beats-headphones
+                  - listitem [ref=f36e490]:
+                    - link "55 inch TV" [ref=f36e491] [cursor=pointer]:
+                      - /url: /c/tvs-and-media-players/55-inch-tv
+                - button "Scroll next" [ref=f36e493] [cursor=pointer]
+            - heading "Similar items" [level=2] [ref=f36e498]
+            - list [ref=f36e502]:
+              - listitem [ref=f36e504]:
+                - link "4000D AIRFLOW Tempered Glass Mid-Tower ATX Case — Black $60 in Anaheim, CA" [ref=f36e505] [cursor=pointer]:
+                  - /url: /item/detail/152bd1f8-a1ad-36fb-a1fb-f7254bd6918c
+                  - generic [ref=f36e507]:
+                    - generic [ref=f36e508]: 4000D AIRFLOW Tempered Glass Mid-Tower ATX Case — Black
+                    - generic [ref=f36e509]: $60
+                    - generic [ref=f36e511]: Anaheim, CA
+              - listitem [ref=f36e513]:
+                - link "Corsair 2500D AIRFLOW Mid-Tower Dual Chamber PC Case $100 in Long Beach, CA" [ref=f36e514] [cursor=pointer]:
+                  - /url: /item/detail/5b55ccdb-3233-3b2f-9f24-5492ed61eb43
+                  - generic [ref=f36e516]:
+                    - generic [ref=f36e517]: Corsair 2500D AIRFLOW Mid-Tower Dual Chamber PC Case
+                    - generic [ref=f36e518]: $100
+                    - generic [ref=f36e520]: Long Beach, CA
+              - listitem [ref=f36e522]:
+                - link "Corsair ICUE 4000X Tempered Glass Mid-Tower Case (fan-less) $70 in Torrance, CA" [ref=f36e523] [cursor=pointer]:
+                  - /url: /item/detail/36134944-f3e6-3e3a-96a1-8e21f49b3700
+                  - generic [ref=f36e525]:
+                    - generic [ref=f36e526]: Corsair ICUE 4000X Tempered Glass Mid-Tower Case (fan-less)
+                    - generic [ref=f36e527]: $70
+                    - generic [ref=f36e529]: Torrance, CA
+              - listitem [ref=f36e531]:
+                - link "Corsair 2500X(bamboo) $110 in Palmdale, CA" [ref=f36e532] [cursor=pointer]:
+                  - /url: /item/detail/7903bf7d-d0ec-3cd3-9fe0-156d8b9ca1c8
+                  - generic [ref=f36e534]:
+                    - generic [ref=f36e535]: Corsair 2500X(bamboo)
+                    - generic [ref=f36e536]: $110
+                    - generic [ref=f36e538]: Palmdale, CA
+              - listitem [ref=f36e540]:
+                - link "Corsair 3500X ARGB mid tower case $65 in Downey, CA" [ref=f36e541] [cursor=pointer]:
+                  - /url: /item/detail/7650f063-3636-3f10-990d-06c7c465b988
+                  - generic [ref=f36e543]:
+                    - generic [ref=f36e544]: Corsair 3500X ARGB mid tower case
+                    - generic [ref=f36e545]: $65
+                    - generic [ref=f36e547]: Downey, CA
+            - heading "Axel M. V.'s other offers" [level=2] [ref=f36e549]
+            - list [ref=f36e553]:
+              - listitem [ref=f36e555]:
+                - link "Razer soundbar $60 in Chino Hills, CA" [ref=f36e556] [cursor=pointer]:
+                  - /url: /item/detail/324fd7a0-ab4e-39eb-83cd-bc4fa7b414ac
+                  - generic [ref=f36e558]:
+                    - generic [ref=f36e559]: Razer soundbar
+                    - generic [ref=f36e560]: $60
+                    - generic [ref=f36e562]: Chino Hills, CA
+              - listitem [ref=f36e564]:
+                - link "Entertainment Furniture $50 in Diamond Bar, CA" [ref=f36e565] [cursor=pointer]:
+                  - /url: /item/detail/ed4ece92-8ed6-3024-be46-f0b44cb40471
+                  - generic [ref=f36e567]:
+                    - generic [ref=f36e568]: Entertainment Furniture
+                    - generic [ref=f36e569]: $50
+                    - generic [ref=f36e571]: Diamond Bar, CA
+      - contentinfo [ref=f36e572]:
+        - generic [ref=f36e574]:
+          - heading "Footer links" [level=2] [ref=f36e576]
+          - generic [ref=f36e577]:
+            - link "Offerup flywheel logo, link to home page" [ref=f36e579] [cursor=pointer]:
+              - /url: /
+              - img "OfferUp Logo" [ref=f36e580]
+            - link "Visit our Help Center (opens in a new window)" [ref=f36e583] [cursor=pointer]:
+              - /url: /support/sso?return_to=/hc/en-us
+              - text: Visit our Help Center
+            - generic [ref=f36e585]:
+              - generic [ref=f36e587]:
+                - heading "Company" [level=2] [ref=f36e588]
+                - list [ref=f36e589]:
+                  - listitem [ref=f36e590]:
+                    - link "About Us (opens in a new window)" [ref=f36e591] [cursor=pointer]:
+                      - /url: https://about.offerup.com
+                      - text: About Us
+                  - listitem [ref=f36e592]:
+                    - link "Careers (opens in a new window)" [ref=f36e593] [cursor=pointer]:
+                      - /url: https://about.offerup.com/careers
+                      - text: Careers
+                  - listitem [ref=f36e594]:
+                    - link "Press Center (opens in a new window)" [ref=f36e595] [cursor=pointer]:
+                      - /url: https://about.offerup.com/press
+                      - text: Press Center
+                  - listitem [ref=f36e596]:
+                    - link "Trust & Safety (opens in a new window)" [ref=f36e597] [cursor=pointer]:
+                      - /url: https://about.offerup.com/trust-safety
+                      - text: Trust & Safety
+                  - listitem [ref=f36e598]:
+                    - link "Insights (opens in a new window)" [ref=f36e599] [cursor=pointer]:
+                      - /url: https://about.offerup.com/insights
+                      - text: Insights
+                  - listitem [ref=f36e600]:
+                    - link "Recommerce Report (opens in a new window)" [ref=f36e601] [cursor=pointer]:
+                      - /url: https://recommercereport.com/
+                      - text: Recommerce Report
+                  - listitem [ref=f36e602]:
+                    - link "Leadership (opens in a new window)" [ref=f36e603] [cursor=pointer]:
+                      - /url: https://about.offerup.com/leadership
+                      - text: Leadership
+              - generic [ref=f36e605]:
+                - heading "OfferUp for Business" [level=2] [ref=f36e606]
+                - list [ref=f36e607]:
+                  - listitem [ref=f36e608]:
+                    - link "Business Portal (opens in a new window)" [ref=f36e609] [cursor=pointer]:
+                      - /url: https://offerup.com/business/selling/create
+                      - text: Business Portal
+                  - listitem [ref=f36e610]:
+                    - link "Motors (opens in a new window)" [ref=f36e611] [cursor=pointer]:
+                      - /url: https://business.offerup.com/motors
+                      - text: Motors
+                  - listitem [ref=f36e612]:
+                    - link "Services (opens in a new window)" [ref=f36e613] [cursor=pointer]:
+                      - /url: https://business.offerup.com/services
+                      - text: Services
+                  - listitem [ref=f36e614]:
+                    - link "Storefronts (opens in a new window)" [ref=f36e615] [cursor=pointer]:
+                      - /url: https://business.offerup.com/storefronts
+                      - text: Storefronts
+                  - listitem [ref=f36e616]:
+                    - link "Jobs (opens in a new window)" [ref=f36e617] [cursor=pointer]:
+                      - /url: https://business.offerup.com/jobs
+                      - text: Jobs
+                  - listitem [ref=f36e618]:
+                    - link "Business Help Center (opens in a new window)" [ref=f36e619] [cursor=pointer]:
+                      - /url: https://help.business.offerup.com/hc/en-us
+                      - text: Business Help Center
+            - generic [ref=f36e621]:
+              - generic [ref=f36e623]:
+                - heading "Find us on social media" [level=2] [ref=f36e625]
+                - button "Twitter social page, opens in a new tab," [ref=f36e627] [cursor=pointer]
+                - button "Facebook social page, opens in a new tab," [ref=f36e631] [cursor=pointer]
+                - button "Instagram social page, opens in a new tab," [ref=f36e635] [cursor=pointer]
+                - button "LinkedIn social page, opens in a new tab," [ref=f36e639] [cursor=pointer]
+              - button "Get the app" [ref=f36e643] [cursor=pointer]
+          - generic [ref=f36e645]:
+            - paragraph [ref=f36e648]: © 2026 OfferUp Inc.
+            - generic [ref=f36e649]:
+              - link "Terms of Service" [ref=f36e650] [cursor=pointer]:
+                - /url: /terms
+              - link "Privacy Policy" [ref=f36e651] [cursor=pointer]:
+                - /url: /privacy
+              - link "Do Not Sell or Share My Personal Information" [ref=f36e652] [cursor=pointer]:
+                - /url: /support/sso?return_to=/hc/en-us/articles/16899107359508#h_01J5VG83DJ870MZY76R1RHZ0WY
+              - link "Accessibility Statement" [ref=f36e653] [cursor=pointer]:
+                - /url: https://about.offerup.com/accessibility
+              - link "Sitemap" [ref=f36e654] [cursor=pointer]:
+                - /url: /sitemap
+    - region "Privacy Policy" [ref=f36e655]:
+      - paragraph [ref=f36e656]:
+        - text: To customize your experience and make it more user-friendly, we use cookies and similar tools for functional and analytics purposes. You can learn more about our privacy practices by reading our
+        - link "Privacy Policy" [ref=f36e657] [cursor=pointer]:
+          - /url: /privacy
+        - text: .
+      - button "Ok" [ref=f36e658] [cursor=pointer]
+  - alert [ref=f36e660]

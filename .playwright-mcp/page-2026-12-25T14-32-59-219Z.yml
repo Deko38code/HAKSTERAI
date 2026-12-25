@@ -1,0 +1,540 @@
+- generic [ref=f4e1]:
+  - generic [ref=f4e2]:
+    - note [ref=f4e3]: "Search: lian li case near Los Angeles, CA - OfferUp"
+    - alert [ref=f4e4]
+    - note [ref=f4e5]: Loading
+    - note [ref=f4e6]
+    - banner [ref=f4e7]:
+      - button "Skip to main content" [ref=f4e406] [cursor=pointer]
+      - generic [ref=f4e12]:
+        - generic [ref=f4e13]:
+          - generic [ref=f4e14]:
+            - link "OfferUp" [ref=f4e407] [cursor=pointer]:
+              - /url: /
+              - img "OfferUp Logo" [ref=f4e408]
+            - generic [ref=f4e30]:
+              - button "Search category" [ref=f4e409] [cursor=pointer]:
+                - generic [ref=f4e35]: For sale
+              - generic [ref=f4e39]:
+                - generic [ref=f4e43]:
+                  - generic [ref=f4e44]: Search For sale
+                  - generic [ref=f4e46]:
+                    - button "Search For sale button" [ref=f4e410] [cursor=pointer]
+                    - searchbox "Search For sale" [ref=f4e411]: lian li case
+                    - button "Clear search text" [ref=f4e412] [cursor=pointer]:
+                      - img "Clear search text" [ref=f4e413]
+                - generic [ref=f4e58]: Use the down arrow to enter the dropdown. Use the up and down arrows to move through the list, and enter to select. To remove the current item in the list, use the tab key to move to the remove button of the currently selected item. Use Escape to close the dropdown and return to the search box.
+                - generic [ref=f4e59]: No results found
+              - button "Set my location currently set to" [active] [ref=f4e414] [cursor=pointer]:
+                - generic [ref=f4e65]: Los Angeles · 30 miles
+          - generic [ref=f4e67]:
+            - button "Post" [ref=f4e415] [cursor=pointer]
+            - button "Get the app" [ref=f4e416] [cursor=pointer]
+            - button "Log in" [ref=f4e417] [cursor=pointer]
+        - separator [aria-hidden] [ref=f4e83]
+        - generic [ref=f4e84]:
+          - generic [ref=f4e85]:
+            - link "For sale" [ref=f4e418] [cursor=pointer]:
+              - /url: /
+            - link "Services" [ref=f4e419] [cursor=pointer]:
+              - /url: /services
+            - link "Jobs" [ref=f4e420] [cursor=pointer]:
+              - /url: /jobs
+            - link "Rentals" [ref=f4e421] [cursor=pointer]:
+              - /url: /rentals
+          - generic [ref=f4e423]:
+            - navigation [ref=f4e424]:
+              - list [ref=f4e425]:
+                - listitem [ref=f4e426]:
+                  - link "Electronics & Media" [ref=f4e427] [cursor=pointer]:
+                    - /url: /c/electronics-and-media
+                - listitem [ref=f4e429]:
+                  - link "Home & Garden" [ref=f4e430] [cursor=pointer]:
+                    - /url: /c/home-and-garden
+                - listitem [ref=f4e432]:
+                  - link "Clothing, Shoes, & Accessories" [ref=f4e433] [cursor=pointer]:
+                    - /url: /c/clothing-shoes-and-accessories
+                - listitem [ref=f4e435]:
+                  - link "Baby & Kids" [ref=f4e436] [cursor=pointer]:
+                    - /url: /c/baby-and-kids
+                - listitem [ref=f4e438]:
+                  - link "Vehicles" [ref=f4e439] [cursor=pointer]:
+                    - /url: /c/vehicles
+                - listitem [ref=f4e441]:
+                  - button "More categories" [ref=f4e442] [cursor=pointer]:
+                    - generic [ref=f4e443]: More
+            - generic [ref=f4e444]: Navigate Categories by tabbing to the major areas. Use the Down key to open the subcategory and then use the Down key once more to enter it. Navigate the subcategory using the Up and down keys. Once on the subcategory you are interested in. Use the Enter key to navigate to that page.
+    - generic [ref=f4e119]:
+      - navigation "Breadcrumbs" [ref=f4e445]:
+        - list [ref=f4e122]:
+          - listitem [ref=f4e123]: Home
+      - generic [ref=f4e124]:
+        - complementary [ref=f4e125]:
+          - generic [ref=f4e126]:
+            - generic [ref=f4e127]:
+              - heading "Filters" [level=2] [ref=f4e446]
+              - button "Clear all" [disabled] [ref=f4e447]
+            - generic [ref=f4e448]:
+              - heading "Categories" [level=2] [ref=f4e449]
+              - list [ref=f4e450]:
+                - listitem [ref=f4e451]:
+                  - link "Electronics & Media" [ref=f4e452] [cursor=pointer]:
+                    - /url: /search?q=lian+li+case&location=Los+Angeles%2C+CA&category=electronics-and-media
+                - listitem [ref=f4e453]:
+                  - link "Home & Garden" [ref=f4e454] [cursor=pointer]:
+                    - /url: /search?q=lian+li+case&location=Los+Angeles%2C+CA&category=home-and-garden
+                - listitem [ref=f4e455]:
+                  - link "Clothing, Shoes, & Accessories" [ref=f4e456] [cursor=pointer]:
+                    - /url: /search?q=lian+li+case&location=Los+Angeles%2C+CA&category=clothing-shoes-and-accessories
+                - listitem [ref=f4e457]:
+                  - link "Baby & Kids" [ref=f4e458] [cursor=pointer]:
+                    - /url: /search?q=lian+li+case&location=Los+Angeles%2C+CA&category=baby-and-kids
+                - listitem [ref=f4e459]:
+                  - link "Vehicles" [ref=f4e460] [cursor=pointer]:
+                    - /url: /search?q=lian+li+case&location=Los+Angeles%2C+CA&category=vehicles
+                - listitem [ref=f4e461]:
+                  - link "Toys, Games, & Hobbies" [ref=f4e462] [cursor=pointer]:
+                    - /url: /search?q=lian+li+case&location=Los+Angeles%2C+CA&category=toys-games-and-hobbies
+              - button "Show 8 more" [ref=f4e463] [cursor=pointer]
+            - region [ref=f4e464]:
+              - heading "Price range" [level=3] [ref=f4e465]
+              - generic [ref=f4e149]:
+                - slider "Minimum Price range": "0"
+                - slider "Maximum Price range": "1000"
+              - generic [ref=f4e152]:
+                - generic [ref=f4e153]:
+                  - generic [ref=f4e154]: $
+                  - textbox "Minimum Price range" [ref=f4e466]:
+                    - /placeholder: Min
+                - generic [ref=f4e156]: –
+                - generic [ref=f4e157]:
+                  - generic [ref=f4e158]: $
+                  - textbox "Maximum Price range" [ref=f4e467]:
+                    - /placeholder: Max
+              - generic [ref=f4e160]:
+                - button "Under $25" [ref=f4e468] [cursor=pointer]
+                - button "$25–100" [ref=f4e469] [cursor=pointer]
+                - button "$100–500" [ref=f4e470] [cursor=pointer]
+                - button "$500+" [ref=f4e471] [cursor=pointer]
+            - region [ref=f4e472]:
+              - heading "Condition" [level=3] [ref=f4e473]
+              - group "Condition" [ref=f4e474]:
+                - generic [ref=f4e169] [cursor=pointer]:
+                  - checkbox "New Unused, sealed box, undamaged" [ref=f4e475]
+                  - generic [ref=f4e172]:
+                    - generic [ref=f4e173]: New
+                    - generic [ref=f4e174]: Unused, sealed box, undamaged
+                - generic [ref=f4e175] [cursor=pointer]:
+                  - checkbox "Open box Unused, undamaged" [ref=f4e476]
+                  - generic [ref=f4e178]:
+                    - generic [ref=f4e179]: Open box
+                    - generic [ref=f4e180]: Unused, undamaged
+                - generic [ref=f4e181] [cursor=pointer]:
+                  - checkbox "Reconditioned Restored by seller or a third party" [ref=f4e477]
+                  - generic [ref=f4e184]:
+                    - generic [ref=f4e185]: Reconditioned
+                    - generic [ref=f4e186]: Restored by seller or a third party
+                - generic [ref=f4e187] [cursor=pointer]:
+                  - checkbox "Used Works perfectly, may show signs of wear" [ref=f4e478]
+                  - generic [ref=f4e190]:
+                    - generic [ref=f4e191]: Used
+                    - generic [ref=f4e192]: Works perfectly, may show signs of wear
+                - generic [ref=f4e193] [cursor=pointer]:
+                  - checkbox "For parts" [ref=f4e479]
+                  - generic [ref=f4e196]: For parts
+                - generic [ref=f4e198] [cursor=pointer]:
+                  - checkbox "Other See item details" [ref=f4e480]
+                  - generic [ref=f4e201]:
+                    - generic [ref=f4e202]: Other
+                    - generic [ref=f4e203]: See item details
+        - main [ref=f4e204]:
+          - generic [ref=f4e206]:
+            - heading "lian li case" [level=1] [ref=f4e481]
+            - generic [ref=f4e210]:
+              - text: Sort by
+              - combobox "Sort by" [ref=f4e482] [cursor=pointer]:
+                - option "Best match (Default)" [selected]
+                - option "Recent first"
+                - option "Closest first"
+                - 'option "Price: Low to high"'
+                - 'option "Price: High to low"'
+          - heading "Selected filters" [level=2] [ref=f4e483]
+          - generic [ref=f4e484]:
+            - heading "Current listings" [level=2] [ref=f4e485]
+            - generic [ref=f4e486]:
+              - list [ref=f4e488]:
+                - iframe [ref=f4e491]:
+                  - generic [ref=f8e1]:
+                    - region "Ads by Google" [ref=f8e2]:
+                      - generic [ref=f8e3]:
+                        - generic [ref=f8e4]:
+                          - generic [ref=f8e5]: Sponsored products
+                          - link [ref=f8e8] [cursor=pointer]:
+                            - /url: https://adssettings.google.com/whythisad?source=afs_3p&reasons=AUJd0Fn69YOoHGcE4Asmlul8OQ90mXF8eUbxKFT8vbNrs81wEBT6Lhj7m4LSKqLCProxGBCEtQ670CBHXqN1NW2buMDPiG4I9OOEUFZnr3PKSsqy-o79xi9iZUHuOkHqpXH7M80s5TfCifWg0lBWLm7HN2InaQ0Ldfs9o80zKKJrV8YRsQA4s3Owuowf1FxmS_bbWf1aa-pvN1Iz6UkS8mcsUlv3dWcyZ1w7DgX6v4PSfJO-RDEItdXVpQdCWH7tFJvYQAlllCB5y2bMqek5JZAjHLYtADYtG_7_kubBHy3BMdBGhpxM2mpb&hl=en&opi=122715837
+                        - generic [ref=f8e12]:
+                          - link [ref=f8e15] [cursor=pointer]:
+                            - /url: https://syndicatedsearch.goog/aclk?sa=L&ai=DChsSEwiu2NOW4-6YAxVGIkQIHabqO6EYACICCAEQARoCZHo&ase=2&gclid=EAIaIQobChMIrtjTluPumAMVRiJECB2m6juhEAQYASABEgIBxPD_BwE&cid=CAAS0wHkaE-Fqzr-H1VCdkyUPST4OyGUhBgW1M7FxL7z2XJsVw-EcquJAMeFeybobibALR1aa7_67ooZRPbEqw1PyBb5RvAWloZEJgH_S9Ufs2Wvy3QDy6eL3JJuRSl6aelOxZ8M3OjPQ2RpflaArlmubewj1gE4zNLDWe3A0KvKPLFr3PiAeRJaQteaabc9tQkOlIbuUPIZWPwVxWlP60xjE5hpFmNwNtrDgey5xowK9XISNeQUtJhrXxEy3MI0Cirb-4VzRe4ujwZ3aufC2RFQBGr5AKu1&cce=2&category=acrcp_v1_32&sig=AOD64_0iJ6CrMh2LtPEZsBAcXgp5cyThxA&adurl=https://www.titanrig.com/ekwb-ek-fluid-works-v3000-workstation-chassis-01-10-ek-0103-00-xx.html%3Fgad_source%3D5%26gad_campaignid%3D24132511616%2393%3D3526&ctype=5&rct=j&q=&nb=9
+                            - img "Image of EKWB EK-Fluid Works V3000 Workstation Chassis" [ref=f8e16]
+                          - generic [ref=f8e17]:
+                            - link "EKWB EK-Fluid Works V3000 Workstation Chassis" [ref=f8e19] [cursor=pointer]:
+                              - /url: https://syndicatedsearch.goog/aclk?sa=L&ai=DChsSEwiu2NOW4-6YAxVGIkQIHabqO6EYACICCAEQARoCZHo&ase=2&gclid=EAIaIQobChMIrtjTluPumAMVRiJECB2m6juhEAQYASABEgIBxPD_BwE&cid=CAAS0wHkaE-Fqzr-H1VCdkyUPST4OyGUhBgW1M7FxL7z2XJsVw-EcquJAMeFeybobibALR1aa7_67ooZRPbEqw1PyBb5RvAWloZEJgH_S9Ufs2Wvy3QDy6eL3JJuRSl6aelOxZ8M3OjPQ2RpflaArlmubewj1gE4zNLDWe3A0KvKPLFr3PiAeRJaQteaabc9tQkOlIbuUPIZWPwVxWlP60xjE5hpFmNwNtrDgey5xowK9XISNeQUtJhrXxEy3MI0Cirb-4VzRe4ujwZ3aufC2RFQBGr5AKu1&cce=2&category=acrcp_v1_32&sig=AOD64_0iJ6CrMh2LtPEZsBAcXgp5cyThxA&adurl=https://www.titanrig.com/ekwb-ek-fluid-works-v3000-workstation-chassis-01-10-ek-0103-00-xx.html%3Fgad_source%3D5%26gad_campaignid%3D24132511616%2393%3D3526&ctype=5&rct=j&q=&nb=0
+                            - generic [ref=f8e21]:
+                              - generic [ref=f8e22]: $150.00
+                              - link "Titan Rig" [ref=f8e27] [cursor=pointer]:
+                                - /url: https://syndicatedsearch.goog/aclk?sa=L&ai=DChsSEwiu2NOW4-6YAxVGIkQIHabqO6EYACICCAEQARoCZHo&ase=2&gclid=EAIaIQobChMIrtjTluPumAMVRiJECB2m6juhEAQYASABEgIBxPD_BwE&cid=CAAS0wHkaE-Fqzr-H1VCdkyUPST4OyGUhBgW1M7FxL7z2XJsVw-EcquJAMeFeybobibALR1aa7_67ooZRPbEqw1PyBb5RvAWloZEJgH_S9Ufs2Wvy3QDy6eL3JJuRSl6aelOxZ8M3OjPQ2RpflaArlmubewj1gE4zNLDWe3A0KvKPLFr3PiAeRJaQteaabc9tQkOlIbuUPIZWPwVxWlP60xjE5hpFmNwNtrDgey5xowK9XISNeQUtJhrXxEy3MI0Cirb-4VzRe4ujwZ3aufC2RFQBGr5AKu1&cce=2&category=acrcp_v1_32&sig=AOD64_0iJ6CrMh2LtPEZsBAcXgp5cyThxA&adurl=https://www.titanrig.com/ekwb-ek-fluid-works-v3000-workstation-chassis-01-10-ek-0103-00-xx.html%3Fgad_source%3D5%26gad_campaignid%3D24132511616%2393%3D3526&ctype=5&rct=j&q=&nb=1
+                    - iframe
+                - listitem [ref=f4e493]:
+                  - link "High-End Custom Gaming & Workstation PC | RTX 5080 ProArt | Ryzen 7 9800X3D | 32GB DDR5 | Lian Li $3,897 in Los Angeles, CA" [ref=f4e494] [cursor=pointer]:
+                    - /url: /item/detail/2ffc5efe-83e6-3e54-b679-d563080fad62
+                    - generic [ref=f4e499]:
+                      - generic [ref=f4e500]: High-End Custom Gaming & Workstation PC | RTX 5080 ProArt | Ryzen 7 9800X3D | 32GB DDR5 | Lian Li
+                      - generic [ref=f4e501]: $3,897
+                      - generic [ref=f4e503]: Los Angeles, CA
+                - listitem [ref=f4e505]:
+                  - link "Lian Li SL120 Case Fan UF-SL120-3W $39 in Anaheim, CA Promoted" [ref=f4e506] [cursor=pointer]:
+                    - /url: /item/detail/8a86fc34-6eb1-31b9-8c3b-db9f4941319e
+                    - generic [ref=f4e507]:
+                      - img "Lian Li SL120 Case Fan UF-SL120-3W" [ref=f4e509]
+                      - generic [ref=f4e510]: Promoted
+                    - generic [ref=f4e512]:
+                      - generic [ref=f4e513]: Lian Li SL120 Case Fan UF-SL120-3W
+                      - generic [ref=f4e514]: $39
+                      - generic [ref=f4e516]: Anaheim, CA
+                - listitem [ref=f4e518]:
+                  - link "High-End Custom Gaming & Workstation PC | RTX 5080 ProArt | Ryzen 7 9800X3D | 32GB DDR5 $3,897 in Los Angeles, CA" [ref=f4e519] [cursor=pointer]:
+                    - /url: /item/detail/7156fe3b-7e0e-3b93-ae8e-892faa043728
+                    - generic [ref=f4e524]:
+                      - generic [ref=f4e525]: High-End Custom Gaming & Workstation PC | RTX 5080 ProArt | Ryzen 7 9800X3D | 32GB DDR5
+                      - generic [ref=f4e526]: $3,897
+                      - generic [ref=f4e528]: Los Angeles, CA
+                - listitem [ref=f4e530]:
+                  - link "Midrange Ryzen 5 3600 RTX 2070 RGB Gaming PC Bundle! $500 in Los Angeles, CA" [ref=f4e531] [cursor=pointer]:
+                    - /url: /item/detail/703ccef8-96cb-3f2c-87b6-88a515a7a703
+                    - generic [ref=f4e536]:
+                      - generic [ref=f4e537]: Midrange Ryzen 5 3600 RTX 2070 RGB Gaming PC Bundle!
+                      - generic [ref=f4e538]: $500
+                      - generic [ref=f4e540]: Los Angeles, CA
+                - listitem [ref=f4e542]:
+                  - link "Lina li A3 PC $3,200 in South Gate, CA" [ref=f4e543] [cursor=pointer]:
+                    - /url: /item/detail/bf84e4fc-8a43-3c77-8b8e-9b0236cfaaf1
+                    - generic [ref=f4e545]:
+                      - generic [ref=f4e546]: Lina li A3 PC
+                      - generic [ref=f4e547]: $3,200
+                      - generic [ref=f4e549]: South Gate, CA
+                - listitem [ref=f4e551]:
+                  - link "Gaming PC | Ryzen 7 9800X3D | RTX 5070 | 32GB DDR5 | 2TB SSD $2,200 in Los Angeles, CA" [ref=f4e552] [cursor=pointer]:
+                    - /url: /item/detail/590da39e-c9e4-381a-b144-e29ae5d700dd
+                    - generic [ref=f4e554]:
+                      - generic [ref=f4e555]: Gaming PC | Ryzen 7 9800X3D | RTX 5070 | 32GB DDR5 | 2TB SSD
+                      - generic [ref=f4e556]: $2,200
+                      - generic [ref=f4e558]: Los Angeles, CA
+                - listitem [ref=f4e560]:
+                  - link "Pacific Core 5 — RTX 3070 Signature Edition $750 in Downey, CA" [ref=f4e561] [cursor=pointer]:
+                    - /url: /item/detail/1e85621f-f98b-3e69-b35d-99346cd62e09
+                    - generic [ref=f4e563]:
+                      - generic [ref=f4e564]: Pacific Core 5 — RTX 3070 Signature Edition
+                      - generic [ref=f4e565]: $750
+                      - generic [ref=f4e567]: Downey, CA
+                - listitem [ref=f4e569]:
+                  - link "Custom White Gaming PC $1,200 in Glendale, CA" [ref=f4e570] [cursor=pointer]:
+                    - /url: /item/detail/938c553c-f5dc-382e-b404-5ec63d8a6c50
+                    - generic [ref=f4e572]:
+                      - generic [ref=f4e573]: Custom White Gaming PC
+                      - generic [ref=f4e574]: $1,200
+                      - generic [ref=f4e576]: Glendale, CA
+                - listitem [ref=f4e578]:
+                  - link "Lian Li B4-mATX small form factor PC case $40 in Irwindale, CA" [ref=f4e579] [cursor=pointer]:
+                    - /url: /item/detail/d918bcb7-4c9c-30f9-95c6-36d2fb719541
+                    - generic [ref=f4e581]:
+                      - generic [ref=f4e582]: Lian Li B4-mATX small form factor PC case
+                      - generic [ref=f4e583]: $40
+                      - generic [ref=f4e585]: Irwindale, CA
+                - listitem [ref=f4e587]:
+                  - link "LIAN LI Vector V100 MINI Micro-ATX PC Case, Black, No Fans $35 in Irwindale, CA" [ref=f4e588] [cursor=pointer]:
+                    - /url: /item/detail/ffb1c20b-e6cd-357e-a590-1d0e87f93877
+                    - generic [ref=f4e590]:
+                      - generic [ref=f4e591]: LIAN LI Vector V100 MINI Micro-ATX PC Case, Black, No Fans
+                      - generic [ref=f4e592]: $35
+                      - generic [ref=f4e594]: Irwindale, CA
+                - listitem [ref=f4e596]:
+                  - link "LIAN LI SUP01 White Steel / Tempered Glass ATX Mid Tower Computer Case $65 in Irwindale, CA" [ref=f4e597] [cursor=pointer]:
+                    - /url: /item/detail/59929183-87bc-359b-9379-ec1c62749b4e
+                    - generic [ref=f4e599]:
+                      - generic [ref=f4e600]: LIAN LI SUP01 White Steel / Tempered Glass ATX Mid Tower Computer Case
+                      - generic [ref=f4e601]: $65
+                      - generic [ref=f4e603]: Irwindale, CA
+                - listitem [ref=f4e605]:
+                  - link "Lian Li O11 Dynamic Razer Edition ATX Case - Tempered Glass RGB $85 in Covina, CA" [ref=f4e606] [cursor=pointer]:
+                    - /url: /item/detail/a7ea0a30-96c1-3b64-bf87-0f14bc8bc01f
+                    - generic [ref=f4e608]:
+                      - generic [ref=f4e609]: Lian Li O11 Dynamic Razer Edition ATX Case - Tempered Glass RGB
+                      - generic [ref=f4e610]: $85
+                      - generic [ref=f4e612]: Covina, CA
+                - listitem [ref=f4e614]:
+                  - link "Lian Li 120mm PC case fans (model A1228H12S-C), a set of Five fans $20 in Irwindale, CA" [ref=f4e615] [cursor=pointer]:
+                    - /url: /item/detail/f45654cf-ed4a-3022-acc9-cbe7dff89134
+                    - generic [ref=f4e617]:
+                      - generic [ref=f4e618]: Lian Li 120mm PC case fans (model A1228H12S-C), a set of Five fans
+                      - generic [ref=f4e619]: $20
+                      - generic [ref=f4e621]: Irwindale, CA
+                - listitem [ref=f4e623]:
+                  - link "LIAN LI SUP01 Black Steel / Tempered Glass ATX Mid Tower Computer Case $65 in Irwindale, CA" [ref=f4e624] [cursor=pointer]:
+                    - /url: /item/detail/a03d19ac-3550-35e2-b1fe-20dcb4bf11f2
+                    - generic [ref=f4e626]:
+                      - generic [ref=f4e627]: LIAN LI SUP01 Black Steel / Tempered Glass ATX Mid Tower Computer Case
+                      - generic [ref=f4e628]: $65
+                      - generic [ref=f4e630]: Irwindale, CA
+                - listitem [ref=f4e632]:
+                  - link "Pc Case Lian Li $100 in Alhambra, CA" [ref=f4e633] [cursor=pointer]:
+                    - /url: /item/detail/190a69a8-2047-372e-aa41-17d85a8346a7
+                    - generic [ref=f4e635]:
+                      - generic [ref=f4e636]: Pc Case Lian Li
+                      - generic [ref=f4e637]: $100
+                      - generic [ref=f4e639]: Alhambra, CA
+                - listitem [ref=f4e641]:
+                  - link "Lian Li - VECTOR V100 MINI Micro Compact PC Case, Pre-install 4 x 120mm ARGB PWM Fans $45 in Irwindale, CA" [ref=f4e642] [cursor=pointer]:
+                    - /url: /item/detail/6df61cc6-d7e3-35a1-b209-27c48a027d25
+                    - generic [ref=f4e644]:
+                      - generic [ref=f4e645]: Lian Li - VECTOR V100 MINI Micro Compact PC Case, Pre-install 4 x 120mm ARGB PWM Fans
+                      - generic [ref=f4e646]: $45
+                      - generic [ref=f4e648]: Irwindale, CA
+                - listitem [ref=f4e650]:
+                  - link "Lian Li Tower Case $40 in Long Beach, CA" [ref=f4e651] [cursor=pointer]:
+                    - /url: /item/detail/097d82d5-4842-3ef8-bf6b-50cc23067e65
+                    - generic [ref=f4e653]:
+                      - generic [ref=f4e654]: Lian Li Tower Case
+                      - generic [ref=f4e655]: $40
+                      - generic [ref=f4e657]: Long Beach, CA
+                - listitem [ref=f4e659]:
+                  - link "Lian Li Pc Case $140 in Huntington Park, CA" [ref=f4e660] [cursor=pointer]:
+                    - /url: /item/detail/c8499a2a-10d5-37fb-a442-7e06d727ef6f
+                    - generic [ref=f4e662]:
+                      - generic [ref=f4e663]: Lian Li Pc Case
+                      - generic [ref=f4e664]: $140
+                      - generic [ref=f4e666]: Huntington Park, CA
+                - listitem [ref=f4e668]:
+                  - link "Amazing High End Gaming PC | RTX 5070 Ti | 9800X3D | 32GB DDR5 6000 CL30 | 2TB SSD $3,200 in West Covina, CA" [ref=f4e669] [cursor=pointer]:
+                    - /url: /item/detail/71352a09-1017-3f43-8dac-a1481325f57d
+                    - generic [ref=f4e671]:
+                      - generic [ref=f4e672]: Amazing High End Gaming PC | RTX 5070 Ti | 9800X3D | 32GB DDR5 6000 CL30 | 2TB SSD
+                      - generic [ref=f4e673]: $3,200
+                      - generic [ref=f4e675]: West Covina, CA
+                - listitem [ref=f4e677]:
+                  - link "Lian Li O11 Mini Gaming PC - EVGA RTX 3070, Ryzen 7 5700X, 32GB RAM $950 in Artesia, CA" [ref=f4e678] [cursor=pointer]:
+                    - /url: /item/detail/00da868a-28da-32ab-9642-d9eddbf94063
+                    - generic [ref=f4e680]:
+                      - generic [ref=f4e681]: Lian Li O11 Mini Gaming PC - EVGA RTX 3070, Ryzen 7 5700X, 32GB RAM
+                      - generic [ref=f4e682]: $950
+                      - generic [ref=f4e684]: Artesia, CA
+                - listitem [ref=f4e686]:
+                  - link "Lian li atx case with Rgb fans $95 in Anaheim, CA" [ref=f4e687] [cursor=pointer]:
+                    - /url: /item/detail/f85d39b0-9b2a-3c0e-ba33-30e94f6f71b7
+                    - generic [ref=f4e689]:
+                      - generic [ref=f4e690]: Lian li atx case with Rgb fans
+                      - generic [ref=f4e691]: $95
+                      - generic [ref=f4e693]: Anaheim, CA
+                - listitem [ref=f4e695]:
+                  - link "Lian Li O11 Dynamic Razer Edition Case + 6 NZXT RGB Fans - Woodland Hills $150 in Los Angeles, CA" [ref=f4e696] [cursor=pointer]:
+                    - /url: /item/detail/9c421494-4ec2-3a2c-969b-435bbd3a6727
+                    - generic [ref=f4e698]:
+                      - generic [ref=f4e699]: Lian Li O11 Dynamic Razer Edition Case + 6 NZXT RGB Fans - Woodland Hills
+                      - generic [ref=f4e700]: $150
+                      - generic [ref=f4e702]: Los Angeles, CA
+                - listitem [ref=f4e704]:
+                  - link "Lian Li Computer Case With AIO $50 in Buena Park, CA" [ref=f4e705] [cursor=pointer]:
+                    - /url: /item/detail/b21faf90-b514-37eb-b19d-d843fd071ad2
+                    - generic [ref=f4e707]:
+                      - generic [ref=f4e708]: Lian Li Computer Case With AIO
+                      - generic [ref=f4e709]: $50
+                      - generic [ref=f4e711]: Buena Park, CA
+                - listitem [ref=f4e713]:
+                  - link "lian LI case -PC case with fans and lighting $75 in Downey, CA" [ref=f4e714] [cursor=pointer]:
+                    - /url: /item/detail/63e98b5e-f5ba-3551-bc86-613e9c94eeeb
+                    - generic [ref=f4e716]:
+                      - generic [ref=f4e717]: lian LI case -PC case with fans and lighting
+                      - generic [ref=f4e718]: $75
+                      - generic [ref=f4e720]: Downey, CA
+                - listitem [ref=f4e722]:
+                  - link "Lian Li Mini Case $100 in Montebello, CA" [ref=f4e723] [cursor=pointer]:
+                    - /url: /item/detail/08591f1a-d799-355c-a2fc-c288abc544f0
+                    - generic [ref=f4e725]:
+                      - generic [ref=f4e726]: Lian Li Mini Case
+                      - generic [ref=f4e727]: $100
+                      - generic [ref=f4e729]: Montebello, CA
+                - listitem [ref=f4e731]:
+                  - link "Medium Tower Lian Li Case With Fans/cooler $200 in Hawthorne, CA" [ref=f4e732] [cursor=pointer]:
+                    - /url: /item/detail/f40195d5-3de7-34fb-8f65-90f1ec0db629
+                    - generic [ref=f4e734]:
+                      - generic [ref=f4e735]: Medium Tower Lian Li Case With Fans/cooler
+                      - generic [ref=f4e736]: $200
+                      - generic [ref=f4e738]: Hawthorne, CA
+                - listitem [ref=f4e740]:
+                  - link "Lian Li 205m Mesh Micro Atx case $65 in Monrovia, CA" [ref=f4e741] [cursor=pointer]:
+                    - /url: /item/detail/9404042e-58d8-3573-8a92-b829080d2f53
+                    - generic [ref=f4e743]:
+                      - generic [ref=f4e744]: Lian Li 205m Mesh Micro Atx case
+                      - generic [ref=f4e745]: $65
+                      - generic [ref=f4e747]: Monrovia, CA
+                - listitem [ref=f4e749]:
+                  - link "Lian Li CG237 PC case only $60 in Orange, CA" [ref=f4e750] [cursor=pointer]:
+                    - /url: /item/detail/5a0ed26c-521b-3724-afd8-90ef32ec209f
+                    - generic [ref=f4e752]:
+                      - generic [ref=f4e753]: Lian Li CG237 PC case only
+                      - generic [ref=f4e754]: $60
+                      - generic [ref=f4e756]: Orange, CA
+                - listitem [ref=f4e758]:
+                  - link "Lian Li black aluminum ATX PC tower $40 in Norwalk, CA" [ref=f4e759] [cursor=pointer]:
+                    - /url: /item/detail/46f8f180-2808-3892-8beb-554bae76a2f0
+                    - generic [ref=f4e761]:
+                      - generic [ref=f4e762]: Lian Li black aluminum ATX PC tower
+                      - generic [ref=f4e763]: $40
+                      - generic [ref=f4e765]: Norwalk, CA
+                - listitem [ref=f4e767]:
+                  - link "Lian Li TU150 miniITX case $65 in Westchester, CA" [ref=f4e768] [cursor=pointer]:
+                    - /url: /item/detail/81d5e9e6-19b9-34cb-854d-61a0e910551f
+                    - generic [ref=f4e770]:
+                      - generic [ref=f4e771]: Lian Li TU150 miniITX case
+                      - generic [ref=f4e772]: $65
+                      - generic [ref=f4e774]: Westchester, CA
+                - listitem [ref=f4e776]:
+                  - link "Lian Li Lancool 3 RGB CASE White $100 in San Gabriel, CA" [ref=f4e777] [cursor=pointer]:
+                    - /url: /item/detail/54602949-7fae-331c-b459-58a03099ea27
+                    - generic [ref=f4e779]:
+                      - generic [ref=f4e780]: Lian Li Lancool 3 RGB CASE White
+                      - generic [ref=f4e781]: $100
+                      - generic [ref=f4e783]: San Gabriel, CA
+                - listitem [ref=f4e785]:
+                  - link "Lian Li Dynamic Evo Gaming Computer PC Case $100 in Santa Ana, CA" [ref=f4e786] [cursor=pointer]:
+                    - /url: /item/detail/a92cfaec-fcab-3f77-8813-5f973f30f12c
+                    - generic [ref=f4e788]:
+                      - generic [ref=f4e789]: Lian Li Dynamic Evo Gaming Computer PC Case
+                      - generic [ref=f4e790]: $100
+                      - generic [ref=f4e792]: Santa Ana, CA
+                - listitem [ref=f4e794]:
+                  - link "PC Case Lian Li O11 Dynamic Mini $70 in Los Angeles, CA" [ref=f4e795] [cursor=pointer]:
+                    - /url: /item/detail/400fdca6-c40e-3a17-9c19-9ed1945e7f08
+                    - generic [ref=f4e797]:
+                      - generic [ref=f4e798]: PC Case Lian Li O11 Dynamic Mini
+                      - generic [ref=f4e799]: $70
+                      - generic [ref=f4e801]: Los Angeles, CA
+                - listitem [ref=f4e803]:
+                  - link "Lian Li O11 Dynamic Mini PC Case (Black) – Open Box / Never Used $80 in Los Angeles, CA" [ref=f4e804] [cursor=pointer]:
+                    - /url: /item/detail/8e7a743a-82b2-3238-8c48-fa2cbe47032a
+                    - generic [ref=f4e806]:
+                      - generic [ref=f4e807]: Lian Li O11 Dynamic Mini PC Case (Black) – Open Box / Never Used
+                      - generic [ref=f4e808]: $80
+                      - generic [ref=f4e810]: Los Angeles, CA
+                - listitem [ref=f4e812]:
+                  - link "Lian Li PC Case With Liquid Cooler $400 in Cypress, CA" [ref=f4e813] [cursor=pointer]:
+                    - /url: /item/detail/32c37447-e358-3171-8b77-6cda3569d355
+                    - generic [ref=f4e815]:
+                      - generic [ref=f4e816]: Lian Li PC Case With Liquid Cooler
+                      - generic [ref=f4e817]: $400
+                      - generic [ref=f4e819]: Cypress, CA
+                - listitem [ref=f4e821]:
+                  - link "SFX Gaming PC - AMD RX 9070 - 1 TB SSD - 32 GB RAM - Read Description $2,000 in Downey, CA" [ref=f4e822] [cursor=pointer]:
+                    - /url: /item/detail/10520da1-9d42-3fc0-853f-7c76563eb459
+                    - generic [ref=f4e824]:
+                      - generic [ref=f4e825]: SFX Gaming PC - AMD RX 9070 - 1 TB SSD - 32 GB RAM - Read Description
+                      - generic [ref=f4e826]: $2,000
+                      - generic [ref=f4e828]: Downey, CA
+                - listitem [ref=f4e830]:
+                  - link "lian Li Lancool 206 Compact ATX RGB gaming computer case $50 in El Monte, CA" [ref=f4e831] [cursor=pointer]:
+                    - /url: /item/detail/8db480cf-b39a-354e-bcc6-279fdbe535bc
+                    - generic [ref=f4e833]:
+                      - generic [ref=f4e834]: lian Li Lancool 206 Compact ATX RGB gaming computer case
+                      - generic [ref=f4e835]: $50
+                      - generic [ref=f4e837]: El Monte, CA
+                - listitem [ref=f4e839]:
+                  - link "Amazing High End Gaming PC | RTX 5070 Ti | 9800X3D | 32GB DDR5 6000 CL30 | 2TB SSD $3,200 in West Covina, CA" [ref=f4e840] [cursor=pointer]:
+                    - /url: /item/detail/b0c1ccfe-31ed-3eb7-81b4-5c576c4fc4a6
+                    - generic [ref=f4e842]:
+                      - generic [ref=f4e843]: Amazing High End Gaming PC | RTX 5070 Ti | 9800X3D | 32GB DDR5 6000 CL30 | 2TB SSD
+                      - generic [ref=f4e844]: $3,200
+                      - generic [ref=f4e846]: West Covina, CA
+                - listitem [ref=f4e848]:
+                  - link "Lian Li PC-C32 Computer Case $100 in Long Beach, CA" [ref=f4e849] [cursor=pointer]:
+                    - /url: /item/detail/932a1352-8c22-36e3-bc9b-1635fade030d
+                    - generic [ref=f4e851]:
+                      - generic [ref=f4e852]: Lian Li PC-C32 Computer Case
+                      - generic [ref=f4e853]: $100
+                      - generic [ref=f4e855]: Long Beach, CA
+                - listitem [ref=f4e857]:
+                  - link "Lian li O11 EVO (2022) Pc case $70 in Hazard, CA" [ref=f4e858] [cursor=pointer]:
+                    - /url: /item/detail/9d103d3e-e7ec-3d30-a8d0-5eb5ad57cbc5
+                    - generic [ref=f4e860]:
+                      - generic [ref=f4e861]: Lian li O11 EVO (2022) Pc case
+                      - generic [ref=f4e862]: $70
+                      - generic [ref=f4e864]: Hazard, CA
+                - listitem [ref=f4e866]:
+                  - link "Lian Li 011 mini v2 UNOPENED $80 in Orange, CA" [ref=f4e867] [cursor=pointer]:
+                    - /url: /item/detail/ab294db5-87a5-36bf-a6b3-11cb94ee3fee
+                    - generic [ref=f4e869]:
+                      - generic [ref=f4e870]: Lian Li 011 mini v2 UNOPENED
+                      - generic [ref=f4e871]: $80
+                      - generic [ref=f4e873]: Orange, CA
+                - listitem [ref=f4e875]:
+                  - link "Lian Li Case $80 in Carson, CA" [ref=f4e876] [cursor=pointer]:
+                    - /url: /item/detail/58a8f25f-bff0-32f0-ad2f-716fe6bfdbdd
+                    - generic [ref=f4e878]:
+                      - generic [ref=f4e879]: Lian Li Case
+                      - generic [ref=f4e880]: $80
+                      - generic [ref=f4e882]: Carson, CA
+                - listitem [ref=f4e884]:
+                  - link "Lian Li Lancool 205M white PC Case $50 in Anaheim, CA" [ref=f4e885] [cursor=pointer]:
+                    - /url: /item/detail/bcf069e6-ecca-39a4-99a1-aee1ebbc02a7
+                    - generic [ref=f4e887]:
+                      - generic [ref=f4e888]: Lian Li Lancool 205M white PC Case
+                      - generic [ref=f4e889]: $50
+                      - generic [ref=f4e891]: Anaheim, CA
+                - listitem [ref=f4e893]:
+                  - link "Lian Li Case Fans $15 in Monrovia, CA" [ref=f4e894] [cursor=pointer]:
+                    - /url: /item/detail/67dc20c9-22cd-36eb-817c-de1a847ffe16
+                    - generic [ref=f4e896]:
+                      - generic [ref=f4e897]: Lian Li Case Fans
+                      - generic [ref=f4e898]: $15
+                      - generic [ref=f4e900]: Monrovia, CA
+                - listitem [ref=f4e902]:
+                  - link "Lian Li LANCOOL II Mesh RGB $75 in La Habra Heights, CA" [ref=f4e903] [cursor=pointer]:
+                    - /url: /item/detail/55db9059-ae6d-381e-903e-58672183bc6c
+                    - generic [ref=f4e905]:
+                      - generic [ref=f4e906]: Lian Li LANCOOL II Mesh RGB
+                      - generic [ref=f4e907]: $75
+                      - generic [ref=f4e909]: La Habra Heights, CA
+                - listitem [ref=f4e911]:
+                  - link "Pc computer case lian li O11 DYNAMIC MINI $100 in Santa Clarita, CA" [ref=f4e912] [cursor=pointer]:
+                    - /url: /item/detail/83950352-e300-38c2-b2e8-5a3d97b64a53
+                    - generic [ref=f4e914]:
+                      - generic [ref=f4e915]: Pc computer case lian li O11 DYNAMIC MINI
+                      - generic [ref=f4e916]: $100
+                      - generic [ref=f4e918]: Santa Clarita, CA
+                - listitem [ref=f4e920]:
+                  - link "Lian Li O-11 Dynamic Evo Black Gaming PC Case $100 in Irwindale, CA" [ref=f4e921] [cursor=pointer]:
+                    - /url: /item/detail/cd80dce2-07ed-34d3-bddf-a4c522d0dab7
+                    - generic [ref=f4e923]:
+                      - generic [ref=f4e924]: Lian Li O-11 Dynamic Evo Black Gaming PC Case
+                      - generic [ref=f4e925]: $100
+                      - generic [ref=f4e927]: Irwindale, CA
+                - listitem [ref=f4e929]:
+                  - link "Lian Li SL120 Case Fan UF-SL120-3W $39 in Anaheim, CA" [ref=f4e930] [cursor=pointer]:
+                    - /url: /item/detail/8a86fc34-6eb1-31b9-8c3b-db9f4941319e
+                    - generic [ref=f4e932]:
+                      - generic [ref=f4e933]: Lian Li SL120 Case Fan UF-SL120-3W
+                      - generic [ref=f4e934]: $39
+                      - generic [ref=f4e936]: Anaheim, CA
+                - listitem [ref=f4e938]:
+                  - link "Custom Water-Cooled Gaming PC Build $3,000 in Artesia, CA" [ref=f4e939] [cursor=pointer]:
+                    - /url: /item/detail/f1d33a4b-f36c-3bb3-9ce2-893a4a4c038f
+                    - generic [ref=f4e941]:
+                      - generic [ref=f4e942]: Custom Water-Cooled Gaming PC Build
+                      - generic [ref=f4e943]: $3,000
+                      - generic [ref=f4e945]: Artesia, CA
+              - progressbar "Spinner" [ref=f4e947]
+    - region "Privacy Policy" [ref=f4e950]:
+      - paragraph [ref=f4e224]:
+        - text: To customize your experience and make it more user-friendly, we use cookies and similar tools for functional and analytics purposes. You can learn more about our privacy practices by reading our
+        - link "Privacy Policy" [ref=f4e951] [cursor=pointer]:
+          - /url: /privacy
+        - text: .
+      - button "Ok" [ref=f4e952] [cursor=pointer]
+  - alert [ref=f4e228]

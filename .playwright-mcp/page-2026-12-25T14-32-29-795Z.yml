@@ -1,0 +1,218 @@
+- generic [ref=f4e1]:
+  - generic [aria-hidden] [ref=f4e2]:
+    - note [ref=f4e3]: "Search: lian li case Nearby - OfferUp"
+    - alert [ref=f4e4]
+    - note [ref=f4e5]: Loading
+    - note [ref=f4e6]
+    - banner [ref=f4e7]:
+      - button [ref=f4e229] [cursor=pointer]:
+        - generic [ref=f4e10]: Skip to main content
+      - generic [ref=f4e12]:
+        - generic [ref=f4e13]:
+          - generic [ref=f4e14]:
+            - link [ref=f4e230] [cursor=pointer]:
+              - /url: /
+            - generic [ref=f4e30]:
+              - button [ref=f4e232] [cursor=pointer]:
+                - generic [ref=f4e35]: For sale
+              - generic [ref=f4e39]:
+                - generic [ref=f4e43]:
+                  - generic [ref=f4e44]: Search For sale
+                  - generic [ref=f4e46]:
+                    - button [ref=f4e233] [cursor=pointer]
+                    - searchbox [ref=f4e234]: lian li case
+                    - button [ref=f4e235] [cursor=pointer]
+                - generic [ref=f4e58]: Use the down arrow to enter the dropdown. Use the up and down arrows to move through the list, and enter to select. To remove the current item in the list, use the tab key to move to the remove button of the currently selected item. Use Escape to close the dropdown and return to the search box.
+                - generic [ref=f4e59]: No results found
+              - button [ref=f4e237] [cursor=pointer]:
+                - generic [ref=f4e65]: Nearby
+          - generic [ref=f4e67]:
+            - button [ref=f4e238] [cursor=pointer]:
+              - generic [ref=f4e74]: Post
+            - button [ref=f4e239] [cursor=pointer]:
+              - generic [ref=f4e79]: Get the app
+            - button [ref=f4e240] [cursor=pointer]:
+              - generic [ref=f4e82]: Log in
+        - separator [aria-hidden] [ref=f4e83]
+        - generic [ref=f4e84]:
+          - generic [ref=f4e85]:
+            - link [ref=f4e241] [cursor=pointer]:
+              - /url: /
+              - generic [ref=f4e87]: For sale
+            - link [ref=f4e242] [cursor=pointer]:
+              - /url: /services
+              - generic [ref=f4e89]: Services
+            - link [ref=f4e243] [cursor=pointer]:
+              - /url: /jobs
+              - generic [ref=f4e91]: Jobs
+            - link [ref=f4e244] [cursor=pointer]:
+              - /url: /rentals
+              - generic [ref=f4e93]: Rentals
+          - generic [ref=f4e95]:
+            - navigation [ref=f4e96]:
+              - list [ref=f4e97]:
+                - listitem [ref=f4e98]:
+                  - link [ref=f4e245] [cursor=pointer]:
+                    - /url: /c/electronics-and-media
+                    - generic [ref=f4e100]: Electronics & Media
+                - listitem [ref=f4e101]:
+                  - link [ref=f4e246] [cursor=pointer]:
+                    - /url: /c/home-and-garden
+                    - generic [ref=f4e103]: Home & Garden
+                - listitem [ref=f4e104]:
+                  - link [ref=f4e247] [cursor=pointer]:
+                    - /url: /c/clothing-shoes-and-accessories
+                    - generic [ref=f4e106]: Clothing, Shoes, & Accessories
+                - listitem [ref=f4e107]:
+                  - link [ref=f4e248] [cursor=pointer]:
+                    - /url: /c/baby-and-kids
+                    - generic [ref=f4e109]: Baby & Kids
+                - listitem [ref=f4e110]:
+                  - link [ref=f4e249] [cursor=pointer]:
+                    - /url: /c/vehicles
+                    - generic [ref=f4e112]: Vehicles
+                - listitem [ref=f4e113]:
+                  - button [ref=f4e250] [cursor=pointer]:
+                    - generic [ref=f4e115]: More
+            - generic [ref=f4e116]: Navigate Categories by tabbing to the major areas. Use the Down key to open the subcategory and then use the Down key once more to enter it. Navigate the subcategory using the Up and down keys. Once on the subcategory you are interested in. Use the Enter key to navigate to that page.
+    - generic [ref=f4e119]:
+      - navigation [ref=f4e251]:
+        - list [ref=f4e122]:
+          - listitem [ref=f4e123]: Home
+      - generic [ref=f4e124]:
+        - complementary [ref=f4e125]:
+          - generic [ref=f4e126]:
+            - generic [ref=f4e127]:
+              - heading [level=2] [ref=f4e252]: Filters
+              - button [disabled] [ref=f4e253]: Clear all
+            - generic [ref=f4e130]:
+              - heading [level=2] [ref=f4e254]: Categories
+              - list [ref=f4e132]:
+                - listitem [ref=f4e133]:
+                  - link [ref=f4e255] [cursor=pointer]:
+                    - /url: /search?q=lian+li+case&location=Los+Angeles%2C+CA&category=electronics-and-media
+                    - text: Electronics & Media
+                - listitem [ref=f4e135]:
+                  - link [ref=f4e256] [cursor=pointer]:
+                    - /url: /search?q=lian+li+case&location=Los+Angeles%2C+CA&category=home-and-garden
+                    - text: Home & Garden
+                - listitem [ref=f4e137]:
+                  - link [ref=f4e257] [cursor=pointer]:
+                    - /url: /search?q=lian+li+case&location=Los+Angeles%2C+CA&category=clothing-shoes-and-accessories
+                    - text: Clothing, Shoes, & Accessories
+                - listitem [ref=f4e139]:
+                  - link [ref=f4e258] [cursor=pointer]:
+                    - /url: /search?q=lian+li+case&location=Los+Angeles%2C+CA&category=baby-and-kids
+                    - text: Baby & Kids
+                - listitem [ref=f4e141]:
+                  - link [ref=f4e259] [cursor=pointer]:
+                    - /url: /search?q=lian+li+case&location=Los+Angeles%2C+CA&category=vehicles
+                    - text: Vehicles
+                - listitem [ref=f4e143]:
+                  - link [ref=f4e260] [cursor=pointer]:
+                    - /url: /search?q=lian+li+case&location=Los+Angeles%2C+CA&category=toys-games-and-hobbies
+                    - text: Toys, Games, & Hobbies
+              - button [ref=f4e261] [cursor=pointer]: Show 8 more
+            - region [ref=f4e262]:
+              - heading [level=3] [ref=f4e263]: Price range
+              - generic [ref=f4e149]:
+                - slider: "0"
+                - slider: "1000"
+              - generic [ref=f4e152]:
+                - generic [ref=f4e153]:
+                  - generic [ref=f4e154]: $
+                  - textbox [ref=f4e264]:
+                    - /placeholder: Min
+                - generic [ref=f4e156]: –
+                - generic [ref=f4e157]:
+                  - generic [ref=f4e158]: $
+                  - textbox [ref=f4e265]:
+                    - /placeholder: Max
+              - generic [ref=f4e160]:
+                - button [ref=f4e266] [cursor=pointer]: Under $25
+                - button [ref=f4e267] [cursor=pointer]: $25–100
+                - button [ref=f4e268] [cursor=pointer]: $100–500
+                - button [ref=f4e269] [cursor=pointer]: $500+
+            - region [ref=f4e270]:
+              - heading [level=3] [ref=f4e271]: Condition
+              - group [ref=f4e272]:
+                - generic [ref=f4e169] [cursor=pointer]:
+                  - checkbox [ref=f4e273]
+                  - generic [ref=f4e172]:
+                    - generic [ref=f4e173]: New
+                    - generic [ref=f4e174]: Unused, sealed box, undamaged
+                - generic [ref=f4e175] [cursor=pointer]:
+                  - checkbox [ref=f4e274]
+                  - generic [ref=f4e178]:
+                    - generic [ref=f4e179]: Open box
+                    - generic [ref=f4e180]: Unused, undamaged
+                - generic [ref=f4e181] [cursor=pointer]:
+                  - checkbox [ref=f4e275]
+                  - generic [ref=f4e184]:
+                    - generic [ref=f4e185]: Reconditioned
+                    - generic [ref=f4e186]: Restored by seller or a third party
+                - generic [ref=f4e187] [cursor=pointer]:
+                  - checkbox [ref=f4e276]
+                  - generic [ref=f4e190]:
+                    - generic [ref=f4e191]: Used
+                    - generic [ref=f4e192]: Works perfectly, may show signs of wear
+                - generic [ref=f4e193] [cursor=pointer]:
+                  - checkbox [ref=f4e277]
+                  - generic [ref=f4e196]: For parts
+                - generic [ref=f4e198] [cursor=pointer]:
+                  - checkbox [ref=f4e278]
+                  - generic [ref=f4e201]:
+                    - generic [ref=f4e202]: Other
+                    - generic [ref=f4e203]: See item details
+        - main [ref=f4e204]:
+          - generic [ref=f4e206]:
+            - heading [level=1] [ref=f4e279]: lian li case
+            - generic [ref=f4e210]:
+              - text: Sort by
+              - combobox [ref=f4e280] [cursor=pointer]
+          - heading [level=2] [ref=f4e281]: Selected filters
+          - generic [ref=f4e213]:
+            - heading [level=2] [ref=f4e282]: Current listings
+            - generic [ref=f4e216]:
+              - heading [level=4] [ref=f4e283]: No nearby listings
+              - paragraph [ref=f4e222]: Try changing your location or browsing by category
+    - region [ref=f4e284]:
+      - paragraph [ref=f4e224]:
+        - text: To customize your experience and make it more user-friendly, we use cookies and similar tools for functional and analytics purposes. You can learn more about our privacy practices by reading our
+        - link [ref=f4e285] [cursor=pointer]:
+          - /url: /privacy
+          - text: Privacy Policy
+        - text: .
+      - button [ref=f4e286] [cursor=pointer]:
+        - generic [ref=f4e227]: Ok
+  - alert [ref=f4e228]
+  - dialog [active] [ref=f4e289]:
+    - button [ref=f4e291] [cursor=pointer]:
+      - img "Close Dialog" [ref=f4e292]
+    - heading "Location" [level=1] [ref=f4e297]
+    - generic [ref=f4e299]:
+      - generic [ref=f4e300]:
+        - combobox "Search by city, state, or zip code" [ref=f4e305]
+        - generic [ref=f4e307]:
+          - generic [ref=f4e308]:
+            - region "Map" [ref=f4e309]
+            - group [ref=f4e310]:
+              - generic "Toggle attribution" [ref=f4e311] [cursor=pointer]
+              - generic [ref=f4e312]:
+                - text: ©
+                - link "AWS" [ref=f4e313] [cursor=pointer]:
+                  - /url: https://docs.aws.amazon.com/location/latest/developerguide/data-attribution.html
+                - text: ","
+                - link "HERE" [ref=f4e314] [cursor=pointer]:
+                  - /url: https://legal.here.com/en-gb/terms/general-content-supplier-terms-and-notices
+          - progressbar "Spinner" [ref=f4e316]
+          - button "Use my current location" [ref=f4e319] [cursor=pointer]
+      - generic [ref=f4e322]:
+        - paragraph [ref=f4e323]: Distance
+        - slider "Location Filter Search Distance" [ref=f4e335]: "3"
+    - button "See listings" [ref=f4e337] [cursor=pointer]
+  - tooltip:
+    - generic:
+      - generic [aria-hidden]:
+        - generic:
+          - paragraph: 30 miles

@@ -2248,3 +2248,23 @@ in-session call remains (grep, bundle line 9902 now reads the read-only reader);
 probe read `stageNeedsInstall` → `false` for an unchanged dependency set and `true` for a changed one with
 `pending.json` and `ui-fb.mjs` byte-untouched. The §41 post-commit sync fired at 21:34:22Z and is reported
 from its log once it completes.
+
+# Two lanes at Junkalot (standing, added 2026-12-25)
+
+- **The platform is Deke's lane.** Email, follow-up and nudge automation, ads, the AI coach/terminal,
+  hosting, the servers, DNS and tunnels, the site build, and the databases. Never hand any of them to the
+  client in a recommendation, checklist or analysis — the owner's line is "i do all of it emails ads ai
+  servers i host".
+- **The truck is the client's lane.** Quotes, scheduling, the jobs, dump fees, crew, pricing and reviews.
+  That is the only work advice to the Junk-A-Lot client may name.
+- **Every recommendation names its lane.** Unlabelled means Deke's, and it must arrive as something he can
+  be handed — a build, a route, a cron, an email flow, a data fix — never a chore for her.
+- **`bookings.db` and `client-invoices.db` are evidence, never a scratchpad.** No bulk status writes: seven
+  real leads (June–September inquiries) were flipped to `cancelled` in one second at `2026-11-03 06:51:16`
+  by a bulk `UPDATE` no code path performs, on a day with zero admin-UI traffic. Status changes go row by
+  row, through the app, and are logged.
+- **A job that is not logged did not happen.** Revenue is what the books can prove; cash jobs are entered
+  like any other, and a client's verbal revenue figure is never restated as verified — her books read
+  $1,600 billed / $1,400 marked paid across 7 invoices, average ticket $233, none linked to a booking.
+- Take a timestamped, hash-verified backup first and append only — never rewrite, consolidate away, or
+  delete a prior entry.

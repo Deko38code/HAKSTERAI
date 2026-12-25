@@ -1,0 +1,541 @@
+- generic [active] [ref=f12e1]:
+  - generic [ref=f12e2]:
+    - note [ref=f12e3]: "Search: phanteks near Los Angeles, CA - OfferUp"
+    - alert [ref=f12e4]
+    - note [ref=f12e5]
+    - note [ref=f12e6]
+    - banner [ref=f12e7]:
+      - button "Skip to main content" [ref=f12e9] [cursor=pointer]
+      - generic [ref=f12e12]:
+        - generic [ref=f12e13]:
+          - generic [ref=f12e14]:
+            - link "OfferUp" [ref=f12e15] [cursor=pointer]:
+              - /url: /
+              - img "OfferUp Logo" [ref=f12e16]
+            - generic [ref=f12e30]:
+              - button "Search category" [ref=f12e34] [cursor=pointer]:
+                - generic [ref=f12e35]: For sale
+              - generic [ref=f12e39]:
+                - generic [ref=f12e43]:
+                  - generic [ref=f12e44]: Search For sale
+                  - generic [ref=f12e46]:
+                    - button "Search For sale button" [ref=f12e48] [cursor=pointer]
+                    - searchbox "Search For sale" [ref=f12e51]: phanteks
+                    - button "Clear search text" [ref=f12e55] [cursor=pointer]:
+                      - img "Clear search text" [ref=f12e56]
+                - generic [ref=f12e58]: Use the down arrow to enter the dropdown. Use the up and down arrows to move through the list, and enter to select. To remove the current item in the list, use the tab key to move to the remove button of the currently selected item. Use Escape to close the dropdown and return to the search box.
+                - generic [ref=f12e59]: No results found
+              - button "Set my location currently set to" [ref=f12e62] [cursor=pointer]:
+                - generic [ref=f12e65]: Los Angeles · 30 miles
+          - generic [ref=f12e67]:
+            - button "Post" [ref=f12e71] [cursor=pointer]
+            - button "Get the app" [ref=f12e78] [cursor=pointer]
+            - button "Log in" [ref=f12e81] [cursor=pointer]
+        - separator [aria-hidden] [ref=f12e83]
+        - generic [ref=f12e84]:
+          - generic [ref=f12e85]:
+            - link "For sale" [ref=f12e86] [cursor=pointer]:
+              - /url: /
+            - link "Services" [ref=f12e88] [cursor=pointer]:
+              - /url: /services
+            - link "Jobs" [ref=f12e90] [cursor=pointer]:
+              - /url: /jobs
+            - link "Rentals" [ref=f12e92] [cursor=pointer]:
+              - /url: /rentals
+          - generic [ref=f12e95]:
+            - navigation [ref=f12e96]:
+              - list [ref=f12e97]:
+                - listitem [ref=f12e98]:
+                  - link "Electronics & Media" [ref=f12e99] [cursor=pointer]:
+                    - /url: /c/electronics-and-media
+                - listitem [ref=f12e101]:
+                  - link "Home & Garden" [ref=f12e102] [cursor=pointer]:
+                    - /url: /c/home-and-garden
+                - listitem [ref=f12e104]:
+                  - link "Clothing, Shoes, & Accessories" [ref=f12e105] [cursor=pointer]:
+                    - /url: /c/clothing-shoes-and-accessories
+                - listitem [ref=f12e107]:
+                  - link "Baby & Kids" [ref=f12e108] [cursor=pointer]:
+                    - /url: /c/baby-and-kids
+                - listitem [ref=f12e110]:
+                  - link "Vehicles" [ref=f12e111] [cursor=pointer]:
+                    - /url: /c/vehicles
+                - listitem [ref=f12e113]:
+                  - button "More categories" [ref=f12e114] [cursor=pointer]:
+                    - generic [ref=f12e115]: More
+            - generic [ref=f12e116]: Navigate Categories by tabbing to the major areas. Use the Down key to open the subcategory and then use the Down key once more to enter it. Navigate the subcategory using the Up and down keys. Once on the subcategory you are interested in. Use the Enter key to navigate to that page.
+    - generic [ref=f12e119]:
+      - navigation "Breadcrumbs" [ref=f12e121]:
+        - list [ref=f12e122]:
+          - listitem [ref=f12e123]: Home
+      - generic [ref=f12e124]:
+        - complementary [ref=f12e125]:
+          - generic [ref=f12e126]:
+            - generic [ref=f12e127]:
+              - heading "Filters" [level=2] [ref=f12e128]
+              - button "Clear all" [disabled] [ref=f12e129]
+            - generic [ref=f12e130]:
+              - heading "Categories" [level=2] [ref=f12e131]
+              - list [ref=f12e132]:
+                - listitem [ref=f12e133]:
+                  - link "Electronics & Media" [ref=f12e134] [cursor=pointer]:
+                    - /url: /search?q=phanteks&category=electronics-and-media
+                - listitem [ref=f12e135]:
+                  - link "Home & Garden" [ref=f12e136] [cursor=pointer]:
+                    - /url: /search?q=phanteks&category=home-and-garden
+                - listitem [ref=f12e137]:
+                  - link "Clothing, Shoes, & Accessories" [ref=f12e138] [cursor=pointer]:
+                    - /url: /search?q=phanteks&category=clothing-shoes-and-accessories
+                - listitem [ref=f12e139]:
+                  - link "Baby & Kids" [ref=f12e140] [cursor=pointer]:
+                    - /url: /search?q=phanteks&category=baby-and-kids
+                - listitem [ref=f12e141]:
+                  - link "Vehicles" [ref=f12e142] [cursor=pointer]:
+                    - /url: /search?q=phanteks&category=vehicles
+                - listitem [ref=f12e143]:
+                  - link "Toys, Games, & Hobbies" [ref=f12e144] [cursor=pointer]:
+                    - /url: /search?q=phanteks&category=toys-games-and-hobbies
+              - button "Show 8 more" [ref=f12e145] [cursor=pointer]
+            - region [ref=f12e146]:
+              - heading "Price range" [level=3] [ref=f12e148]
+              - generic [ref=f12e149]:
+                - slider "Minimum Price range": "0"
+                - slider "Maximum Price range": "1000"
+              - generic [ref=f12e152]:
+                - generic [ref=f12e153]:
+                  - generic [ref=f12e154]: $
+                  - textbox "Minimum Price range" [ref=f12e155]:
+                    - /placeholder: Min
+                - generic [ref=f12e156]: –
+                - generic [ref=f12e157]:
+                  - generic [ref=f12e158]: $
+                  - textbox "Maximum Price range" [ref=f12e159]:
+                    - /placeholder: Max
+              - generic [ref=f12e160]:
+                - button "Under $25" [ref=f12e161] [cursor=pointer]
+                - button "$25–100" [ref=f12e162] [cursor=pointer]
+                - button "$100–500" [ref=f12e163] [cursor=pointer]
+                - button "$500+" [ref=f12e164] [cursor=pointer]
+            - region [ref=f12e165]:
+              - heading "Condition" [level=3] [ref=f12e167]
+              - group "Condition" [ref=f12e168]:
+                - generic [ref=f12e169] [cursor=pointer]:
+                  - checkbox "New Unused, sealed box, undamaged" [ref=f12e170]
+                  - generic [ref=f12e172]:
+                    - generic [ref=f12e173]: New
+                    - generic [ref=f12e174]: Unused, sealed box, undamaged
+                - generic [ref=f12e175] [cursor=pointer]:
+                  - checkbox "Open box Unused, undamaged" [ref=f12e176]
+                  - generic [ref=f12e178]:
+                    - generic [ref=f12e179]: Open box
+                    - generic [ref=f12e180]: Unused, undamaged
+                - generic [ref=f12e181] [cursor=pointer]:
+                  - checkbox "Reconditioned Restored by seller or a third party" [ref=f12e182]
+                  - generic [ref=f12e184]:
+                    - generic [ref=f12e185]: Reconditioned
+                    - generic [ref=f12e186]: Restored by seller or a third party
+                - generic [ref=f12e187] [cursor=pointer]:
+                  - checkbox "Used Works perfectly, may show signs of wear" [ref=f12e188]
+                  - generic [ref=f12e190]:
+                    - generic [ref=f12e191]: Used
+                    - generic [ref=f12e192]: Works perfectly, may show signs of wear
+                - generic [ref=f12e193] [cursor=pointer]:
+                  - checkbox "For parts" [ref=f12e194]
+                  - generic [ref=f12e196]: For parts
+                - generic [ref=f12e198] [cursor=pointer]:
+                  - checkbox "Other See item details" [ref=f12e199]
+                  - generic [ref=f12e201]:
+                    - generic [ref=f12e202]: Other
+                    - generic [ref=f12e203]: See item details
+        - main [ref=f12e204]:
+          - generic [ref=f12e206]:
+            - heading "phanteks" [level=1] [ref=f12e208]
+            - generic [ref=f12e210]:
+              - text: Sort by
+              - combobox "Sort by" [ref=f12e211] [cursor=pointer]:
+                - option "Best match (Default)" [selected]
+                - option "Recent first"
+                - option "Closest first"
+                - 'option "Price: Low to high"'
+                - 'option "Price: High to low"'
+          - heading "Selected filters" [level=2] [ref=f12e212]
+          - generic [ref=f12e213]:
+            - heading "Current listings" [level=2] [ref=f12e214]
+            - generic [ref=f12e215]:
+              - list [ref=f12e217]:
+                - iframe [ref=f12e220]:
+                  - generic [ref=f13e1]:
+                    - region "Ads by Google" [ref=f13e2]:
+                      - generic [ref=f13e3]:
+                        - generic [ref=f13e4]:
+                          - generic [ref=f13e5]: Sponsored products
+                          - link [ref=f13e8] [cursor=pointer]:
+                            - /url: https://adssettings.google.com/whythisad?source=afs_3p&reasons=AUJd0FkrypWUACeWeEsNfSGYgN9IQeiKVmQcoyMDU4oIMjKzK18BnBUEbFMFABhaIYyhwUktwh1g3kTFl6_Ry3Z4WdwkCXNnxzvQbRsbbRsR3dTIB_PZRaYpzzTe7R6ANiPuRXNwdoaZ2wXBwyZRxKSJRG-KfPJ-5hqQ2xN14XEjHxW0k6OwUGFDfAfIVRZO2wpGmQuCV87v5oKiVh3Fyt0c-z5Xsymd8pjpxp1XKFVLYeTQOMFGqP5FZqHt_v7ReUs4jgLFpxMCwW7UXSmGNqQc8ywK8vi2tHTxwX0riTpQ_gM8P4HcMfuz&hl=en&opi=122715837
+                        - generic [ref=f13e12]:
+                          - link [ref=f13e15] [cursor=pointer]:
+                            - /url: https://syndicatedsearch.goog/aclk?sa=L&ai=DChsSEwjGk-Oe4-6YAxVeJkQIHWjiLIMYACICCAEQARoCZHo&ase=2&gclid=EAIaIQobChMIxpPjnuPumAMVXiZECB1o4iyDEAQYASABEgIbrvD_BwE&cid=CAAS0wHkaJ0S1d0lQzNTkS_ME_Xin6iSKkIqanKHmc9x-R_vQXBoMqVPWD_QBM1b0gv7a361ltqqHnvIr1xDIJ4XqK7P8a3DCIerUXHh9AWT4YxNFSacXkMUKdqQ0-n3JIsu2DIcGHd4RVbPnWprbLS8tpo92GM887NnFf7259ZvOCxzQzONn0MYaa8LDmnPsWlm0HKNOdHPwSLxxDJknbUtlmV-5AUCKlcATU5fUBcGlHVZZvRXpxv-rtg9L2wA5Aw8voBE56fpWHC7of7NJHC5puyDgs0x&cce=2&category=acrcp_v1_32&sig=AOD64_2g3PHaxL4O1jn6mD-WeOkOfFawxw&adurl=https://www.titanrig.com/ekwb-ek-fluid-works-v3000-workstation-chassis-01-10-ek-0103-00-xx.html%3Fgad_source%3D5%26gad_campaignid%3D24132511616%2393%3D3526&ctype=5&rct=j&q=&nb=9
+                            - img "Image of EKWB EK-Fluid Works V3000 Workstation Chassis" [ref=f13e16]
+                          - generic [ref=f13e17]:
+                            - link "EKWB EK-Fluid Works V3000 Workstation Chassis" [ref=f13e19] [cursor=pointer]:
+                              - /url: https://syndicatedsearch.goog/aclk?sa=L&ai=DChsSEwjGk-Oe4-6YAxVeJkQIHWjiLIMYACICCAEQARoCZHo&ase=2&gclid=EAIaIQobChMIxpPjnuPumAMVXiZECB1o4iyDEAQYASABEgIbrvD_BwE&cid=CAAS0wHkaJ0S1d0lQzNTkS_ME_Xin6iSKkIqanKHmc9x-R_vQXBoMqVPWD_QBM1b0gv7a361ltqqHnvIr1xDIJ4XqK7P8a3DCIerUXHh9AWT4YxNFSacXkMUKdqQ0-n3JIsu2DIcGHd4RVbPnWprbLS8tpo92GM887NnFf7259ZvOCxzQzONn0MYaa8LDmnPsWlm0HKNOdHPwSLxxDJknbUtlmV-5AUCKlcATU5fUBcGlHVZZvRXpxv-rtg9L2wA5Aw8voBE56fpWHC7of7NJHC5puyDgs0x&cce=2&category=acrcp_v1_32&sig=AOD64_2g3PHaxL4O1jn6mD-WeOkOfFawxw&adurl=https://www.titanrig.com/ekwb-ek-fluid-works-v3000-workstation-chassis-01-10-ek-0103-00-xx.html%3Fgad_source%3D5%26gad_campaignid%3D24132511616%2393%3D3526&ctype=5&rct=j&q=&nb=0
+                            - generic [ref=f13e21]:
+                              - generic [ref=f13e22]: $150.00
+                              - link "Titan Rig" [ref=f13e27] [cursor=pointer]:
+                                - /url: https://syndicatedsearch.goog/aclk?sa=L&ai=DChsSEwjGk-Oe4-6YAxVeJkQIHWjiLIMYACICCAEQARoCZHo&ase=2&gclid=EAIaIQobChMIxpPjnuPumAMVXiZECB1o4iyDEAQYASABEgIbrvD_BwE&cid=CAAS0wHkaJ0S1d0lQzNTkS_ME_Xin6iSKkIqanKHmc9x-R_vQXBoMqVPWD_QBM1b0gv7a361ltqqHnvIr1xDIJ4XqK7P8a3DCIerUXHh9AWT4YxNFSacXkMUKdqQ0-n3JIsu2DIcGHd4RVbPnWprbLS8tpo92GM887NnFf7259ZvOCxzQzONn0MYaa8LDmnPsWlm0HKNOdHPwSLxxDJknbUtlmV-5AUCKlcATU5fUBcGlHVZZvRXpxv-rtg9L2wA5Aw8voBE56fpWHC7of7NJHC5puyDgs0x&cce=2&category=acrcp_v1_32&sig=AOD64_2g3PHaxL4O1jn6mD-WeOkOfFawxw&adurl=https://www.titanrig.com/ekwb-ek-fluid-works-v3000-workstation-chassis-01-10-ek-0103-00-xx.html%3Fgad_source%3D5%26gad_campaignid%3D24132511616%2393%3D3526&ctype=5&rct=j&q=&nb=1
+                    - iframe
+                - listitem [ref=f12e222]:
+                  - link "AMP GH 1000w $90 in Pomona, CA" [ref=f12e223] [cursor=pointer]:
+                    - /url: /item/detail/eff2395f-46b0-35ca-9813-6add187b7bc7
+                    - img "AMP GH 1000w" [ref=f12e226]
+                    - generic [ref=f12e227]:
+                      - generic [ref=f12e228]: AMP GH 1000w
+                      - generic [ref=f12e229]: $90
+                      - generic [ref=f12e231]: Pomona, CA
+                - listitem [ref=f12e233]:
+                  - link "Meshroom S V2 $50 in San Gabriel, CA" [ref=f12e234] [cursor=pointer]:
+                    - /url: /item/detail/455e094f-49a2-3507-bb94-ae03ed846279
+                    - img "Meshroom S V2" [ref=f12e237]
+                    - generic [ref=f12e238]:
+                      - generic [ref=f12e239]: Meshroom S V2
+                      - generic [ref=f12e240]: $50
+                      - generic [ref=f12e242]: San Gabriel, CA
+                - listitem [ref=f12e244]:
+                  - link "Phanteks RGB computer case $60 in Rowland Heights, CA" [ref=f12e245] [cursor=pointer]:
+                    - /url: /item/detail/6141b3f6-706c-3be8-86f0-a151f23af2a6
+                    - img "Phanteks RGB computer case" [ref=f12e248]
+                    - generic [ref=f12e249]:
+                      - generic [ref=f12e250]: Phanteks RGB computer case
+                      - generic [ref=f12e251]: $60
+                      - generic [ref=f12e253]: Rowland Heights, CA
+                - listitem [ref=f12e255]:
+                  - link "New Gaming Desktop $3,699 in Los Angeles, CA" [ref=f12e256] [cursor=pointer]:
+                    - /url: /item/detail/215e88a3-e684-345e-8bf7-55f23c15065e
+                    - img "New Gaming Desktop" [ref=f12e259]
+                    - generic [ref=f12e260]:
+                      - generic [ref=f12e261]: New Gaming Desktop
+                      - generic [ref=f12e262]: $3,699
+                      - generic [ref=f12e264]: Los Angeles, CA
+                - listitem [ref=f12e266]:
+                  - link "Gaming PC Desktop – Intel i5-7600K – 16GB RAM – Gaming Tower $500 in El Monte, CA" [ref=f12e267] [cursor=pointer]:
+                    - /url: /item/detail/9f1e993e-ba26-30d7-94f0-d81300e3fda7
+                    - generic [ref=f12e269]:
+                      - generic [ref=f12e270]: Gaming PC Desktop – Intel i5-7600K – 16GB RAM – Gaming Tower
+                      - generic [ref=f12e271]: $500
+                      - generic [ref=f12e273]: El Monte, CA
+                - listitem [ref=f12e275]:
+                  - link "New Gaming Desktop $6,599 in Los Angeles, CA" [ref=f12e276] [cursor=pointer]:
+                    - /url: /item/detail/6f21bcee-4125-3290-9c9e-145d073b0c89
+                    - generic [ref=f12e278]:
+                      - generic [ref=f12e279]: New Gaming Desktop
+                      - generic [ref=f12e280]: $6,599
+                      - generic [ref=f12e282]: Los Angeles, CA
+                - listitem [ref=f12e284]:
+                  - link "New Gaming Desktop $6,599 in Los Angeles, CA" [ref=f12e285] [cursor=pointer]:
+                    - /url: /item/detail/7fcee616-60a3-32c9-8a02-de59355ad41e
+                    - generic [ref=f12e287]:
+                      - generic [ref=f12e288]: New Gaming Desktop
+                      - generic [ref=f12e289]: $6,599
+                      - generic [ref=f12e291]: Los Angeles, CA
+                - listitem [ref=f12e293]:
+                  - link "New Gaming Desktop $6,599 in Los Angeles, CA" [ref=f12e294] [cursor=pointer]:
+                    - /url: /item/detail/10b0ca25-86dc-3a4a-a6d4-ebc989295aac
+                    - generic [ref=f12e296]:
+                      - generic [ref=f12e297]: New Gaming Desktop
+                      - generic [ref=f12e298]: $6,599
+                      - generic [ref=f12e300]: Los Angeles, CA
+                - listitem [ref=f12e302]:
+                  - link "New Gaming Desktop $2,099 in Los Angeles, CA" [ref=f12e303] [cursor=pointer]:
+                    - /url: /item/detail/563e2402-7767-3b0d-8eff-1637bb9a31a4
+                    - generic [ref=f12e305]:
+                      - generic [ref=f12e306]: New Gaming Desktop
+                      - generic [ref=f12e307]: $2,099
+                      - generic [ref=f12e309]: Los Angeles, CA
+                - listitem [ref=f12e311]:
+                  - link "New Gaming Desktop $6,599 in Los Angeles, CA" [ref=f12e312] [cursor=pointer]:
+                    - /url: /item/detail/3c9e8cb7-4f49-3cfe-a7b5-d425fac4b2b1
+                    - generic [ref=f12e314]:
+                      - generic [ref=f12e315]: New Gaming Desktop
+                      - generic [ref=f12e316]: $6,599
+                      - generic [ref=f12e318]: Los Angeles, CA
+                - listitem [ref=f12e320]:
+                  - link "New Gaming Desktop $3,699 in Los Angeles, CA" [ref=f12e321] [cursor=pointer]:
+                    - /url: /item/detail/3cb29061-f352-3d08-9296-c034e358dfcf
+                    - generic [ref=f12e323]:
+                      - generic [ref=f12e324]: New Gaming Desktop
+                      - generic [ref=f12e325]: $3,699
+                      - generic [ref=f12e327]: Los Angeles, CA
+                - listitem [ref=f12e329]:
+                  - link "Phantek Gen 4.0 Vertical Gpu Riser Cable $40 in Los Angeles, CA" [ref=f12e330] [cursor=pointer]:
+                    - /url: /item/detail/e000238c-9a92-3f88-8d5a-abe43d7f5af0
+                    - generic [ref=f12e332]:
+                      - generic [ref=f12e333]: Phantek Gen 4.0 Vertical Gpu Riser Cable
+                      - generic [ref=f12e334]: $40
+                      - generic [ref=f12e336]: Los Angeles, CA
+                - listitem [ref=f12e338]:
+                  - link "New Gaming Desktop $6,599 in Los Angeles, CA" [ref=f12e339] [cursor=pointer]:
+                    - /url: /item/detail/f631bec9-0035-3c8f-ae36-ffd3e69dcc7a
+                    - generic [ref=f12e341]:
+                      - generic [ref=f12e342]: New Gaming Desktop
+                      - generic [ref=f12e343]: $6,599
+                      - generic [ref=f12e345]: Los Angeles, CA
+                - listitem [ref=f12e347]:
+                  - link "Phanteks Enthoo Custom GAMING PC GTX 1660 SUPER $1,250 in Pico Rivera, CA" [ref=f12e348] [cursor=pointer]:
+                    - /url: /item/detail/8f2d5aef-3ec4-3239-bfe2-d80e5ae4cfd9
+                    - generic [ref=f12e350]:
+                      - generic [ref=f12e351]: Phanteks Enthoo Custom GAMING PC GTX 1660 SUPER
+                      - generic [ref=f12e352]: $1,250
+                      - generic [ref=f12e354]: Pico Rivera, CA
+                - listitem [ref=f12e356]:
+                  - link "Phanteks Enthoo Mini Custom GAMING PC GTX 1660 SUPER $1,450 in El Monte, CA" [ref=f12e357] [cursor=pointer]:
+                    - /url: /item/detail/7838b954-6f98-31de-b453-fed72e98e160
+                    - generic [ref=f12e359]:
+                      - generic [ref=f12e360]: Phanteks Enthoo Mini Custom GAMING PC GTX 1660 SUPER
+                      - generic [ref=f12e361]: $1,450
+                      - generic [ref=f12e363]: El Monte, CA
+                - listitem [ref=f12e365]:
+                  - link "New Gaming Desktop $2,099 in Los Angeles, CA" [ref=f12e366] [cursor=pointer]:
+                    - /url: /item/detail/ecb8662a-c503-3d4e-a92f-ff94fc65f280
+                    - generic [ref=f12e368]:
+                      - generic [ref=f12e369]: New Gaming Desktop
+                      - generic [ref=f12e370]: $2,099
+                      - generic [ref=f12e372]: Los Angeles, CA
+                - listitem [ref=f12e374]:
+                  - link "Phanteks Pro M Case Used Black & White $80 in West Covina, CA" [ref=f12e375] [cursor=pointer]:
+                    - /url: /item/detail/8e3be306-f863-3f21-af29-6c501f683927
+                    - generic [ref=f12e377]:
+                      - generic [ref=f12e378]: Phanteks Pro M Case Used Black & White
+                      - generic [ref=f12e379]: $80
+                      - generic [ref=f12e381]: West Covina, CA
+                - listitem [ref=f12e383]:
+                  - link "PHANTEKS ENTHOO ELITE CASE $50 OBO $50 in Pasadena, CA" [ref=f12e384] [cursor=pointer]:
+                    - /url: /item/detail/dd1384d9-177f-3ca6-ba86-d19b6e55310f
+                    - generic [ref=f12e386]:
+                      - generic [ref=f12e387]: PHANTEKS ENTHOO ELITE CASE $50 OBO
+                      - generic [ref=f12e388]: $50
+                      - generic [ref=f12e390]: Pasadena, CA
+                - listitem [ref=f12e392]:
+                  - link "Gaming PC | GTX 1080 | Ready to Play | $300 in Los Angeles, CA" [ref=f12e393] [cursor=pointer]:
+                    - /url: /item/detail/95610ea4-1535-3b0e-80d5-959439526660
+                    - generic [ref=f12e395]:
+                      - generic [ref=f12e396]: Gaming PC | GTX 1080 | Ready to Play |
+                      - generic [ref=f12e397]: $300
+                      - generic [ref=f12e399]: Los Angeles, CA
+                - listitem [ref=f12e401]:
+                  - link "Phanteks Enthoo Custom Gaming Pc ** Gtx 1660 Super $1,000 in City Of Industry, CA" [ref=f12e402] [cursor=pointer]:
+                    - /url: /item/detail/d6f98889-9bcc-3928-b4aa-44b72ab3bd00
+                    - generic [ref=f12e404]:
+                      - generic [ref=f12e405]: Phanteks Enthoo Custom Gaming Pc ** Gtx 1660 Super
+                      - generic [ref=f12e406]: $1,000
+                      - generic [ref=f12e408]: City Of Industry, CA
+                - listitem [ref=f12e410]:
+                  - link "Phanteks Enthoo Custom GAMING PC GTX 1660 SUPER $1,250 in Pico Rivera, CA" [ref=f12e411] [cursor=pointer]:
+                    - /url: /item/detail/6be14cfc-5975-3250-9bc3-48f623b211b3
+                    - generic [ref=f12e413]:
+                      - generic [ref=f12e414]: Phanteks Enthoo Custom GAMING PC GTX 1660 SUPER
+                      - generic [ref=f12e415]: $1,250
+                      - generic [ref=f12e417]: Pico Rivera, CA
+                - listitem [ref=f12e419]:
+                  - link "Phanteks evolv shift mini itx pc case $90 in Anaheim, CA" [ref=f12e420] [cursor=pointer]:
+                    - /url: /item/detail/9bf5d757-9a38-30ef-8067-f3fff2ed8ce0
+                    - generic [ref=f12e422]:
+                      - generic [ref=f12e423]: Phanteks evolv shift mini itx pc case
+                      - generic [ref=f12e424]: $90
+                      - generic [ref=f12e426]: Anaheim, CA
+                - listitem [ref=f12e428]:
+                  - link "Phanteks Enthoo Custom GAMING PC gtx 1660 Super $1,350 in El Monte, CA" [ref=f12e429] [cursor=pointer]:
+                    - /url: /item/detail/2965f61b-4872-389c-bc50-91e0258b084a
+                    - generic [ref=f12e431]:
+                      - generic [ref=f12e432]: Phanteks Enthoo Custom GAMING PC gtx 1660 Super
+                      - generic [ref=f12e433]: $1,350
+                      - generic [ref=f12e435]: El Monte, CA
+                - listitem [ref=f12e437]:
+                  - link "Pc Case Enthoo Evolv X ATX $100 in Los Angeles, CA" [ref=f12e438] [cursor=pointer]:
+                    - /url: /item/detail/88ca53ae-1eb8-3884-a9a9-8887f108fba2
+                    - generic [ref=f12e440]:
+                      - generic [ref=f12e441]: Pc Case Enthoo Evolv X ATX
+                      - generic [ref=f12e442]: $100
+                      - generic [ref=f12e444]: Los Angeles, CA
+                - listitem [ref=f12e446]:
+                  - link "New Gaming Desktop $3,699 in Los Angeles, CA" [ref=f12e447] [cursor=pointer]:
+                    - /url: /item/detail/938dfeec-0bb4-39bb-b562-d63f7ffb13a5
+                    - generic [ref=f12e449]:
+                      - generic [ref=f12e450]: New Gaming Desktop
+                      - generic [ref=f12e451]: $3,699
+                      - generic [ref=f12e453]: Los Angeles, CA
+                - listitem [ref=f12e455]:
+                  - link "Phanteks Enthoo Custom GAMING PC GTX 1660 SUPER $1,100 in Pico Rivera, CA" [ref=f12e456] [cursor=pointer]:
+                    - /url: /item/detail/3602aae3-238d-36c5-a594-7fd4d3855457
+                    - generic [ref=f12e458]:
+                      - generic [ref=f12e459]: Phanteks Enthoo Custom GAMING PC GTX 1660 SUPER
+                      - generic [ref=f12e460]: $1,100
+                      - generic [ref=f12e462]: Pico Rivera, CA
+                - listitem [ref=f12e464]:
+                  - link "Phanteks Mesh C Custom Gaming Pc ** GTX 1660 SUPER $1,000 in Pico Rivera, CA" [ref=f12e465] [cursor=pointer]:
+                    - /url: /item/detail/037f21ad-f1ba-3439-9a64-804830bd9a33
+                    - generic [ref=f12e467]:
+                      - generic [ref=f12e468]: Phanteks Mesh C Custom Gaming Pc ** GTX 1660 SUPER
+                      - generic [ref=f12e469]: $1,000
+                      - generic [ref=f12e471]: Pico Rivera, CA
+                - listitem [ref=f12e473]:
+                  - link "Custom Gaming Pc Phanteks Enthoo Custom GAMING PC gtx 1660 Super $1,000 in Pico Rivera, CA" [ref=f12e474] [cursor=pointer]:
+                    - /url: /item/detail/e1b32cc6-ccca-3778-8520-23a290d4b0ef
+                    - generic [ref=f12e476]:
+                      - generic [ref=f12e477]: Custom Gaming Pc Phanteks Enthoo Custom GAMING PC gtx 1660 Super
+                      - generic [ref=f12e478]: $1,000
+                      - generic [ref=f12e480]: Pico Rivera, CA
+                - listitem [ref=f12e482]:
+                  - link "Phanteks Enthoo Custom GAMING PC GTX 1660 SUPER $1,250 in El Monte, CA" [ref=f12e483] [cursor=pointer]:
+                    - /url: /item/detail/50217228-8097-3148-8f2c-4dfecd97ba79
+                    - generic [ref=f12e485]:
+                      - generic [ref=f12e486]: Phanteks Enthoo Custom GAMING PC GTX 1660 SUPER
+                      - generic [ref=f12e487]: $1,250
+                      - generic [ref=f12e489]: El Monte, CA
+                - listitem [ref=f12e491]:
+                  - link "Phanteks HDD bracket holder up to 3 $8 in Los Angeles, CA" [ref=f12e492] [cursor=pointer]:
+                    - /url: /item/detail/f67458f3-cc41-3113-b948-7878e006fbb5
+                    - generic [ref=f12e494]:
+                      - generic [ref=f12e495]: Phanteks HDD bracket holder up to 3
+                      - generic [ref=f12e496]: $8
+                      - generic [ref=f12e498]: Los Angeles, CA
+                - listitem [ref=f12e500]:
+                  - link "Phanteks AMP GH 1000W ATX 3.1 PCIe Gen5.1 Fully Modular 80+ Platinum PSU – New $130 in Los Angeles, CA" [ref=f12e501] [cursor=pointer]:
+                    - /url: /item/detail/5fd8675c-b050-3dea-b4e7-7ae3dbaa65bc
+                    - generic [ref=f12e503]:
+                      - generic [ref=f12e504]: Phanteks AMP GH 1000W ATX 3.1 PCIe Gen5.1 Fully Modular 80+ Platinum PSU – New
+                      - generic [ref=f12e505]: $130
+                      - generic [ref=f12e507]: Los Angeles, CA
+                - listitem [ref=f12e509]:
+                  - link "Phanteks Enthoo Pro Case $50 in Pasadena, CA" [ref=f12e510] [cursor=pointer]:
+                    - /url: /item/detail/6d419172-031b-3dbb-ba6d-71707734e2ac
+                    - generic [ref=f12e512]:
+                      - generic [ref=f12e513]: Phanteks Enthoo Pro Case
+                      - generic [ref=f12e514]: $50
+                      - generic [ref=f12e516]: Pasadena, CA
+                - listitem [ref=f12e518]:
+                  - link "Phanteks Enthoo Custom Gaming PC **GTX 1660 Super $1,000 in City Of Industry, CA" [ref=f12e519] [cursor=pointer]:
+                    - /url: /item/detail/871cdd98-22b8-334c-923e-559e2fff8403
+                    - generic [ref=f12e521]:
+                      - generic [ref=f12e522]: Phanteks Enthoo Custom Gaming PC **GTX 1660 Super
+                      - generic [ref=f12e523]: $1,000
+                      - generic [ref=f12e525]: City Of Industry, CA
+                - listitem [ref=f12e527]:
+                  - link "Phanteks Enthoo Custom GAMING PC gtx 1660 Super $1,250 in El Monte, CA" [ref=f12e528] [cursor=pointer]:
+                    - /url: /item/detail/cb64fde4-d689-349d-a8d2-4c6fc844c032
+                    - generic [ref=f12e530]:
+                      - generic [ref=f12e531]: Phanteks Enthoo Custom GAMING PC gtx 1660 Super
+                      - generic [ref=f12e532]: $1,250
+                      - generic [ref=f12e534]: El Monte, CA
+                - listitem [ref=f12e536]:
+                  - link "Phanteks Enthoo Custom GAMING PC GTX 1660 SUPER $1,400 in El Monte, CA" [ref=f12e537] [cursor=pointer]:
+                    - /url: /item/detail/17ec036c-2fc1-3f07-b769-83fd2e947a97
+                    - generic [ref=f12e539]:
+                      - generic [ref=f12e540]: Phanteks Enthoo Custom GAMING PC GTX 1660 SUPER
+                      - generic [ref=f12e541]: $1,400
+                      - generic [ref=f12e543]: El Monte, CA
+                - listitem [ref=f12e545]:
+                  - link "Phanteks enthoo Custom GAMING PC Gtx 1660 Super $1,500 in El Monte, CA" [ref=f12e546] [cursor=pointer]:
+                    - /url: /item/detail/5c7c55c4-1a01-37cb-b091-fb1542f9329b
+                    - generic [ref=f12e548]:
+                      - generic [ref=f12e549]: Phanteks enthoo Custom GAMING PC Gtx 1660 Super
+                      - generic [ref=f12e550]: $1,500
+                      - generic [ref=f12e552]: El Monte, CA
+                - listitem [ref=f12e554]:
+                  - link "Phanteks Mid Tower $20 in Norwalk, CA" [ref=f12e555] [cursor=pointer]:
+                    - /url: /item/detail/b1719b23-49bc-3954-9682-bc44dfc04cf3
+                    - generic [ref=f12e557]:
+                      - generic [ref=f12e558]: Phanteks Mid Tower
+                      - generic [ref=f12e559]: $20
+                      - generic [ref=f12e561]: Norwalk, CA
+                - listitem [ref=f12e563]:
+                  - link "Phanteks Revolt 1000W 80+ Platinum ATX 3.0 PSU (Power Supply Only) $60 in Los Angeles, CA" [ref=f12e564] [cursor=pointer]:
+                    - /url: /item/detail/d384bbac-8c21-3df9-b17e-65dd702757f6
+                    - generic [ref=f12e566]:
+                      - generic [ref=f12e567]: Phanteks Revolt 1000W 80+ Platinum ATX 3.0 PSU (Power Supply Only)
+                      - generic [ref=f12e568]: $60
+                      - generic [ref=f12e570]: Los Angeles, CA
+                - listitem [ref=f12e572]:
+                  - link "Phanteks Enthoo Custom Gaming Pc ** Gtx 1660 Super $1,000 in City Of Industry, CA" [ref=f12e573] [cursor=pointer]:
+                    - /url: /item/detail/c7bde5fe-d6a6-3da5-a9ed-204240681984
+                    - generic [ref=f12e575]:
+                      - generic [ref=f12e576]: Phanteks Enthoo Custom Gaming Pc ** Gtx 1660 Super
+                      - generic [ref=f12e577]: $1,000
+                      - generic [ref=f12e579]: City Of Industry, CA
+                - listitem [ref=f12e581]:
+                  - link "Enthoo Pro Full Tower Chassis with Window Cases $70 in City Of Industry, CA" [ref=f12e582] [cursor=pointer]:
+                    - /url: /item/detail/ddfb8f25-7b0b-331d-8767-f8c9e766b64e
+                    - generic [ref=f12e584]:
+                      - generic [ref=f12e585]: Enthoo Pro Full Tower Chassis with Window Cases
+                      - generic [ref=f12e586]: $70
+                      - generic [ref=f12e588]: City Of Industry, CA
+                - listitem [ref=f12e590]:
+                  - link "Phantek Revolt Pro 80 Plus Gold $160 in Long Beach, CA" [ref=f12e591] [cursor=pointer]:
+                    - /url: /item/detail/f2426e82-f776-35f3-b2bc-4851b61926e6
+                    - generic [ref=f12e593]:
+                      - generic [ref=f12e594]: Phantek Revolt Pro 80 Plus Gold
+                      - generic [ref=f12e595]: $160
+                      - generic [ref=f12e597]: Long Beach, CA
+                - listitem [ref=f12e599]:
+                  - link "Phanteks Custom Gaming Pc ** gtx 1660 Super $1,000 in Pico Rivera, CA" [ref=f12e600] [cursor=pointer]:
+                    - /url: /item/detail/c5a27150-e8a8-38e0-8959-071372585446
+                    - generic [ref=f12e602]:
+                      - generic [ref=f12e603]: Phanteks Custom Gaming Pc ** gtx 1660 Super
+                      - generic [ref=f12e604]: $1,000
+                      - generic [ref=f12e606]: Pico Rivera, CA
+                - listitem [ref=f12e608]:
+                  - link "Phanteks Enthoo Custom GAMING PC Gtx 1660 Super $1,200 in Pico Rivera, CA" [ref=f12e609] [cursor=pointer]:
+                    - /url: /item/detail/265ff622-41db-3843-aed1-dc1de989f26a
+                    - generic [ref=f12e611]:
+                      - generic [ref=f12e612]: Phanteks Enthoo Custom GAMING PC Gtx 1660 Super
+                      - generic [ref=f12e613]: $1,200
+                      - generic [ref=f12e615]: Pico Rivera, CA
+                - listitem [ref=f12e617]:
+                  - link "Phanteks Enthoo Custom Gaming PC ** Gtx 1660 Super $1,400 in El Monte, CA" [ref=f12e618] [cursor=pointer]:
+                    - /url: /item/detail/9a12a786-3300-3fb5-a924-d77484214630
+                    - generic [ref=f12e620]:
+                      - generic [ref=f12e621]: Phanteks Enthoo Custom Gaming PC ** Gtx 1660 Super
+                      - generic [ref=f12e622]: $1,400
+                      - generic [ref=f12e624]: El Monte, CA
+                - listitem [ref=f12e626]:
+                  - link "Phanteks Enthoo Custom GAMING PC **gtx 1660 Super $1,400 in El Monte, CA" [ref=f12e627] [cursor=pointer]:
+                    - /url: /item/detail/0dc7e8fc-324e-3c75-9ce3-fb106837f259
+                    - generic [ref=f12e629]:
+                      - generic [ref=f12e630]: Phanteks Enthoo Custom GAMING PC **gtx 1660 Super
+                      - generic [ref=f12e631]: $1,400
+                      - generic [ref=f12e633]: El Monte, CA
+                - listitem [ref=f12e635]:
+                  - link "Phanteks Custom Gaming PC ** GTX 1660 SUPER $1,500 in El Monte, CA" [ref=f12e636] [cursor=pointer]:
+                    - /url: /item/detail/ed438264-823e-34b4-afe7-a054c084903a
+                    - generic [ref=f12e638]:
+                      - generic [ref=f12e639]: Phanteks Custom Gaming PC ** GTX 1660 SUPER
+                      - generic [ref=f12e640]: $1,500
+                      - generic [ref=f12e642]: El Monte, CA
+                - listitem [ref=f12e644]:
+                  - link "Phanteks Mini Custom Gaming PC RTX 3060ti $1,500 in El Monte, CA" [ref=f12e645] [cursor=pointer]:
+                    - /url: /item/detail/09d7561f-86da-37d4-9f0e-951a9a366ca7
+                    - generic [ref=f12e647]:
+                      - generic [ref=f12e648]: Phanteks Mini Custom Gaming PC RTX 3060ti
+                      - generic [ref=f12e649]: $1,500
+                      - generic [ref=f12e651]: El Monte, CA
+                - listitem [ref=f12e653]:
+                  - link "Phanteks Aio $60 in Hazard, CA" [ref=f12e654] [cursor=pointer]:
+                    - /url: /item/detail/d05be4a3-7a2b-369c-9d0c-52bbbcba6071
+                    - generic [ref=f12e656]:
+                      - generic [ref=f12e657]: Phanteks Aio
+                      - generic [ref=f12e658]: $60
+                      - generic [ref=f12e660]: Hazard, CA
+                - listitem [ref=f12e662]:
+                  - link "Phanteks AMP GH 1000W 80+ Platinum ATX 3.1 Fully Modular Power Supply (New) $140 in Los Angeles, CA" [ref=f12e663] [cursor=pointer]:
+                    - /url: /item/detail/be71446f-78d7-350b-8940-9dfd723914e6
+                    - generic [ref=f12e665]:
+                      - generic [ref=f12e666]: Phanteks AMP GH 1000W 80+ Platinum ATX 3.1 Fully Modular Power Supply (New)
+                      - generic [ref=f12e667]: $140
+                      - generic [ref=f12e669]: Los Angeles, CA
+              - progressbar "Spinner" [ref=f12e671]
+    - region "Privacy Policy" [ref=f12e674]:
+      - paragraph [ref=f12e675]:
+        - text: To customize your experience and make it more user-friendly, we use cookies and similar tools for functional and analytics purposes. You can learn more about our privacy practices by reading our
+        - link "Privacy Policy" [ref=f12e676] [cursor=pointer]:
+          - /url: /privacy
+        - text: .
+      - button "Ok" [ref=f12e677] [cursor=pointer]
+  - alert [ref=f12e679]

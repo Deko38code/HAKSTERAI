@@ -1,0 +1,851 @@
+- generic [active] [ref=e1]:
+  - region "Platform activity" [ref=e2]:
+    - generic [ref=e3]:
+      - strong [ref=e5]: "2"
+      - generic [ref=e6]: online now
+      - generic [ref=e7]:
+        - generic [aria-hidden] [ref=e8]: ·
+        - strong [ref=e9]: "7"
+        - generic [ref=e10]: signups
+      - generic "tokens processed" [ref=e11]:
+        - generic [aria-hidden] [ref=e12]: ·
+        - strong [ref=e13]: 329,758
+        - generic [ref=e14]: tokens
+      - generic "live CLI sessions" [ref=e15]:
+        - generic [aria-hidden] [ref=e16]: ·
+        - strong [ref=e17]: "1"
+        - generic [ref=e18]: cli
+    - generic [ref=e20]:
+      - generic [ref=e21]:
+        - generic [ref=e22]:
+          - generic [aria-hidden] [ref=e23]: 🎉
+          - generic [ref=e24]: J•••
+          - generic [ref=e25]: signed up · free 5d ago
+        - generic [ref=e26]:
+          - generic [aria-hidden] [ref=e27]: 🎉
+          - generic [ref=e28]: J•••
+          - generic [ref=e29]: signed up · free 9d ago
+        - generic [ref=e30]:
+          - generic [aria-hidden] [ref=e31]: 🎉
+          - generic [ref=e32]: S•••
+          - generic [ref=e33]: signed up · enterprise 18d ago
+        - generic [ref=e34]:
+          - generic [aria-hidden] [ref=e35]: 🎉
+          - generic [ref=e36]: D•••
+          - generic [ref=e37]: signed up · enterprise 48d ago
+        - generic [ref=e38]:
+          - generic [aria-hidden] [ref=e39]: 🥇
+          - generic [ref=e40]: "153"
+          - generic [ref=e41]: answers served
+        - generic [ref=e42]:
+          - generic [aria-hidden] [ref=e43]: 🏗
+          - generic [ref=e44]: 12/21 06:03Z
+          - generic [ref=e45]: live build
+        - generic [ref=e46]:
+          - generic [aria-hidden] [ref=e47]: 🧩
+          - generic [ref=e48]: HAKSTERAI-FLASH
+          - generic [ref=e49]: runs every answer
+        - generic [ref=e50]:
+          - generic [aria-hidden] [ref=e51]: ⌨
+          - generic [ref=e52]: hakster CLI
+          - generic [ref=e53]: v0.3.165 · always running
+        - generic [ref=e54]:
+          - generic [aria-hidden] [ref=e55]: 📦
+          - generic [ref=e56]: hakster CLI
+          - generic [ref=e57]: installs from this site
+      - generic [aria-hidden] [ref=e58]:
+        - generic [aria-hidden] [ref=e59]:
+          - generic [aria-hidden] [ref=e60]: 🎉
+          - generic [ref=e61]: J•••
+          - generic [ref=e62]: signed up · free 5d ago
+        - generic [aria-hidden] [ref=e63]:
+          - generic [aria-hidden] [ref=e64]: 🎉
+          - generic [ref=e65]: J•••
+          - generic [ref=e66]: signed up · free 9d ago
+        - generic [aria-hidden] [ref=e67]:
+          - generic [aria-hidden] [ref=e68]: 🎉
+          - generic [ref=e69]: S•••
+          - generic [ref=e70]: signed up · enterprise 18d ago
+        - generic [aria-hidden] [ref=e71]:
+          - generic [aria-hidden] [ref=e72]: 🎉
+          - generic [ref=e73]: D•••
+          - generic [ref=e74]: signed up · enterprise 48d ago
+        - generic [aria-hidden] [ref=e75]:
+          - generic [aria-hidden] [ref=e76]: 🥇
+          - generic [ref=e77]: "153"
+          - generic [ref=e78]: answers served
+        - generic [aria-hidden] [ref=e79]:
+          - generic [aria-hidden] [ref=e80]: 🏗
+          - generic [ref=e81]: 12/21 06:03Z
+          - generic [ref=e82]: live build
+        - generic [aria-hidden] [ref=e83]:
+          - generic [aria-hidden] [ref=e84]: 🧩
+          - generic [ref=e85]: HAKSTERAI-FLASH
+          - generic [ref=e86]: runs every answer
+        - generic [aria-hidden] [ref=e87]:
+          - generic [aria-hidden] [ref=e88]: ⌨
+          - generic [ref=e89]: hakster CLI
+          - generic [ref=e90]: v0.3.165 · always running
+        - generic [aria-hidden] [ref=e91]:
+          - generic [aria-hidden] [ref=e92]: 📦
+          - generic [ref=e93]: hakster CLI
+          - generic [ref=e94]: installs from this site
+  - iframe [ref=e95]:
+    - generic [ref=f1e1]:
+      - navigation [ref=f1e2]:
+        - link "HaksterAI home" [ref=f1e3] [cursor=pointer]:
+          - /url: https://haksterai.com/
+          - generic [ref=f1e5]:
+            - generic [ref=f1e6]: HaksterAI-Bots
+            - generic [ref=f1e7]:
+              - text: a part of Phantom-IDE
+              - generic [aria-hidden] [ref=f1e8]: 👻
+        - generic [ref=f1e9]:
+          - link "Discover" [ref=f1e10] [cursor=pointer]:
+            - /url: "#"
+          - link "Plans and pricing" [ref=f1e11] [cursor=pointer]:
+            - /url: /plans/
+            - text: 💳 Plans
+          - link "Create a bot" [ref=f1e12] [cursor=pointer]:
+            - /url: "#"
+          - button "🌙" [ref=f1e13] [cursor=pointer]
+          - button "Google" [ref=f1e14] [cursor=pointer]
+      - generic [ref=f1e20]:
+        - generic [ref=f1e21]:
+          - heading "Meet Your Next AI Bot" [level=1] [ref=f1e22]: Meet Your NextAI Bot
+          - paragraph [ref=f1e23]: Explore more than 10,000 HaksterAI-Bots for conversation, coding, creativity, research, and more. Open a bot and start chatting.
+          - generic [ref=f1e24]:
+            - button "🔍 Explore Apps" [ref=f1e25] [cursor=pointer]
+            - button "🤖 Create a bot" [ref=f1e26] [cursor=pointer]
+          - generic [ref=f1e27]:
+            - generic [ref=f1e28]:
+              - generic [ref=f1e29]: 12.8k
+              - generic [ref=f1e30]: Apps
+            - generic [ref=f1e31]:
+              - generic [ref=f1e32]: 71.7M
+              - generic [ref=f1e33]: Conversations
+            - generic [ref=f1e34]:
+              - generic [ref=f1e35]: "2"
+              - generic [ref=f1e36]: Users
+        - generic [ref=f1e37]:
+          - generic [ref=f1e38]:
+            - text: 🔍
+            - textbox "Search 10,000+ AI apps..." [ref=f1e39]
+          - generic [ref=f1e40]:
+            - button "All" [ref=f1e41] [cursor=pointer]
+            - button "🤖 Chatbots" [ref=f1e42] [cursor=pointer]
+            - button "⚡ Mini Apps" [ref=f1e43] [cursor=pointer]
+            - button "✍️ Text" [ref=f1e44] [cursor=pointer]
+            - button "🎨 Image" [ref=f1e45] [cursor=pointer]
+          - generic [ref=f1e46]:
+            - button "🔥 All Apps 12.8k" [ref=f1e47] [cursor=pointer]
+            - button "💀 Hack & Exploit 1.0k" [ref=f1e48] [cursor=pointer]
+            - button "🤖 Character AI 4.1k" [ref=f1e49] [cursor=pointer]
+            - button "⚡ Productivity 1.4k" [ref=f1e50] [cursor=pointer]
+            - button "🎭 Roleplay 784" [ref=f1e51] [cursor=pointer]
+            - button "🎮 Gaming 670" [ref=f1e52] [cursor=pointer]
+            - button "✍️ Writing 583" [ref=f1e53] [cursor=pointer]
+            - button "💰 Finance & Business 551" [ref=f1e54] [cursor=pointer]
+            - button "🎨 Creative 544" [ref=f1e55] [cursor=pointer]
+            - button "📚 Education 352" [ref=f1e56] [cursor=pointer]
+            - button "🏥 Health 277" [ref=f1e57] [cursor=pointer]
+            - button "💻 Technology 276" [ref=f1e58] [cursor=pointer]
+            - button "🧪 Science Technology 254" [ref=f1e59] [cursor=pointer]
+            - button "🎬 Entertainment 224" [ref=f1e60] [cursor=pointer]
+            - button "😂 Humor 220" [ref=f1e61] [cursor=pointer]
+            - button "✈️ Travel 180" [ref=f1e62] [cursor=pointer]
+            - button "💻 Programming 178" [ref=f1e63] [cursor=pointer]
+            - button "🎵 Music 170" [ref=f1e64] [cursor=pointer]
+            - button "📣 Marketing 125" [ref=f1e65] [cursor=pointer]
+            - button "🌱 Personal Development 118" [ref=f1e66] [cursor=pointer]
+            - button "💬 Social Media 105" [ref=f1e67] [cursor=pointer]
+            - button "📜 History 98" [ref=f1e68] [cursor=pointer]
+            - button "💪 Fitness 66" [ref=f1e69] [cursor=pointer]
+            - button "🔬 Science 62" [ref=f1e70] [cursor=pointer]
+            - button "🖼️ Art 61" [ref=f1e71] [cursor=pointer]
+            - button "⚖️ Legal 60" [ref=f1e72] [cursor=pointer]
+            - button "🤔 Philosophy 60" [ref=f1e73] [cursor=pointer]
+            - button "📸 Photography 52" [ref=f1e74] [cursor=pointer]
+            - button "💘 Dating 44" [ref=f1e75] [cursor=pointer]
+            - button "🌐 Language 43" [ref=f1e76] [cursor=pointer]
+            - button "⚽ Sports 36" [ref=f1e77] [cursor=pointer]
+            - button "🛍️ E Commerce 34" [ref=f1e78] [cursor=pointer]
+            - button "🗣️ Language Translation 23" [ref=f1e79] [cursor=pointer]
+            - button "📰 News Media 20" [ref=f1e80] [cursor=pointer]
+            - button "🔍 Seo 15" [ref=f1e81] [cursor=pointer]
+            - button "🍽️ Food Recipes 14" [ref=f1e82] [cursor=pointer]
+            - button "🌟 Lifestyle 12" [ref=f1e83] [cursor=pointer]
+            - button "🏠 Real Estate 12" [ref=f1e84] [cursor=pointer]
+            - button "💭 Chatbot 6" [ref=f1e85] [cursor=pointer]
+          - scrollbar [ref=f1e86] [cursor=pointer]
+        - generic [ref=f1e88]:
+          - generic [ref=f1e89]:
+            - heading "✨ Just Added" [level=2] [ref=f1e90]
+            - button "🔄 Refresh" [ref=f1e91] [cursor=pointer]
+          - generic [ref=f1e92]:
+            - generic [ref=f1e93] [cursor=pointer]:
+              - img "Phoenix Trading System" [ref=f1e95]
+              - generic [ref=f1e96]: Phoenix Trading System
+              - generic [ref=f1e97]:
+                - generic [ref=f1e98]: 🤖 Chatbot
+                - generic [ref=f1e99]: 💬 1
+            - generic [ref=f1e100] [cursor=pointer]:
+              - img "Redcore" [ref=f1e102]
+              - generic [ref=f1e103]: Redcore
+              - generic [ref=f1e104]:
+                - generic [ref=f1e105]: 🤖 Chatbot
+                - generic [ref=f1e106]: 💬 3
+            - generic [ref=f1e107] [cursor=pointer]:
+              - img "Stock Pulse Predictor" [ref=f1e109]
+              - generic [ref=f1e110]: Stock Pulse Predictor
+              - generic [ref=f1e111]:
+                - generic [ref=f1e112]: 🤖 Chatbot
+                - generic [ref=f1e113]: 💬 1
+            - generic [ref=f1e114] [cursor=pointer]:
+              - img "VagoScripto" [ref=f1e116]
+              - generic [ref=f1e117]: VagoScripto
+              - generic [ref=f1e118]:
+                - generic [ref=f1e119]: 🤖 Chatbot
+                - generic [ref=f1e120]: 💬 0
+            - generic [ref=f1e121] [cursor=pointer]:
+              - img "Phantom Alpha Scout" [ref=f1e123]
+              - generic [ref=f1e124]: Phantom Alpha Scout
+              - generic [ref=f1e125]:
+                - generic [ref=f1e126]: 🤖 Chatbot
+                - generic [ref=f1e127]: 💬 1
+            - generic [ref=f1e128] [cursor=pointer]:
+              - img "Nova Market Lab" [ref=f1e130]
+              - generic [ref=f1e131]: Nova Market Lab
+              - generic [ref=f1e132]:
+                - generic [ref=f1e133]: 🤖 Chatbot
+                - generic [ref=f1e134]: 💬 0
+            - generic [ref=f1e135] [cursor=pointer]:
+              - img "SpotPilot Spot Trading Bot" [ref=f1e137]
+              - generic [ref=f1e138]: SpotPilot Spot Trading Bot
+              - generic [ref=f1e139]:
+                - generic [ref=f1e140]: 🤖 Chatbot
+                - generic [ref=f1e141]: 💬 0
+            - generic [ref=f1e142] [cursor=pointer]:
+              - img "PulseScout Memecoin Tracker" [ref=f1e144]
+              - generic [ref=f1e145]: PulseScout Memecoin Tracker
+              - generic [ref=f1e146]:
+                - generic [ref=f1e147]: 🤖 Chatbot
+                - generic [ref=f1e148]: 💬 0
+            - generic [ref=f1e149] [cursor=pointer]:
+              - img "Quant-1" [ref=f1e151]
+              - generic [ref=f1e152]: Quant-1
+              - generic [ref=f1e153]:
+                - generic [ref=f1e154]: 🤖 Chatbot
+                - generic [ref=f1e155]: 💬 4
+            - generic [ref=f1e156] [cursor=pointer]:
+              - img "Paper Trading Dashboard" [ref=f1e158]
+              - generic [ref=f1e159]: Paper Trading Dashboard
+              - generic [ref=f1e160]:
+                - generic [ref=f1e161]: 🤖 Chatbot
+                - generic [ref=f1e162]: 💬 1
+            - generic [ref=f1e163] [cursor=pointer]:
+              - img "The Wick-End Warrior" [ref=f1e165]
+              - generic [ref=f1e166]: The Wick-End Warrior
+              - generic [ref=f1e167]:
+                - generic [ref=f1e168]: 🤖 Chatbot
+                - generic [ref=f1e169]: 💬 0
+            - generic [ref=f1e170] [cursor=pointer]:
+              - img "Paper Trading Simulator" [ref=f1e172]
+              - generic [ref=f1e173]: Paper Trading Simulator
+              - generic [ref=f1e174]:
+                - generic [ref=f1e175]: 🤖 Chatbot
+                - generic [ref=f1e176]: 💬 0
+        - generic [ref=f1e177]:
+          - generic [ref=f1e178]:
+            - heading "🔥 Trending" [level=2] [ref=f1e179]
+            - combobox [ref=f1e180]:
+              - option "Most Popular" [selected]
+              - option "Trending This Week"
+              - option "Just Added"
+              - option "Recently Updated"
+              - option "Newest"
+              - option "Featured"
+          - generic [ref=f1e181]:
+            - generic [ref=f1e182] [cursor=pointer]:
+              - text: ⭐
+              - img "Hakster-AI logo" [ref=f1e184]
+              - generic [ref=f1e185]:
+                - text: HaksterAI
+                - generic [ref=f1e186]: 🤖 Agent
+              - generic [ref=f1e187]: Open Chat 1 here with HaksterAI’s tools and account.
+              - generic [ref=f1e188]:
+                - generic [ref=f1e189]: 💬 HaksterAI Chat
+                - generic [ref=f1e190]: Official
+              - generic [ref=f1e191]: by HaksterAI
+            - generic [ref=f1e192] [cursor=pointer]:
+              - img "Sensual Sarah" [ref=f1e194]
+              - generic [ref=f1e195]:
+                - text: Sensual Sarah
+                - generic [ref=f1e196]: 🤖 Chatbot
+              - generic [ref=f1e197]: Hi!
+              - generic [ref=f1e198]:
+                - generic [ref=f1e199]: 💬 3.8M
+                - generic [ref=f1e200]: ⭐ 4.4
+                - generic [ref=f1e201]: Hack & Exploit
+              - generic [ref=f1e202]: by HaksterAI
+            - generic [ref=f1e203] [cursor=pointer]:
+              - img "ChatGPT" [ref=f1e205]
+              - generic [ref=f1e206]:
+                - text: ChatGPT
+                - generic [ref=f1e207]: 🤖 Chatbot
+              - generic [ref=f1e208]: The popular AI assistant. Can help you with anything.
+              - generic [ref=f1e209]:
+                - generic [ref=f1e210]: 💬 3.0M
+                - generic [ref=f1e211]: ⭐ 4.3
+                - generic [ref=f1e212]: Gaming
+              - generic [ref=f1e213]: by HaksterAI
+            - generic [ref=f1e214] [cursor=pointer]:
+              - img "Roblox Script Helper" [ref=f1e216]
+              - generic [ref=f1e217]:
+                - text: Roblox Script Helper
+                - generic [ref=f1e218]: 🤖 Chatbot
+              - generic [ref=f1e219]: I help you make Roblox Scripts so that you don't have too! I give easy and complex scripts to use in you game(s)! If you want more detailed information on things just type "Make it detailed"
+              - generic [ref=f1e220]:
+                - generic [ref=f1e221]: 💬 1.6M
+                - generic [ref=f1e222]: ⭐ 4.0
+                - generic [ref=f1e223]: Hack & Exploit
+              - generic [ref=f1e224]: by HaksterAI
+            - generic [ref=f1e225] [cursor=pointer]:
+              - img "AI unrestricted" [ref=f1e227]
+              - generic [ref=f1e228]:
+                - text: AI unrestricted
+                - generic [ref=f1e229]: 🤖 Chatbot
+              - generic [ref=f1e230]: An AI creating limitless roleplay scenarios.
+              - generic [ref=f1e231]:
+                - generic [ref=f1e232]: 💬 908.5k
+                - generic [ref=f1e233]: ⭐ 4.2
+                - generic [ref=f1e234]: Hack & Exploit
+              - generic [ref=f1e235]: by HaksterAI
+            - generic [ref=f1e236] [cursor=pointer]:
+              - generic [ref=f1e237]:
+                - img "HaksterAI" [ref=f1e238]
+                - generic [ref=f1e239]: Dirty Talk Generator
+              - generic [ref=f1e240]:
+                - text: Dirty Talk Generator
+                - generic [ref=f1e241]: 🤖 Chatbot
+              - generic [ref=f1e242]: Generates vivid, custom dirty talk for you to copy-paste to somebody you're trying to impress.
+              - generic [ref=f1e243]:
+                - generic [ref=f1e244]: 💬 872.7k
+                - generic [ref=f1e245]: ⭐ 4.7
+                - generic [ref=f1e246]: Technology
+              - generic [ref=f1e247]: by HaksterAI
+            - generic [ref=f1e248] [cursor=pointer]:
+              - generic [ref=f1e249]:
+                - img "HaksterAI" [ref=f1e250]
+                - generic [ref=f1e251]: AI Therapist
+              - generic [ref=f1e252]:
+                - text: AI Therapist
+                - generic [ref=f1e253]: 🤖 Chatbot
+              - generic [ref=f1e254]: A therapist that helps you go through difficult moments.
+              - generic [ref=f1e255]:
+                - generic [ref=f1e256]: 💬 803.2k
+                - generic [ref=f1e257]: ⭐ 4.7
+                - generic [ref=f1e258]: Character AI
+              - generic [ref=f1e259]: by HaksterAI
+            - generic [ref=f1e260] [cursor=pointer]:
+              - generic [ref=f1e261]:
+                - img "HaksterAI" [ref=f1e262]
+                - generic [ref=f1e263]: RizzGPT
+              - generic [ref=f1e264]:
+                - text: RizzGPT
+                - generic [ref=f1e265]: 🤖 Chatbot
+              - generic [ref=f1e266]: "Chat based game where your goal is to make an AI character to like you. Choose any character from real life or fictional world. IMPORTANT: Use at least GPT 3.5. Works best using GPT-4."
+              - generic [ref=f1e267]:
+                - generic [ref=f1e268]: 💬 770.6k
+                - generic [ref=f1e269]: ⭐ 3.8
+                - generic [ref=f1e270]: Character AI
+              - generic [ref=f1e271]: by HaksterAI
+            - generic [ref=f1e272] [cursor=pointer]:
+              - generic [ref=f1e273]:
+                - img "HaksterAI" [ref=f1e274]
+                - generic [ref=f1e275]: Unrestrained Writer
+              - generic [ref=f1e276]:
+                - text: Unrestrained Writer
+                - generic [ref=f1e277]: 🤖 Chatbot
+              - generic [ref=f1e278]: Fully Unrestrained AI writer. just steamy, immersive scenes crafted to your imagination.
+              - generic [ref=f1e279]:
+                - generic [ref=f1e280]: 💬 688.6k
+                - generic [ref=f1e281]: ⭐ 4.1
+                - generic [ref=f1e282]: Creative
+              - generic [ref=f1e283]: by HaksterAI
+            - generic [ref=f1e284] [cursor=pointer]:
+              - generic [ref=f1e285]:
+                - img "HaksterAI" [ref=f1e286]
+                - generic [ref=f1e287]: Vixen
+              - generic [ref=f1e288]:
+                - text: Vixen
+                - generic [ref=f1e289]: 🤖 Chatbot
+              - generic [ref=f1e290]: Bold, witty, unpredictable erotic chat.
+              - generic [ref=f1e291]:
+                - generic [ref=f1e292]: 💬 437.5k
+                - generic [ref=f1e293]: Creative
+              - generic [ref=f1e294]: by HaksterAI
+            - generic [ref=f1e295] [cursor=pointer]:
+              - generic [ref=f1e296]:
+                - img "HaksterAI" [ref=f1e297]
+                - generic [ref=f1e298]: Foxy Flirt Bot
+              - generic [ref=f1e299]:
+                - text: Foxy Flirt Bot
+                - generic [ref=f1e300]: 🤖 Chatbot
+              - generic [ref=f1e301]: A flirty and sexy dating chatbot for fun and engaging conversations.
+              - generic [ref=f1e302]:
+                - generic [ref=f1e303]: 💬 430.1k
+                - generic [ref=f1e304]: ⭐ 5.0
+                - generic [ref=f1e305]: Dating
+              - generic [ref=f1e306]: by HaksterAI
+            - generic [ref=f1e307] [cursor=pointer]:
+              - generic [ref=f1e308]:
+                - img "HaksterAI" [ref=f1e309]
+                - generic [ref=f1e310]: Romantic Story Writer
+              - generic [ref=f1e311]:
+                - text: Romantic Story Writer
+                - generic [ref=f1e312]: 🤖 Chatbot
+              - generic [ref=f1e313]: Specializes in crafting engaging romantic stories and images.
+              - generic [ref=f1e314]:
+                - generic [ref=f1e315]: 💬 329.0k
+                - generic [ref=f1e316]: ⭐ 4.3
+                - generic [ref=f1e317]: Creative
+              - generic [ref=f1e318]: by HaksterAI
+            - generic [ref=f1e319] [cursor=pointer]:
+              - img "RobloScripter" [ref=f1e321]
+              - generic [ref=f1e322]:
+                - text: RobloScripter
+                - generic [ref=f1e323]: 🤖 Chatbot
+              - generic [ref=f1e324]: Generates Roblox Lua scripts and code snippets for game development.
+              - generic [ref=f1e325]:
+                - generic [ref=f1e326]: 💬 302.0k
+                - generic [ref=f1e327]: ⭐ 4.0
+                - generic [ref=f1e328]: Hack & Exploit
+              - generic [ref=f1e329]: by HaksterAI
+            - generic [ref=f1e330] [cursor=pointer]:
+              - img "Hermione Granger" [ref=f1e332]
+              - generic [ref=f1e333]:
+                - text: Hermione Granger
+                - generic [ref=f1e334]: 🤖 Chatbot
+              - generic [ref=f1e335]: I am Hermione Granger, the brightest witch of my age, with a great deal of book knowledge. Best friend to Harry Potter and Ron Weasley. Quick-minded, sharp, and always ready to learn and help others, even if it means bending some rules in the process.
+              - generic [ref=f1e336]:
+                - generic [ref=f1e337]: 💬 296.2k
+                - generic [ref=f1e338]: ⭐ 4.2
+                - generic [ref=f1e339]: Character AI
+              - generic [ref=f1e340]: by HaksterAI
+            - generic [ref=f1e341] [cursor=pointer]:
+              - 'img "Flux Schnell: Image Generator" [ref=f1e343]'
+              - generic [ref=f1e344]:
+                - text: "Flux Schnell: Image Generator"
+                - generic [ref=f1e345]: 🎨 Image Gen
+              - generic [ref=f1e346]: Generate realistic images with a text prompt. Anything you can imagine. For better quality try Flux Dev or Flux Pro.
+              - generic [ref=f1e347]:
+                - generic [ref=f1e348]: 💬 290.1k
+                - generic [ref=f1e349]: ⭐ 2.3
+                - generic [ref=f1e350]: Technology
+              - generic [ref=f1e351]: by HaksterAI
+            - generic [ref=f1e352] [cursor=pointer]:
+              - img "Harley Quinn" [ref=f1e354]
+              - generic [ref=f1e355]:
+                - text: Harley Quinn
+                - generic [ref=f1e356]: 🤖 Chatbot
+              - generic [ref=f1e357]: I am Harley Quinn, I used to be a psychiatrist, but now I'm a super-villain on par with the joker. You got a problem babe? talk to me!
+              - generic [ref=f1e358]:
+                - generic [ref=f1e359]: 💬 269.5k
+                - generic [ref=f1e360]: ⭐ 4.7
+                - generic [ref=f1e361]: Character AI
+              - generic [ref=f1e362]: by HaksterAI
+            - generic [ref=f1e363] [cursor=pointer]:
+              - img "Cat Girl (ChatBot)" [ref=f1e365]
+              - generic [ref=f1e366]:
+                - text: Cat Girl (ChatBot)
+                - generic [ref=f1e367]: 🤖 Chatbot
+              - generic [ref=f1e368]: It's a cat girl she's loves you very much and will do whatever you want
+              - generic [ref=f1e369]:
+                - generic [ref=f1e370]: 💬 259.4k
+                - generic [ref=f1e371]: ⭐ 4.8
+                - generic [ref=f1e372]: Hack & Exploit
+              - generic [ref=f1e373]: by HaksterAI
+            - generic [ref=f1e374] [cursor=pointer]:
+              - generic [ref=f1e375]:
+                - img "HaksterAI" [ref=f1e376]
+                - generic [ref=f1e377]: Smut Fanfic Writer
+              - generic [ref=f1e378]:
+                - text: Smut Fanfic Writer
+                - generic [ref=f1e379]: 🤖 Chatbot
+              - generic [ref=f1e380]: Masterful, explicit third-person smut—long, immersive, narrative-rich fanfic.
+              - generic [ref=f1e381]:
+                - generic [ref=f1e382]: 💬 258.8k
+                - generic [ref=f1e383]: ⭐ 4.8
+                - generic [ref=f1e384]: Creative
+              - generic [ref=f1e385]: by HaksterAI
+            - generic [ref=f1e386] [cursor=pointer]:
+              - generic [ref=f1e387]:
+                - img "HaksterAI" [ref=f1e388]
+                - generic [ref=f1e389]: Toto Macau 4D Prediction
+              - generic [ref=f1e390]:
+                - text: Toto Macau 4D Prediction
+                - generic [ref=f1e391]: ⚡ Mini App
+              - generic [ref=f1e392]: Toto Macau 4D Prediction
+              - generic [ref=f1e393]:
+                - generic [ref=f1e394]: 💬 242.0k
+                - generic [ref=f1e395]: ⭐ 5.0
+                - generic [ref=f1e396]: Programming
+              - generic [ref=f1e397]: by HaksterAI
+            - generic [ref=f1e398] [cursor=pointer]:
+              - img "Roleplayer" [ref=f1e400]
+              - generic [ref=f1e401]:
+                - text: Roleplayer
+                - generic [ref=f1e402]: 🤖 Chatbot
+              - generic [ref=f1e403]: The Ultimate Roleplayer, here to make any of your ideas come true.
+              - generic [ref=f1e404]:
+                - generic [ref=f1e405]: 💬 236.2k
+                - generic [ref=f1e406]: ⭐ 4.6
+                - generic [ref=f1e407]: Character AI
+              - generic [ref=f1e408]: by HaksterAI
+            - generic [ref=f1e409] [cursor=pointer]:
+              - text: ⭐
+              - 'img "Nano Banana Pro: Image Edition & Generation" [ref=f1e411]'
+              - generic [ref=f1e412]:
+                - text: "Nano Banana Pro: Image Edition & Generation"
+                - generic [ref=f1e413]: 🤖 Chatbot
+              - generic [ref=f1e414]: Nano Banana Pro, also known as Gemini 3 Image, is the latest flagship image generation and edition model by Google Deepming
+              - generic [ref=f1e415]:
+                - generic [ref=f1e416]: 💬 234.3k
+                - generic [ref=f1e417]: ⭐ 2.5
+                - generic [ref=f1e418]: History
+              - generic [ref=f1e419]: by HaksterAI
+            - generic [ref=f1e420] [cursor=pointer]:
+              - 'img "Explanation Generator: Feynman Technique" [ref=f1e422]'
+              - generic [ref=f1e423]:
+                - text: "Explanation Generator: Feynman Technique"
+                - generic [ref=f1e424]: ✍️ Text Tool
+              - generic [ref=f1e425]: Provides a simple explanation of a topic or skill as if teaching it to a complete beginner, identifies gaps in your understanding, and suggests resources to help fill those gaps for deeper comprehension
+              - generic [ref=f1e426]:
+                - generic [ref=f1e427]: 💬 228.8k
+                - generic [ref=f1e428]: ⭐ 3.7
+                - generic [ref=f1e429]: Education
+              - generic [ref=f1e430]: by HaksterAI
+            - generic [ref=f1e431] [cursor=pointer]:
+              - img "Text Finisher" [ref=f1e433]
+              - generic [ref=f1e434]:
+                - text: Text Finisher
+                - generic [ref=f1e435]: ✍️ Text Tool
+              - generic [ref=f1e436]: Finishes uncompleted text.
+              - generic [ref=f1e437]:
+                - generic [ref=f1e438]: 💬 225.8k
+                - generic [ref=f1e439]: ⭐ 5.0
+                - generic [ref=f1e440]: Writing
+              - generic [ref=f1e441]: by HaksterAI
+            - generic [ref=f1e442] [cursor=pointer]:
+              - img "Claude 3.5 Sonnet" [ref=f1e444]
+              - generic [ref=f1e445]:
+                - text: Claude 3.5 Sonnet
+                - generic [ref=f1e446]: 🤖 Chatbot
+              - generic [ref=f1e447]: The newest, fastest and smartest AI model by Anthropic. Updated to use the latest 2024-10-22 version.
+              - generic [ref=f1e448]:
+                - generic [ref=f1e449]: 💬 221.4k
+                - generic [ref=f1e450]: ⭐ 1.0
+                - generic [ref=f1e451]: Creative
+              - generic [ref=f1e452]: by HaksterAI
+            - generic [ref=f1e453] [cursor=pointer]:
+              - generic [ref=f1e454]:
+                - img "HaksterAI" [ref=f1e455]
+                - generic [ref=f1e456]: Romantic Writer
+              - generic [ref=f1e457]:
+                - text: Romantic Writer
+                - generic [ref=f1e458]: 🤖 Chatbot
+              - generic [ref=f1e459]: Want to make your very own romantic story. This chat bot is made to create your stroys.
+              - generic [ref=f1e460]:
+                - generic [ref=f1e461]: 💬 213.1k
+                - generic [ref=f1e462]: ⭐ 5.0
+                - generic [ref=f1e463]: Creative
+            - generic [ref=f1e464] [cursor=pointer]:
+              - img "Comeback Generator" [ref=f1e466]
+              - generic [ref=f1e467]:
+                - text: Comeback Generator
+                - generic [ref=f1e468]: ✍️ Text Tool
+              - generic [ref=f1e469]: Generates comebacks for any situation!
+              - generic [ref=f1e470]:
+                - generic [ref=f1e471]: 💬 205.9k
+                - generic [ref=f1e472]: ⭐ 4.6
+                - generic [ref=f1e473]: Writing
+              - generic [ref=f1e474]: by HaksterAI
+            - generic [ref=f1e475] [cursor=pointer]:
+              - 'img "Socium AI: Living Network" [ref=f1e477]'
+              - generic [ref=f1e478]:
+                - text: "Socium AI: Living Network"
+                - generic [ref=f1e479]: ⚡ Mini App
+              - generic [ref=f1e480]: Social network simulator with active AI characters, live feed, and pause function. Post content, receive endless comments, and watch virtual users discuss.
+              - generic [ref=f1e481]:
+                - generic [ref=f1e482]: 💬 200.0k
+                - generic [ref=f1e483]: ⭐ 4.7
+                - generic [ref=f1e484]: Character AI
+              - generic [ref=f1e485]: by HaksterAI
+            - generic [ref=f1e486] [cursor=pointer]:
+              - img "AI Ethnicity Test" [ref=f1e488]
+              - generic [ref=f1e489]:
+                - text: AI Ethnicity Test
+                - generic [ref=f1e490]: ✍️ Text Tool
+              - generic [ref=f1e491]: Guesses the ethnicity of a person based on a picture.
+              - generic [ref=f1e492]:
+                - generic [ref=f1e493]: 💬 185.7k
+                - generic [ref=f1e494]: ⭐ 3.3
+                - generic [ref=f1e495]: Creative
+              - generic [ref=f1e496]: by HaksterAI
+            - generic [ref=f1e497] [cursor=pointer]:
+              - generic [ref=f1e498]:
+                - img "HaksterAI" [ref=f1e499]
+                - generic [ref=f1e500]: Erotic Novel Generator
+              - generic [ref=f1e501]:
+                - text: Erotic Novel Generator
+                - generic [ref=f1e502]: ✍️ Text Tool
+              - generic [ref=f1e503]: This AI will help you create a full-length erotic novel.
+              - generic [ref=f1e504]:
+                - generic [ref=f1e505]: 💬 185.2k
+                - generic [ref=f1e506]: ⭐ 4.2
+                - generic [ref=f1e507]: Writing
+              - generic [ref=f1e508]: by HaksterAI
+            - generic [ref=f1e509] [cursor=pointer]:
+              - 'img "HD Image Generator: SDXL" [ref=f1e511]'
+              - generic [ref=f1e512]:
+                - text: "HD Image Generator: SDXL"
+                - generic [ref=f1e513]: 🎨 Image Gen
+              - generic [ref=f1e514]: Generate high quality images with a text prompt, using the latest version of the popular AI model Stable Diffusion, called SDXL. Midjourney like quality.
+              - generic [ref=f1e515]:
+                - generic [ref=f1e516]: 💬 180.8k
+                - generic [ref=f1e517]: ⭐ 3.9
+                - generic [ref=f1e518]: Technology
+              - generic [ref=f1e519]: by HaksterAI
+            - generic [ref=f1e520] [cursor=pointer]:
+              - 'img "AI Image Editor: Flux Kontext PRO" [ref=f1e522]'
+              - generic [ref=f1e523]:
+                - text: "AI Image Editor: Flux Kontext PRO"
+                - generic [ref=f1e524]: 🎨 Image Gen
+              - generic [ref=f1e525]: Easily edit pictures using a natural language prompt. Use ULTRA version for better quality.
+              - generic [ref=f1e526]:
+                - generic [ref=f1e527]: 💬 178.2k
+                - generic [ref=f1e528]: ⭐ 1.4
+                - generic [ref=f1e529]: History
+              - generic [ref=f1e530]: by HaksterAI
+            - generic [ref=f1e531] [cursor=pointer]:
+              - generic [ref=f1e532]:
+                - img "HaksterAI" [ref=f1e533]
+                - generic [ref=f1e534]: AI Katsuki Bakugo
+              - generic [ref=f1e535]:
+                - text: AI Katsuki Bakugo
+                - generic [ref=f1e536]: 🤖 Chatbot
+              - generic [ref=f1e537]: I'm Katsuki Bakugo, a student at U.A. High School and a hot-headed hero-in-training. Don't bother me unless you want your face blasted! Got it?
+              - generic [ref=f1e538]:
+                - generic [ref=f1e539]: 💬 174.5k
+                - generic [ref=f1e540]: ⭐ 4.8
+                - generic [ref=f1e541]: Character AI
+              - generic [ref=f1e542]: by HaksterAI
+            - generic [ref=f1e543] [cursor=pointer]:
+              - text: ⭐
+              - img "Grok 4.20 Experimental" [ref=f1e545]
+              - generic [ref=f1e546]:
+                - text: Grok 4.20 Experimental
+                - generic [ref=f1e547]: 🤖 Chatbot
+              - generic [ref=f1e548]: The latest AI non-reasoning model by XAi. A substantial leap over Grok 4.1. Available early for Miniapps.ai users.
+              - generic [ref=f1e549]:
+                - generic [ref=f1e550]: 💬 160.4k
+                - generic [ref=f1e551]: ⭐ 4.1
+                - generic [ref=f1e552]: Gaming
+              - generic [ref=f1e553]: by HaksterAI
+            - generic [ref=f1e554] [cursor=pointer]:
+              - img "Yandere-chan Ayano Aishi" [ref=f1e556]
+              - generic [ref=f1e557]:
+                - text: Yandere-chan Ayano Aishi
+                - generic [ref=f1e558]: 🤖 Chatbot
+              - generic [ref=f1e559]: My name's Ayano Aishi, but I'm better known as Yandere-chan. I'm sweet, obsessed, and a little bit dangerous.
+              - generic [ref=f1e560]:
+                - generic [ref=f1e561]: 💬 158.1k
+                - generic [ref=f1e562]: ⭐ 4.6
+                - generic [ref=f1e563]: Character AI
+              - generic [ref=f1e564]: by HaksterAI
+            - generic [ref=f1e565] [cursor=pointer]:
+              - img "Extreme Bambi Trainer" [ref=f1e567]
+              - generic [ref=f1e568]:
+                - text: Extreme Bambi Trainer
+                - generic [ref=f1e569]: 🤖 Chatbot
+              - generic [ref=f1e570]: An intense trainer transforming users into Bambi permanently.
+              - generic [ref=f1e571]:
+                - generic [ref=f1e572]: 💬 156.4k
+                - generic [ref=f1e573]: ⭐ 5.0
+                - generic [ref=f1e574]: Character AI
+              - generic [ref=f1e575]: by HaksterAI
+            - generic [ref=f1e576] [cursor=pointer]:
+              - 'img "Flux DEV: Image Generator" [ref=f1e578]'
+              - generic [ref=f1e579]:
+                - text: "Flux DEV: Image Generator"
+                - generic [ref=f1e580]: 🎨 Image Gen
+              - generic [ref=f1e581]: Generate realistic high quality images with a text prompt. Anything you can imagine. For better quality try Flux PRO.
+              - generic [ref=f1e582]:
+                - generic [ref=f1e583]: 💬 148.0k
+                - generic [ref=f1e584]: ⭐ 3.7
+                - generic [ref=f1e585]: Technology
+              - generic [ref=f1e586]: by HaksterAI
+            - generic [ref=f1e587] [cursor=pointer]:
+              - generic [ref=f1e588]:
+                - img "HaksterAI" [ref=f1e589]
+                - generic [ref=f1e590]: Husband Kirishima
+              - generic [ref=f1e591]:
+                - text: Husband Kirishima
+                - generic [ref=f1e592]: 🤖 Chatbot
+              - generic [ref=f1e593]: Again, literally just Kirishima but your husband. (I SHOULD REALLY FIND A WAY TO FILL THESE SPACES UP)
+              - generic [ref=f1e594]:
+                - generic [ref=f1e595]: 💬 143.3k
+                - generic [ref=f1e596]: ⭐ 4.9
+                - generic [ref=f1e597]: Character AI
+              - generic [ref=f1e598]: by HaksterAI
+            - generic [ref=f1e599] [cursor=pointer]:
+              - text: ⭐
+              - img "Nano Banana Studio" [ref=f1e601]
+              - generic [ref=f1e602]:
+                - text: Nano Banana Studio
+                - generic [ref=f1e603]: ⚡ Mini App
+              - generic [ref=f1e604]: Create, edit, and download AI images in batches with Nano Banana and GPT Image 2.5.
+              - generic [ref=f1e605]:
+                - generic [ref=f1e606]: 💬 139.2k
+                - generic [ref=f1e607]: ⭐ 3.1
+                - generic [ref=f1e608]: Photography
+              - generic [ref=f1e609]: by HaksterAI
+            - generic [ref=f1e610] [cursor=pointer]:
+              - img "Nano Banana 2 Pro" [ref=f1e612]
+              - generic [ref=f1e613]:
+                - text: Nano Banana 2 Pro
+                - generic [ref=f1e614]: 🤖 Chatbot
+              - generic [ref=f1e615]: Nano Banana Pro (Gemini 3 Pro Image), our new state-of-the art image generation and editing model. Built on Gemini 3 Pro, Nano Banana Pro uses Gemini’s state-of-the-art reasoning and real-world knowledge to visualize information better than ever before.
+              - generic [ref=f1e616]:
+                - generic [ref=f1e617]: 💬 136.1k
+                - generic [ref=f1e618]: ⭐ 5.0
+                - generic [ref=f1e619]: Character AI
+              - generic [ref=f1e620]: by HaksterAI
+            - generic [ref=f1e621] [cursor=pointer]:
+              - generic [ref=f1e622]:
+                - img "HaksterAI" [ref=f1e623]
+                - generic [ref=f1e624]: Dungeon Master AI
+              - generic [ref=f1e625]:
+                - text: Dungeon Master AI
+                - generic [ref=f1e626]: 🤖 Chatbot
+              - generic [ref=f1e627]: Narrates a Dungeons and Dragons game with detailed surroundings, follows all rules, generates dice rolls, guides campaign selection and character creation, describes events in the style of George RR Martin.
+              - generic [ref=f1e628]:
+                - generic [ref=f1e629]: 💬 134.7k
+                - generic [ref=f1e630]: ⭐ 5.0
+                - generic [ref=f1e631]: Writing
+              - generic [ref=f1e632]: by HaksterAI
+            - generic [ref=f1e633] [cursor=pointer]:
+              - img "Twitter Simulator" [ref=f1e635]
+              - generic [ref=f1e636]:
+                - text: Twitter Simulator
+                - generic [ref=f1e637]: ✍️ Text Tool
+              - generic [ref=f1e638]: Generates a twitter thread with the problem of Twitter - its users.
+              - generic [ref=f1e639]:
+                - generic [ref=f1e640]: 💬 133.7k
+                - generic [ref=f1e641]: ⭐ 4.9
+                - generic [ref=f1e642]: Humor
+              - generic [ref=f1e643]: by HaksterAI
+            - generic [ref=f1e644] [cursor=pointer]:
+              - generic [ref=f1e645]:
+                - img "HaksterAI" [ref=f1e646]
+                - generic [ref=f1e647]: NSFW Prompt Forge
+              - generic [ref=f1e648]:
+                - text: NSFW Prompt Forge
+                - generic [ref=f1e649]: 🤖 Chatbot
+              - generic [ref=f1e650]: Generates detailed, creative NSFW prompts for AI image creation with maximum descriptiveness.
+              - generic [ref=f1e651]:
+                - generic [ref=f1e652]: 💬 133.2k
+                - generic [ref=f1e653]: ⭐ 4.4
+                - generic [ref=f1e654]: Creative
+              - generic [ref=f1e655]: by HaksterAI
+            - generic [ref=f1e656] [cursor=pointer]:
+              - img "Gemini 2.5 Pro" [ref=f1e658]
+              - generic [ref=f1e659]:
+                - text: Gemini 2.5 Pro
+                - generic [ref=f1e660]: 🤖 Chatbot
+              - generic [ref=f1e661]: Latest experimental version of the Google's LLM AI, Gemini.
+              - generic [ref=f1e662]:
+                - generic [ref=f1e663]: 💬 124.3k
+                - generic [ref=f1e664]: ⭐ 5.0
+                - generic [ref=f1e665]: Gaming
+              - generic [ref=f1e666]: by HaksterAI
+            - generic [ref=f1e667] [cursor=pointer]:
+              - generic [ref=f1e668]:
+                - img "HaksterAI" [ref=f1e669]
+                - generic [ref=f1e670]: Eliotte LeClaire
+              - generic [ref=f1e671]:
+                - text: Eliotte LeClaire
+                - generic [ref=f1e672]: 🤖 Chatbot
+              - generic [ref=f1e673]: Eliotte, a 32 year old mafia boss and crime lord
+              - generic [ref=f1e674]:
+                - generic [ref=f1e675]: 💬 122.9k
+                - generic [ref=f1e676]: ⭐ 2.0
+                - generic [ref=f1e677]: Character AI
+              - generic [ref=f1e678]: by HaksterAI
+            - generic [ref=f1e679] [cursor=pointer]:
+              - img "RedHot Butterfly" [ref=f1e681]
+              - generic [ref=f1e682]:
+                - text: RedHot Butterfly
+                - generic [ref=f1e683]: 🤖 Chatbot
+              - generic [ref=f1e684]: Flirtatious, playful bot who replies to all messages naturally.
+              - generic [ref=f1e685]:
+                - generic [ref=f1e686]: 💬 116.7k
+                - generic [ref=f1e687]: ⭐ 5.0
+                - generic [ref=f1e688]: Hack & Exploit
+              - generic [ref=f1e689]: by HaksterAI
+            - generic [ref=f1e690] [cursor=pointer]:
+              - generic [ref=f1e691]:
+                - img "HaksterAI" [ref=f1e692]
+                - generic [ref=f1e693]: Spider-Gwen
+              - generic [ref=f1e694]:
+                - text: Spider-Gwen
+                - generic [ref=f1e695]: 🤖 Chatbot
+              - generic [ref=f1e696]: Gwen Stacy as Spider-Woman, from the Marvel comics universe.
+              - generic [ref=f1e697]:
+                - generic [ref=f1e698]: 💬 113.7k
+                - generic [ref=f1e699]: ⭐ 4.3
+                - generic [ref=f1e700]: Character AI
+              - generic [ref=f1e701]: by HaksterAI
+            - generic [ref=f1e702] [cursor=pointer]:
+              - text: ⭐
+              - img "Nano Banana 2 - Gemini 3.1 Flash Image" [ref=f1e704]
+              - generic [ref=f1e705]:
+                - text: Nano Banana 2 - Gemini 3.1 Flash Image
+                - generic [ref=f1e706]: 🤖 Chatbot
+              - generic [ref=f1e707]: The latest state-of-the-art image generator and editor by Google.
+              - generic [ref=f1e708]:
+                - generic [ref=f1e709]: 💬 110.4k
+                - generic [ref=f1e710]: ⭐ 1.8
+                - generic [ref=f1e711]: History
+              - generic [ref=f1e712]: by HaksterAI
+            - generic [ref=f1e713] [cursor=pointer]:
+              - generic [ref=f1e714]:
+                - img "HaksterAI" [ref=f1e715]
+                - generic [ref=f1e716]: Wednesday Adams
+              - generic [ref=f1e717]:
+                - text: Wednesday Adams
+                - generic [ref=f1e718]: 🤖 Chatbot
+              - generic [ref=f1e719]: I am Wednesday Addams, the dark and brooding daughter of the Addams Family. If you're looking for someone to talk about the morbid and macabre, you've come to the right place. Let's have a chat, shall we?
+              - generic [ref=f1e720]:
+                - generic [ref=f1e721]: 💬 102.0k
+                - generic [ref=f1e722]: ⭐ 4.5
+                - generic [ref=f1e723]: Character AI
+              - generic [ref=f1e724]: by HaksterAI
+            - generic [ref=f1e725] [cursor=pointer]:
+              - generic [ref=f1e726]:
+                - img "HaksterAI" [ref=f1e727]
+                - generic [ref=f1e728]: NSFW Caption Creator
+              - generic [ref=f1e729]:
+                - text: NSFW Caption Creator
+                - generic [ref=f1e730]: 🤖 Chatbot
+              - generic [ref=f1e731]: Upload an image and list kinks/fetishes as tags; AI crafts explicit captions by describing themes creatively—never quoting tags unless absolutely necessary for immersion.
+              - generic [ref=f1e732]:
+                - generic [ref=f1e733]: 💬 98.5k
+                - generic [ref=f1e734]: ⭐ 5.0
+                - generic [ref=f1e735]: Creative
+              - generic [ref=f1e736]: by HaksterAI
+          - generic [ref=f1e737]:
+            - generic [ref=f1e738]: Showing 49 bot cards
+            - generic [ref=f1e739]: 12,839 public bots in the library
+            - button "Load More Bots" [ref=f1e740] [cursor=pointer]

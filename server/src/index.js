@@ -1860,7 +1860,16 @@ const STRIPE_WEBHOOK_SECRET = process.env.STRIPE_WEBHOOK_SECRET || '';
 let stripeInstance = null;
 function getStripe() {
   if (!Stripe || !STRIPE_SECRET_KEY) return null;
-  if (!stripeInstance) stripeInstance = Stripe(STRIPE_SECRET_KEY);
+  if (!stripeInstance) stripeInstance = Stripe(STRIPE_SECRET_KEY, {
+    // The failover router cuts an upstream request at 30s (UPSTREAM_TIMEOUT_MS).
+    // stripe-node defaults to 80s per attempt, so a stalled Stripe call outlived
+    // the router and surfaced as a 502 on /plans/ and /api/stripe/plans. Fail
+    // inside that window instead: refreshPricesFromStripe() already falls back to
+    // the static PRICING_CATALOG on error, so a slow Stripe costs fresh prices for
+    // one 5-minute window, never the page.
+    timeout: 10000,
+    maxNetworkRetries: 0,
+  });
   return stripeInstance;
 }
 

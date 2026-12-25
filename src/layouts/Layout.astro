@@ -5,12 +5,86 @@ import LiveTicker from '../components/LiveTicker.astro';
 interface Props {
   title?: string;
   description?: string;
+  /**
+   * Owner-only / app surfaces set this so Google keeps them out of the index
+   * while still rendering normally for the owner. Public marketing pages leave
+   * it false and get a full index,follow directive.
+   */
+  noindex?: boolean;
 }
 
 const {
   title = 'haksterAi — Agentic CLI for Developers',
-  description = 'haksterAi is an AI-powered CLI that turns your terminal into an agentic engineering powerhouse.'
+  description = 'haksterAi is an AI-powered CLI that turns your terminal into an agentic engineering powerhouse.',
+  noindex = false,
 } = Astro.props;
+
+// ── SEO ───────────────────────────────────────────────────────────────
+// One place for everything a crawler reads. `site` in astro.config.mjs is the
+// origin; canonical/og/twitter/JSON-LD are all derived from it so they can
+// never disagree with each other or with the URL Google indexes.
+const SITE_URL = (Astro.site ? Astro.site.href : 'https://haksterai.com/').replace(/\/+$/, '');
+const SITE_NAME = 'HaksterAI';
+
+// Public pages are served at a trailing slash (/plans/, not /plans), so the
+// canonical must carry it too — otherwise Google sees two URLs for one page.
+const canonicalUrl = (() => {
+  const raw = Astro.url && Astro.url.pathname ? Astro.url.pathname : '/';
+  const clean = raw === '/' ? '/' : raw.replace(/\/+$/, '') + '/';
+  return SITE_URL + clean;
+})();
+
+// 1200x630 share card (the 1254x1254 logo is 919 KB and crops badly on
+// Twitter/Facebook). Generated in public/og-haksterai.png.
+const ogImage = SITE_URL + '/og-haksterai.png';
+const ogImageAlt = 'HaksterAI — Agentic CLI for Developers';
+
+const robotsContent = noindex
+  ? 'noindex, nofollow'
+  : 'index, follow, max-image-preview:large, max-snippet:-1, max-video-preview:-1';
+
+// Google tag (GA4). Activates as soon as PUBLIC_GA_ID is present at build time
+// (add it to .env — never hardcode a measurement ID in source). While it is
+// unset no gtag script is emitted at all, so there is no broken/empty tag on
+// the page and no failed request to googletagmanager.com.
+const GA_MEASUREMENT_ID = (import.meta.env.PUBLIC_GA_ID || '').trim();
+const GOOGLE_SITE_VERIFICATION = (import.meta.env.PUBLIC_GOOGLE_SITE_VERIFICATION || '').trim();
+
+// Structured data: Organization + WebSite + SoftwareApplication. No offers or
+// aggregateRating are published because there is no verified price/rating in
+// this file to publish — invented values are worse than none.
+const structuredData = {
+  '@context': 'https://schema.org',
+  '@graph': [
+    {
+      '@type': 'Organization',
+      '@id': SITE_URL + '/#organization',
+      name: SITE_NAME,
+      alternateName: 'haksterAi',
+      url: SITE_URL + '/',
+      logo: { '@type': 'ImageObject', url: SITE_URL + '/haksterai-logo-icon.png', width: 256, height: 256 },
+    },
+    {
+      '@type': 'WebSite',
+      '@id': SITE_URL + '/#website',
+      url: SITE_URL + '/',
+      name: SITE_NAME,
+      description,
+      inLanguage: 'en',
+      publisher: { '@id': SITE_URL + '/#organization' },
+    },
+    {
+      '@type': 'SoftwareApplication',
+      '@id': SITE_URL + '/#software',
+      name: SITE_NAME,
+      applicationCategory: 'DeveloperApplication',
+      operatingSystem: 'Linux, macOS, Windows',
+      url: SITE_URL + '/',
+      description,
+      publisher: { '@id': SITE_URL + '/#organization' },
+    },
+  ],
+};
 
 const showGlobalFullscreen = !['/build', '/build/'].includes(Astro.url.pathname);
 // 2026-11-17 (owner): "make sure haksterai pinpad is prompting on admin tab".
@@ -67,10 +141,53 @@ const haksterBuildId = typeof __HAKSTER_BUILD_ID__ !== 'undefined' ? __HAKSTER_B
     <meta name="apple-mobile-web-app-title" content="HaksterAI" />
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
     <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png" />
-    <meta property="og:image" content="/haksterai-logo.png" />
+    <title>{title}</title>
+
+    <!-- ── SEO: canonical + indexation ───────────────────────────────────
+         Every page names one canonical URL (trailing-slash form, matching the
+         served path) so /plans and /plans/ can never compete, and public pages
+         opt into large image previews while owner/app pages stay out of the
+         index entirely. -->
+    <link rel="canonical" href={canonicalUrl} />
+    <meta name="robots" content={robotsContent} />
+    <meta name="googlebot" content={robotsContent} />
+    {GOOGLE_SITE_VERIFICATION && (
+      <meta name="google-site-verification" content={GOOGLE_SITE_VERIFICATION} />
+    )}
+
+    <!-- ── SEO: Open Graph (absolute URLs — a relative og:image is ignored) ── -->
+    <meta property="og:site_name" content={SITE_NAME} />
+    <meta property="og:type" content="website" />
+    <meta property="og:locale" content="en_US" />
+    <meta property="og:url" content={canonicalUrl} />
     <meta property="og:title" content={title} />
     <meta property="og:description" content={description} />
-    <title>{title}</title>
+    <meta property="og:image" content={ogImage} />
+    <meta property="og:image:type" content="image/png" />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta property="og:image:alt" content={ogImageAlt} />
+
+    <!-- ── SEO: Twitter/X card ── -->
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:title" content={title} />
+    <meta name="twitter:description" content={description} />
+    <meta name="twitter:image" content={ogImage} />
+    <meta name="twitter:image:alt" content={ogImageAlt} />
+
+    <!-- ── SEO: structured data ── -->
+    {!noindex && (
+      <script type="application/ld+json" is:inline set:html={JSON.stringify(structuredData)} />
+    )}
+
+    <!-- ── Google tag (GA4) — emitted only when PUBLIC_GA_ID is set ── -->
+    {GA_MEASUREMENT_ID && (
+      <>
+        <script is:inline async src={`https://www.googletagmanager.com/gtag/js?id=${GA_MEASUREMENT_ID}`}></script>
+        <script is:inline set:html={`window.dataLayer=window.dataLayer||[];function gtag(){dataLayer.push(arguments);}gtag('js',new Date());gtag('config',${JSON.stringify(GA_MEASUREMENT_ID)});`}></script>
+      </>
+    )}
+
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link

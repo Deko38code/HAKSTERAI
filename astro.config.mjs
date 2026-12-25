@@ -13,6 +13,11 @@ const BUILD_ID = new Date().toISOString();
 
 // https://astro.build/config
 export default defineConfig({
+  // Canonical site origin. Every page derives its <link rel="canonical"> and
+  // absolute og:image / twitter:image from this, so all three agree with the
+  // URL Google actually indexes. Without it Astro.url is path-relative and a
+  // canonical tag would have to repeat the hostname per page.
+  site: 'https://haksterai.com',
   vite: {
     plugins: [tailwindcss()],
     define: {

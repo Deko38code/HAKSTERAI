@@ -1,0 +1,174 @@
+- generic [active] [ref=e1]:
+  - generic [ref=e2]:
+    - note [ref=e3]: "Search: phanteks case Nearby - OfferUp"
+    - alert [ref=e4]
+    - note [ref=e5]
+    - note [ref=e6]
+    - banner [ref=e7]:
+      - button "Skip to main content" [ref=e9] [cursor=pointer]
+      - generic [ref=e12]:
+        - generic [ref=e13]:
+          - generic [ref=e14]:
+            - link "OfferUp" [ref=e15] [cursor=pointer]:
+              - /url: /
+              - img "OfferUp Logo" [ref=e16]
+            - generic [ref=e30]:
+              - button "Search category" [ref=e34] [cursor=pointer]:
+                - generic [ref=e35]: For sale
+              - generic [ref=e39]:
+                - generic [ref=e43]:
+                  - generic [ref=e44]: Search For sale
+                  - generic [ref=e46]:
+                    - button "Search For sale button" [ref=e48] [cursor=pointer]
+                    - searchbox "Search For sale" [ref=e51]: phanteks case
+                    - button "Clear search text" [ref=e55] [cursor=pointer]:
+                      - img "Clear search text" [ref=e56]
+                - generic [ref=e58]: Use the down arrow to enter the dropdown. Use the up and down arrows to move through the list, and enter to select. To remove the current item in the list, use the tab key to move to the remove button of the currently selected item. Use Escape to close the dropdown and return to the search box.
+                - generic [ref=e59]: No results found
+              - button "Set my location currently set to" [ref=e62] [cursor=pointer]:
+                - generic [ref=e65]: Nearby
+          - generic [ref=e67]:
+            - button "Post" [ref=e71] [cursor=pointer]
+            - button "Get the app" [ref=e78] [cursor=pointer]
+            - button "Log in" [ref=e81] [cursor=pointer]
+        - separator [aria-hidden] [ref=e83]
+        - generic [ref=e84]:
+          - generic [ref=e85]:
+            - link "For sale" [ref=e86] [cursor=pointer]:
+              - /url: /
+            - link "Services" [ref=e88] [cursor=pointer]:
+              - /url: /services
+            - link "Jobs" [ref=e90] [cursor=pointer]:
+              - /url: /jobs
+            - link "Rentals" [ref=e92] [cursor=pointer]:
+              - /url: /rentals
+          - generic [ref=e95]:
+            - navigation [ref=e96]:
+              - list [ref=e97]:
+                - listitem [ref=e98]:
+                  - link "Electronics & Media" [ref=e99] [cursor=pointer]:
+                    - /url: /c/electronics-and-media
+                - listitem [ref=e101]:
+                  - link "Home & Garden" [ref=e102] [cursor=pointer]:
+                    - /url: /c/home-and-garden
+                - listitem [ref=e104]:
+                  - link "Clothing, Shoes, & Accessories" [ref=e105] [cursor=pointer]:
+                    - /url: /c/clothing-shoes-and-accessories
+                - listitem [ref=e107]:
+                  - link "Baby & Kids" [ref=e108] [cursor=pointer]:
+                    - /url: /c/baby-and-kids
+                - listitem [ref=e110]:
+                  - link "Vehicles" [ref=e111] [cursor=pointer]:
+                    - /url: /c/vehicles
+                - listitem [ref=e113]:
+                  - button "More categories" [ref=e114] [cursor=pointer]:
+                    - generic [ref=e115]: More
+            - generic [ref=e116]: Navigate Categories by tabbing to the major areas. Use the Down key to open the subcategory and then use the Down key once more to enter it. Navigate the subcategory using the Up and down keys. Once on the subcategory you are interested in. Use the Enter key to navigate to that page.
+    - generic [ref=e119]:
+      - navigation "Breadcrumbs" [ref=e121]:
+        - list [ref=e122]:
+          - listitem [ref=e123]: Home
+      - generic [ref=e124]:
+        - complementary [ref=e125]:
+          - generic [ref=e126]:
+            - generic [ref=e127]:
+              - heading "Filters" [level=2] [ref=e128]
+              - button "Clear all" [disabled] [ref=e129]
+            - generic [ref=e130]:
+              - heading "Categories" [level=2] [ref=e131]
+              - list [ref=e132]:
+                - listitem [ref=e133]:
+                  - link "Electronics & Media" [ref=e134] [cursor=pointer]:
+                    - /url: /search?q=phanteks+case&category=electronics-and-media
+                - listitem [ref=e135]:
+                  - link "Home & Garden" [ref=e136] [cursor=pointer]:
+                    - /url: /search?q=phanteks+case&category=home-and-garden
+                - listitem [ref=e137]:
+                  - link "Clothing, Shoes, & Accessories" [ref=e138] [cursor=pointer]:
+                    - /url: /search?q=phanteks+case&category=clothing-shoes-and-accessories
+                - listitem [ref=e139]:
+                  - link "Baby & Kids" [ref=e140] [cursor=pointer]:
+                    - /url: /search?q=phanteks+case&category=baby-and-kids
+                - listitem [ref=e141]:
+                  - link "Vehicles" [ref=e142] [cursor=pointer]:
+                    - /url: /search?q=phanteks+case&category=vehicles
+                - listitem [ref=e143]:
+                  - link "Toys, Games, & Hobbies" [ref=e144] [cursor=pointer]:
+                    - /url: /search?q=phanteks+case&category=toys-games-and-hobbies
+              - button "Show 8 more" [ref=e145] [cursor=pointer]
+            - region [ref=e146]:
+              - heading "Price range" [level=3] [ref=e148]
+              - generic [ref=e149]:
+                - slider "Minimum Price range": "0"
+                - slider "Maximum Price range": "1000"
+              - generic [ref=e152]:
+                - generic [ref=e153]:
+                  - generic [ref=e154]: $
+                  - textbox "Minimum Price range" [ref=e155]:
+                    - /placeholder: Min
+                - generic [ref=e156]: –
+                - generic [ref=e157]:
+                  - generic [ref=e158]: $
+                  - textbox "Maximum Price range" [ref=e159]:
+                    - /placeholder: Max
+              - generic [ref=e160]:
+                - button "Under $25" [ref=e161] [cursor=pointer]
+                - button "$25–100" [ref=e162] [cursor=pointer]
+                - button "$100–500" [ref=e163] [cursor=pointer]
+                - button "$500+" [ref=e164] [cursor=pointer]
+            - region [ref=e165]:
+              - heading "Condition" [level=3] [ref=e167]
+              - group "Condition" [ref=e168]:
+                - generic [ref=e169] [cursor=pointer]:
+                  - checkbox "New Unused, sealed box, undamaged" [ref=e170]
+                  - generic [ref=e172]:
+                    - generic [ref=e173]: New
+                    - generic [ref=e174]: Unused, sealed box, undamaged
+                - generic [ref=e175] [cursor=pointer]:
+                  - checkbox "Open box Unused, undamaged" [ref=e176]
+                  - generic [ref=e178]:
+                    - generic [ref=e179]: Open box
+                    - generic [ref=e180]: Unused, undamaged
+                - generic [ref=e181] [cursor=pointer]:
+                  - checkbox "Reconditioned Restored by seller or a third party" [ref=e182]
+                  - generic [ref=e184]:
+                    - generic [ref=e185]: Reconditioned
+                    - generic [ref=e186]: Restored by seller or a third party
+                - generic [ref=e187] [cursor=pointer]:
+                  - checkbox "Used Works perfectly, may show signs of wear" [ref=e188]
+                  - generic [ref=e190]:
+                    - generic [ref=e191]: Used
+                    - generic [ref=e192]: Works perfectly, may show signs of wear
+                - generic [ref=e193] [cursor=pointer]:
+                  - checkbox "For parts" [ref=e194]
+                  - generic [ref=e196]: For parts
+                - generic [ref=e198] [cursor=pointer]:
+                  - checkbox "Other See item details" [ref=e199]
+                  - generic [ref=e201]:
+                    - generic [ref=e202]: Other
+                    - generic [ref=e203]: See item details
+        - main [ref=e204]:
+          - generic [ref=e206]:
+            - heading "phanteks case" [level=1] [ref=e208]
+            - generic [ref=e210]:
+              - text: Sort by
+              - combobox "Sort by" [ref=e211] [cursor=pointer]:
+                - option "Best match (Default)" [selected]
+                - option "Recent first"
+                - option "Closest first"
+                - 'option "Price: Low to high"'
+                - 'option "Price: High to low"'
+          - heading "Selected filters" [level=2] [ref=e212]
+          - generic [ref=e213]:
+            - heading "Current listings" [level=2] [ref=e214]
+            - generic [ref=e216]:
+              - heading "No nearby listings" [level=4] [ref=e220]
+              - paragraph [ref=e222]: Try changing your location or browsing by category
+    - region "Privacy Policy" [ref=e223]:
+      - paragraph [ref=e224]:
+        - text: To customize your experience and make it more user-friendly, we use cookies and similar tools for functional and analytics purposes. You can learn more about our privacy practices by reading our
+        - link "Privacy Policy" [ref=e225] [cursor=pointer]:
+          - /url: /privacy
+        - text: .
+      - button "Ok" [ref=e226] [cursor=pointer]
+  - alert [ref=e228]
