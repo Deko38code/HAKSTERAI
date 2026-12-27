@@ -5529,6 +5529,11 @@ try { adBots.mountAdBots(app, { requireOwner }); } catch (e) { console.warn('  �
 // metaAgent routes — one campaign across every platform, owner-gated. Paid
 // ads are created PAUSED; activation is its own explicit call (§19.3, §24).
 try { metaAgent.mountMetaAgent(app, { requireOwner, catalog: () => PRICING_CATALOG }); } catch (e) { console.warn('  ⚠ metaAgent routes failed to mount:', e.message); }
+// threadsEngine — the owner's own content engine: brief → 30-day plan → approve →
+// publish through the real Threads adapter → measured metrics → hook report.
+// Copy is built only from the brief, publishing needs an approved post AND
+// approved:true, and a failed publish is recorded as failed, never as posted.
+try { require('./threadsEngine').mount(app, { requireOwner }); } catch (e) { console.warn('  ⚠ threadsEngine routes failed to mount:', e.message); }
 // Memecoin terminal routes — owner-only (requireOwnerForbidden: 403 to every
 // stranger, §34). DexScreener reads, Jupiter quotes, local watch/positions book.
 try { memecoins.mount(app, { requireOwnerForbidden }); } catch (e) { console.warn('  ⚠ memecoins routes failed to mount:', e.message); }
