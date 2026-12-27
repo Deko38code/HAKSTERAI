@@ -1,0 +1,12 @@
+# Python 3.12, Linux x86-64. Install a matching PyTorch wheel first.
+numpy==2.3.5
+pillow==13.0.0
+msgspec==0.23.0
+# Required for live/backends/ninfer.py.
+aiohttp==3.14.5
+# Required for the Linux virtual desktop and video decoder checks.
+python-xlib==0.33
+mss==10.2.0
+av==19.1.0
+# SDK definitions only. No credentials needed by check_launchers.py.
+modal==1.6.4

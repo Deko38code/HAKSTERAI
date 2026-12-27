@@ -1,0 +1,6 @@
+# Git patch context and the digest of the patched files use LF.
+*.patch text eol=lf -whitespace
+*.sh text eol=lf
+*.py text eol=lf
+*.cu text eol=lf
+*.cuh text eol=lf

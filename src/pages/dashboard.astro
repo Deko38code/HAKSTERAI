@@ -682,6 +682,10 @@ import Layout from '../layouts/Layout.astro';
         </table>
       </div>
       <div id="bill-empty" class="text-[#64748b] text-xs py-2 hidden">No payments logged yet.</div>
+      <!-- Real customers vs house/system, plus a read-only cross-check against
+           live Stripe charges. Counts come from /api/admin/customers; the money
+           line only says "verified" when live Stripe agrees with the ledger. -->
+      <div id="bill-verified" class="mt-3 flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-[#64748b]">checking Stripe…</div>
       <p class="mt-3 text-[10px] text-[#64748b]">Local payments ledger, written by the Stripe webhook. Every confirmed payment and renewal is also sent to the Telegram coder bot with its timestamp.</p>
     </div>
 
@@ -1504,6 +1508,59 @@ import Layout from '../layouts/Layout.astro';
       const empty = document.getElementById('bill-empty');
       if (empty) empty.classList.toggle('hidden', Boolean(rows));
     }
+    // ── Real customers & Stripe-verified revenue ─────────────────────
+    // /api/admin/customers answers "how many actual customers" (real vs house
+    // vs system) and reconciles the local payments ledger against live Stripe
+    // charges. The server reads Stripe at most once every 5 minutes, so this is
+    // safe to poll; the UI itself re-asks at most once a minute.
+    let customerReportAt = 0;
+    function renderCustomerReport(rep) {
+      const el = document.getElementById('bill-verified');
+      if (!el || !rep || rep.ok === false) return;
+      const c = rep.counts || {};
+      const rev = rep.revenue || {};
+      const led = rev.ledger || {};
+      const st = rev.stripe || {};
+      const usd = (cents) => '$' + (Number(cents || 0) / 100).toFixed(2);
+      const parts = [];
+      parts.push('<span class="rounded border border-[#00ff88]/30 bg-[#00ff88]/10 px-2 py-0.5 text-[#00ff88] font-semibold">' +
+        fmtNum(c.real || 0) + ' real customer' + (Number(c.real || 0) === 1 ? '' : 's') + '</span>');
+      parts.push('<span class="rounded border border-[#00bfff]/30 bg-[#00bfff]/10 px-2 py-0.5 text-[#00bfff]">' +
+        fmtNum(c.paying || 0) + ' paying</span>');
+      parts.push('<span class="rounded border border-[#1e1e2e] px-2 py-0.5">' +
+        fmtNum(c.house || 0) + ' house · ' + fmtNum(c.system || 0) + ' system excluded</span>');
+      parts.push('<span class="rounded border border-[#1e1e2e] px-2 py-0.5">ledger ' + usd(led.collectedCents) +
+        ' · ' + fmtNum(led.payments || 0) + ' payment' + (Number(led.payments || 0) === 1 ? '' : 's') + '</span>');
+      if (st.ok) {
+        if (rev.verified) {
+          parts.push('<span class="rounded border border-[#00ff88]/40 bg-[#00ff88]/10 px-2 py-0.5 text-[#00ff88] font-semibold">✓ Stripe live verified ' +
+            usd(st.liveCents) + ' · ' + fmtNum(st.liveCharges || 0) + ' charge' + (Number(st.liveCharges || 0) === 1 ? '' : 's') + '</span>');
+        } else {
+          parts.push('<span class="rounded border border-[#fbbf24]/40 bg-[#fbbf24]/10 px-2 py-0.5 text-[#fbbf24]">Stripe live ' +
+            usd(st.liveCents) + ' · ledger stripe rows ' + usd(rev.ledgerStripeCents) + ' (ledger claims more)</span>');
+        }
+        if (Number(rev.unrecordedCents || 0) > 0) {
+          parts.push('<span class="rounded border border-[#fbbf24]/40 bg-[#fbbf24]/10 px-2 py-0.5 text-[#fbbf24]" title="Live Stripe charges with no matching row in the payments ledger">' +
+            usd(rev.unrecordedCents) + ' in Stripe not in ledger</span>');
+        }
+        if (st.testCents) parts.push('<span class="text-[#64748b]">test-mode ' + usd(st.testCents) + ' ignored</span>');
+      } else {
+        parts.push('<span class="rounded border border-[#64748b]/40 px-2 py-0.5 text-[#94a3b8]" title="' +
+          escHtml(st.error || '') + '">Stripe check unavailable — ledger only</span>');
+      }
+      parts.push('<span class="text-[#475569]">checked ' + (st.checkedAt ? utcStamp(st.checkedAt) : '—') + '</span>');
+      el.innerHTML = parts.join('');
+    }
+    async function loadCustomerReport(force) {
+      const now = Date.now();
+      if (!force && now - customerReportAt < 60000) return;
+      customerReportAt = now;
+      try {
+        const res = await liveFetch('/api/admin/customers' + (force ? '?refresh=1' : ''), { headers: authHeaders(), cache: 'no-store' });
+        if (!res.ok) return;
+        renderCustomerReport(await res.json());
+      } catch (_) {}
+    }
     // Usage & resets — daily / weekly / monthly windows plus per-account plan
     // windows. Every number comes from /api/usage/admin; nothing is estimated.
     function durationUntil(sec) {
@@ -1735,9 +1792,14 @@ import Layout from '../layouts/Layout.astro';
       // ── Customers by plan ─────────────────────────────────────────────
       // One card per plan, aggregated from the same accounts rows the table
       // below shows. Counts, caps, month requests and month tokens only — this
-      // never invents a plan that has no account.
+      // never invents a plan that has no account. House and system rows (the
+      // owner's own free-enterprise upgrades) are not customers and are
+      // excluded from the cards; they are counted in the line underneath.
       const planAgg = new Map();
+      let excludedAccounts = 0;
       for (const a of (usage.accounts || [])) {
+        const isCustomer = (a.kind || 'real') === 'real' || a.paid === true;
+        if (!isCustomer) { excludedAccounts += 1; continue; }
         const key = String(a.plan || 'free').toLowerCase();
         const rec = planAgg.get(key) || { plan: key, count: 0, capped: 0, atLimit: 0, requests: 0, tokens: 0 };
         rec.count += 1;
@@ -1765,7 +1827,8 @@ import Layout from '../layouts/Layout.astro';
       } else {
         hkSetTable('usage-plan-cards', planCards, true);
       }
-      setText('usage-plans-total', fmtNum(plans.reduce((n, p) => n + p.count, 0)) + ' customers · ' + plans.length + (plans.length === 1 ? ' plan' : ' plans'));
+      setText('usage-plans-total', fmtNum(plans.reduce((n, p) => n + p.count, 0)) + ' customers · ' + plans.length + (plans.length === 1 ? ' plan' : ' plans')
+        + (excludedAccounts ? ' · ' + fmtNum(excludedAccounts) + ' house/system excluded' : ''));
     }
     async function loadUsageAdmin() {
       try {
@@ -2162,6 +2225,7 @@ import Layout from '../layouts/Layout.astro';
         setText('crush-prompt-tokens', fmtNum(cs.promptTokens || 0));
         setText('crush-completion-tokens', fmtNum(cs.completionTokens || 0));
         renderBilling(data.billing);
+        loadCustomerReport();
         loadUsageAdmin();
 
         // haksterAi tool breakdown

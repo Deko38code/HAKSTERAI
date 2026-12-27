@@ -1,0 +1,52 @@
+{
+ "date": "2026-12-15",
+ "gpu": "NVIDIA B300 (Modal)",
+ "note": "4 fresh servers, 3 episodes x 40 steps each, client beside the server, next prompt pre-warmed during the action",
+ "median_of_servers": {
+  "steps": 120.0,
+  "action_median_ms": 108.8,
+  "action_mean_ms": 117.2,
+  "action_p90_ms": 153.0,
+  "first_token_median_ms": 74.6,
+  "decode_tok_s": 883.0,
+  "replies_with_a_program": 120.0
+ },
+ "servers": {
+  "fin0": {
+   "steps": 120,
+   "action_median_ms": 108.8,
+   "action_mean_ms": 116.9,
+   "action_p90_ms": 152.3,
+   "first_token_median_ms": 74.4,
+   "decode_tok_s": 854,
+   "replies_with_a_program": 120
+  },
+  "fin1": {
+   "steps": 120,
+   "action_median_ms": 108.9,
+   "action_mean_ms": 119.1,
+   "action_p90_ms": 159.7,
+   "first_token_median_ms": 76.3,
+   "decode_tok_s": 890,
+   "replies_with_a_program": 120
+  },
+  "fin2": {
+   "steps": 120,
+   "action_median_ms": 111.3,
+   "action_mean_ms": 117.2,
+   "action_p90_ms": 152.1,
+   "first_token_median_ms": 74.8,
+   "decode_tok_s": 888,
+   "replies_with_a_program": 120
+  },
+  "fin3": {
+   "steps": 120,
+   "action_median_ms": 107.4,
+   "action_mean_ms": 117.3,
+   "action_p90_ms": 153.7,
+   "first_token_median_ms": 74.1,
+   "decode_tok_s": 878,
+   "replies_with_a_program": 120
+  }
+ }
+}

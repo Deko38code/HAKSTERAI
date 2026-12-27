@@ -201,6 +201,23 @@ import Layout from '../../layouts/Layout.astro';
         <p id="cc-error" class="mt-3 hidden text-xs text-[#ef4444]"></p>
       </section>
 
+      <!-- Customers & revenue. The plan counts above every table include the
+           owner's own free-enterprise upgrades; this section is the honest
+           split: real customers vs house/system, plus the payments ledger
+           cross-checked against live Stripe charges. -->
+      <section id="customers" class="mb-6 rounded-xl border border-[#00ff88]/25 bg-[#111118] p-4 sm:p-5">
+        <div class="flex flex-wrap items-start justify-between gap-3 mb-4">
+          <div>
+            <h2 class="text-lg font-semibold">Customers &amp; revenue</h2>
+            <p class="mt-1 text-xs text-[#64748b]">Real customers only — house accounts (your own addresses) and system accounts are excluded. Revenue is the payments ledger, cross-checked read-only against live Stripe charges.</p>
+          </div>
+          <button id="cust-refresh" class="rounded-lg border border-[#00ff88]/30 bg-[#00ff88]/15 px-3 py-2 text-xs font-medium text-[#00ff88]">↻ Re-check Stripe</button>
+        </div>
+        <div id="cust-cards" class="grid grid-cols-2 gap-2 sm:grid-cols-5"><div class="text-xs text-[#64748b]">Loading customers…</div></div>
+        <div id="cust-line" class="mt-3 flex flex-wrap items-center gap-2 text-[11px] text-[#64748b]"></div>
+        <p id="cust-error" class="mt-3 hidden text-xs text-[#ef4444]"></p>
+      </section>
+
       <div class="bg-[#111118] border border-[#1e1e2e] rounded-xl overflow-hidden">
         <div class="overflow-x-auto">
           <table class="w-full text-sm text-left">
@@ -396,6 +413,9 @@ import Layout from '../../layouts/Layout.astro';
     const API = location.port === '4321' ? 'http://localhost:3579' : '';
     let allUsers = [];
     let logsByUser = {};
+    // id → { kind: 'real'|'house'|'system'|'unknown', paid, paidCents }
+    // from /api/admin/customers. Drives the badge in each row.
+    let customerById = {};
     let riskUsers = [];
 
     function formatDate(ts) {
@@ -443,6 +463,20 @@ import Layout from '../../layouts/Layout.astro';
 
         const isOwner = ['1234','1235','1236','1237'].includes(u.id);
 
+        // Real customer / house / system badge. Unknown until the customers
+        // report has loaded, so a slow Stripe check never blocks the table.
+        const cust = customerById[u.id] || null;
+        const kind = cust ? cust.kind : null;
+        const kindBadge = kind === 'house'
+          ? '<span class="ml-1 inline-flex items-center px-2 py-0.5 rounded text-[10px] font-semibold border bg-[#ffd700]/10 text-[#ffd700] border-[#ffd700]/30">HOUSE</span>'
+          : kind === 'system'
+            ? '<span class="ml-1 inline-flex items-center px-2 py-0.5 rounded text-[10px] font-semibold border bg-[#64748b]/10 text-[#94a3b8] border-[#64748b]/30">SYSTEM</span>'
+            : kind === 'real'
+              ? (cust.paid
+                  ? '<span class="ml-1 inline-flex items-center px-2 py-0.5 rounded text-[10px] font-semibold border bg-[#00ff88]/10 text-[#00ff88] border-[#00ff88]/30" title="Paid customer">PAYING</span>'
+                  : '<span class="ml-1 inline-flex items-center px-2 py-0.5 rounded text-[10px] font-semibold border bg-[#00bfff]/10 text-[#00bfff] border-[#00bfff]/30" title="Real customer, on the free plan">CUSTOMER</span>')
+              : '';
+
         return `<tr class="hover:bg-[#1e1e2e]/50 transition-colors ${isOwner ? 'bg-[#7c3aed]/5' : ''}">
           <td class="px-4 py-3 font-medium text-[#e2e8f0]">
             ${isOwner ? '<span title="Owner" class="text-[#ffd700] mr-1">★</span>' : ''}${escapeHtml(u.username)}
@@ -452,6 +486,7 @@ import Layout from '../../layouts/Layout.astro';
           <td class="px-4 py-3">
             <span class="inline-flex items-center px-2 py-0.5 rounded text-xs border ${roleClass}">${escapeHtml(u.role)}</span>
             <span class="inline-flex items-center px-2 py-0.5 rounded text-xs border bg-[#111118] text-[#94a3b8] border-[#1e1e2e] ml-1">${escapeHtml(u.plan)}</span>
+            ${kindBadge}
           </td>
           <td class="px-4 py-3">
             <span class="inline-flex items-center px-2 py-0.5 rounded text-xs border ${statusClass}">${escapeHtml(u.status)}</span>
@@ -469,6 +504,106 @@ import Layout from '../../layouts/Layout.astro';
 
       tbody.innerHTML = rows;
       document.getElementById('users-count').textContent = `${users.length} user${users.length === 1 ? '' : 's'}`;
+    }
+
+    // ── Customers & revenue ──────────────────────────────────────────
+    // Counts and money come from one owner-only endpoint. It classifies every
+    // account real / house / system, totals the completed payments ledger
+    // (duplicates and refunds excluded) and reads live Stripe charges — cached
+    // server-side for 5 minutes, so "Re-check Stripe" is the only forced read.
+    const usd = (cents) => '$' + (Number(cents || 0) / 100).toFixed(2);
+    function fmtWhen(sec) {
+      if (!sec) return '—';
+      try { return new Date(Number(sec) * 1000).toISOString().replace('T', ' ').slice(0, 16) + ' UTC'; }
+      catch { return '—'; }
+    }
+    function renderCustomers(rep) {
+      const cards = document.getElementById('cust-cards');
+      const line = document.getElementById('cust-line');
+      const error = document.getElementById('cust-error');
+      if (!rep || rep.ok === false) {
+        if (error) { error.textContent = (rep && rep.error) || 'Customer report unavailable.'; error.classList.remove('hidden'); }
+        return;
+      }
+      if (error) error.classList.add('hidden');
+
+      customerById = {};
+      for (const a of (rep.accounts || [])) customerById[a.id] = a;
+
+      const c = rep.counts || {};
+      const rev = rep.revenue || {};
+      const led = rev.ledger || {};
+      const st = rev.stripe || {};
+      const card = (label, value, sub, color) =>
+        '<div class="rounded-lg border border-[#1e1e2e] bg-[#0a0a0f] p-3">' +
+          '<div class="text-xl font-bold" style="color:' + color + '">' + escapeHtml(value) + '</div>' +
+          '<div class="mt-1 text-[10px] uppercase tracking-wide text-[#64748b]">' + escapeHtml(label) + '</div>' +
+          (sub ? '<div class="mt-0.5 text-[10px] text-[#94a3b8]">' + sub + '</div>' : '') +
+        '</div>';
+      if (cards) {
+        cards.innerHTML =
+          card('Real customers', String(c.real || 0), (Number(c.paying || 0) + ' paying · ' + Number(c.free || 0) + ' free'), '#00ff88') +
+          card('House accounts', String(c.house || 0), 'your addresses — excluded', '#ffd700') +
+          card('System accounts', String(c.system || 0), 'platform rows — excluded', '#94a3b8') +
+          card('Revenue (ledger)', usd(led.collectedCents), Number(led.payments || 0) + ' payment' + (Number(led.payments || 0) === 1 ? '' : 's') + ' · last ' + fmtWhen(led.lastPaymentAt), '#00bfff') +
+          (st.ok
+            ? card('Stripe live settled', usd(st.liveCents), Number(st.liveCharges || 0) + ' charge' + (Number(st.liveCharges || 0) === 1 ? '' : 's') +
+                (Number(rev.unrecordedCents || 0) > 0 ? ' · ' + usd(rev.unrecordedCents) + ' unrecorded' : ''), '#a78bfa')
+            : card('Stripe live settled', '—', 'check unavailable', '#64748b'));
+      }
+
+      const parts = [];
+      if (st.ok) {
+        if (rev.verified) {
+          parts.push('<span class="rounded border border-[#00ff88]/40 bg-[#00ff88]/10 px-2 py-0.5 text-[#00ff88] font-semibold">✓ Stripe live verified ' + usd(st.liveCents) + ' · ' + Number(st.liveCharges || 0) + ' charge' + (Number(st.liveCharges || 0) === 1 ? '' : 's') + '</span>');
+        } else {
+          parts.push('<span class="rounded border border-[#fbbf24]/40 bg-[#fbbf24]/10 px-2 py-0.5 text-[#fbbf24]">Stripe live ' + usd(st.liveCents) + ' · ledger stripe rows ' + usd(rev.ledgerStripeCents) + ' (ledger claims more)</span>');
+        }
+        if (Number(rev.unrecordedCents || 0) > 0) {
+          const list = (rev.unrecorded || []).map((c) => fmtWhen(c.at) + ' · ' + usd(c.amountCents) + (c.description ? ' · ' + c.description : '')).join('  |  ');
+          parts.push('<span class="rounded border border-[#fbbf24]/40 bg-[#fbbf24]/10 px-2 py-0.5 text-[#fbbf24]" title="' + escapeHtml(list) + '">' +
+            usd(rev.unrecordedCents) + ' in Stripe not in ledger (' + Number((rev.unrecorded || []).length) + ' charge' + (Number((rev.unrecorded || []).length) === 1 ? '' : 's') + ')</span>');
+        }
+        if (Number(st.testCents || 0) > 0) parts.push('<span class="rounded border border-[#64748b]/40 px-2 py-0.5 text-[#94a3b8]">test-mode ' + usd(st.testCents) + ' ignored</span>');
+        if (Number(st.refundedCents || 0) > 0) parts.push('<span class="rounded border border-[#64748b]/40 px-2 py-0.5 text-[#94a3b8]">refunded ' + usd(st.refundedCents) + '</span>');
+        parts.push('<span class="text-[#475569]">Stripe checked ' + fmtWhen(st.checkedAt) + '</span>');
+      } else {
+        parts.push('<span class="rounded border border-[#64748b]/40 px-2 py-0.5 text-[#94a3b8]">Stripe check unavailable — ledger only</span>' +
+          ' <span class="text-[#475569]">' + escapeHtml(st.error || '') + '</span>');
+      }
+      if (Number(led.duplicatesExcluded || 0) > 0) parts.push('<span class="text-[#475569]">' + Number(led.duplicatesExcluded) + ' duplicate receipt' + (Number(led.duplicatesExcluded) === 1 ? '' : 's') + ' excluded</span>');
+      if (line) line.innerHTML = parts.join('');
+
+      // Re-render the table so the new badges appear without a page reload.
+      applyFilter();
+    }
+    async function loadCustomers(force) {
+      const error = document.getElementById('cust-error');
+      try {
+        const res = await fetch(`${API}/api/admin/customers` + (force ? '?refresh=1' : ''), { headers: authHeaders(), cache: 'no-store' });
+        if (res.status === 404) throw new Error('Server update pending — the customer report appears once the new API is running (it applies itself when the box is idle).');
+        if (!res.ok) throw new Error('Customer report unavailable (' + res.status + ')');
+        renderCustomers(await res.json());
+      } catch (err) {
+        if (error) { error.textContent = err.message || 'Could not load the customer report.'; error.classList.remove('hidden'); }
+      }
+    }
+    document.getElementById('cust-refresh')?.addEventListener('click', (event) => {
+      const b = event.currentTarget;
+      b.disabled = true;
+      loadCustomers(true).finally(() => { b.disabled = false; });
+    });
+
+    function applyFilter() {
+      const q = (document.getElementById('search')?.value || '').toLowerCase();
+      if (!q) { renderRows(allUsers); return; }
+      renderRows(allUsers.filter(u =>
+        (u.username || '').toLowerCase().includes(q) ||
+        (u.email || '').toLowerCase().includes(q) ||
+        (u.last_login_ip || '').toLowerCase().includes(q) ||
+        (u.role || '').toLowerCase().includes(q) ||
+        (u.plan || '').toLowerCase().includes(q)
+      ));
     }
 
     function renderRisk(data) {
@@ -858,6 +993,7 @@ import Layout from '../../layouts/Layout.astro';
           fetch(`${API}/api/users`, { headers }),
           fetch(`${API}/api/access-logs?limit=1000`, { headers })
         ]);
+        loadCustomers();
         loadRisk();
         loadCliKeys();
         loadProviderCreds();
@@ -890,17 +1026,7 @@ import Layout from '../../layouts/Layout.astro';
       }
     }
 
-    document.getElementById('search')?.addEventListener('input', (e) => {
-      const q = e.target.value.toLowerCase();
-      const filtered = allUsers.filter(u =>
-        (u.username || '').toLowerCase().includes(q) ||
-        (u.email || '').toLowerCase().includes(q) ||
-        (u.last_login_ip || '').toLowerCase().includes(q) ||
-        (u.role || '').toLowerCase().includes(q) ||
-        (u.plan || '').toLowerCase().includes(q)
-      );
-      renderRows(filtered);
-    });
+    document.getElementById('search')?.addEventListener('input', applyFilter);
 
     document.getElementById('refresh-btn')?.addEventListener('click', load);
 

@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict>
+<key>CFBundleIdentifier</key><string>dev.openlive.mac</string><key>CFBundleName</key><string>Live</string><key>CFBundleExecutable</key><string>Live</string><key>CFBundlePackageType</key><string>APPL</string>
+<key>CFBundleShortVersionString</key><string>0.1</string><key>LSMinimumSystemVersion</key><string>26.0</string><key>LSUIElement</key><true/>
+<key>NSMicrophoneUsageDescription</key><string>Live sends microphone audio to your configured server to transcribe voice requests. With on-device speech recognition, Live sends the transcript instead.</string>
+<key>NSSpeechRecognitionUsageDescription</key><string>Live can transcribe voice requests on this Mac and send the text to your configured server.</string>
+<key>NSScreenCaptureUsageDescription</key><string>Live sends your screen to your own server so that the model can act on it.</string>
+</dict></plist>

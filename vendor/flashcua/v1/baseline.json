@@ -1,0 +1,51 @@
+{
+ "measured": "2026-12-15",
+ "host": "Modal B300, 32 CPU threads at 3.1 GHz (a slow one; the first token depends on the CPU)",
+ "servers": [
+  {
+   "steps": 120,
+   "action_median_ms": 74.8,
+   "action_mean_ms": 85.0,
+   "action_p90_ms": 124.2,
+   "first_token_median_ms": 44.7,
+   "decode_tok_s": 1056,
+   "replies_with_a_program": 120
+  },
+  {
+   "steps": 120,
+   "action_median_ms": 75.4,
+   "action_mean_ms": 87.1,
+   "action_p90_ms": 128.8,
+   "first_token_median_ms": 44.7,
+   "decode_tok_s": 959,
+   "replies_with_a_program": 120
+  },
+  {
+   "steps": 120,
+   "action_median_ms": 75.5,
+   "action_mean_ms": 85.4,
+   "action_p90_ms": 118.8,
+   "first_token_median_ms": 45.4,
+   "decode_tok_s": 1019,
+   "replies_with_a_program": 120
+  }
+ ],
+ "median_of_servers": {
+  "steps": 120,
+  "action_median_ms": 75.4,
+  "action_mean_ms": 85.4,
+  "action_p90_ms": 124.2,
+  "first_token_median_ms": 44.7,
+  "decode_tok_s": 1019,
+  "replies_with_a_program": 120
+ },
+ "stock_vllm_same_machine": {
+  "steps": 120,
+  "action_median_ms": 82.0,
+  "action_mean_ms": 93.5,
+  "action_p90_ms": 138.9,
+  "first_token_median_ms": 51.7,
+  "decode_tok_s": 941,
+  "replies_with_a_program": 120
+ }
+}

@@ -1,0 +1,4 @@
+import json,glob,os
+L=json.load(open(max(glob.glob(".run/session_*.json"),key=os.path.getmtime))); T=[x for x in L if "p" in x and "first" in x]; real=sum("noop" not in x["text"] for x in T); print(len(T),"turns,",real,"real actions in one conversation")
+M=json.load(open(".run/mac_sync.json")); F=[x for x in M if "tiles" in x]; lost=[x for x in M if "lost on purpose" in x]; re=[x for x in M if "resync" in x]; print(sum(x["film"] for x in F),"H.265 pictures; lost on purpose: frame",[x["lost on purpose"] for x in lost],"; fresh ones asked for:",len(re))
+if lost and re: n=lost[0]["lost on purpose"]; t=next(x["t"] for x in F if x["frame"]==n); r=re[0]; f=next(x for x in F if x["t"]>r["resync"]); print(f"  noticed and asked {r['resync']-t:.0f} ms after the lost one, the fresh picture left {f['t']-t:.0f} ms after it ({f['bytes']//1000} KB, H.265: {f['film']})")

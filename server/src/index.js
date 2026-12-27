@@ -87,6 +87,7 @@ function runtimeHealth() {
 
 const { getDb } = require('./db');
 const coverage = require('./coverage');
+const paymentResolution = require('./paymentResolution');
 const siteAnalytics = require('./siteAnalytics');
 const cloudflareAnalytics = require('./cloudflareAnalytics');
 const path = require('path');
@@ -354,6 +355,9 @@ const clientPortfolio = require('./clientPortfolio');
 // signup path — Google OAuth callback, Google token sign-in, Telegram and paid
 // web checkout — not just one of them.
 const houseAccounts = require('./houseAccounts');
+// Honest customer & revenue report: real vs house vs system accounts, the local
+// payments ledger, and a read-only Stripe charges cross-check. Read-only.
+const customerReport = require('./customerReport');
 // Keeps the running API process on the same code as the page build it serves:
 // server/src changes are applied automatically once the box is idle (never
 // during a live stream), so a fresh page never sits in front of an old API.
@@ -1828,8 +1832,11 @@ app.post('/api/tui/model', (req, res) => {
 });
 
 app.get('/api/tui/status', (req, res) => {
-  // A poll here means a live CLI session. The auto-apply must not restart the
-  // server out from under it (2026-11-24, owner: "no restart").
+  // A poll here means a CLI session is attached, nothing more (2026-12-27,
+  // owner: "fix our server not update while any cli is active, only on start
+  // up"). The auto-apply holds on a live TURN — counted from the first byte of
+  // /api/agent/run and friends in serverBuild.js — not on the presence of a
+  // poll, so a terminal at the prompt no longer freezes the server's code.
   try { serverBuild.noteCliSeen(); } catch (_) {}
   // The same poll is this session's live pulse for the public activity strip's
   // "active CLI" figure (owner, 2026-12-19). Only a count is ever exposed.
@@ -4074,6 +4081,9 @@ app.get('/api/version', (_req, res) => {
         idle: st.idle,
         applying: st.applying,
         cliAttached: st.cliAttached,
+        // Live turns in flight — what actually holds an apply (2026-12-27).
+        // cliAttached is presence only: a session at the prompt does not hold.
+        turnsActive: st.turnsActive,
         holdReason: st.holdReason,
       };
     } catch (e) {
@@ -11799,7 +11809,7 @@ app.get('/api/admin/payments/ledger', requireOwner, async (req, res) => {
   res.set('Cache-Control', 'no-store, no-cache, must-revalidate');
   const db = getDb();
   const nowSec = Math.floor(Date.now() / 1000);
-  const out = { generatedAt: stripeIso(nowSec), serverNow: nowSec, attempts: [], openInvoices: [], totals: {}, stripeError: null };
+  const out = { generatedAt: stripeIso(nowSec), serverNow: nowSec, attempts: [], archivedAttempts: [], openInvoices: [], totals: {}, stripeError: null };
 
   // 1. What this box recorded as collected. A row whose `duplicate_of` is set
   //    is a receipt double, not money — it is shown and excluded from totals.
@@ -11827,9 +11837,22 @@ app.get('/api/admin/payments/ledger', requireOwner, async (req, res) => {
   //    be invisible: no `payments` row exists for a declined charge.
   try {
     ensureStripeEventLogTable(db);
-    const fails = db.prepare(`SELECT event_id, event_type, outcome, user_id, plan, amount_cents, message, created_at
+    // A decline that the same money has since paid for is NOT a live failure.
+    // Resolve (and archive) those first, so one look at this list answers "is
+    // anything still owed?" instead of leaving an old decline sitting beside
+    // the receipt that already cleared it (owner, 2026-12-28).
+    try { out.resolution = paymentResolution.reconcile(db); }
+    catch (rErr) { out.resolution = { error: rErr.message }; }
+    // A settle or a coverage counter is an assertion, not a payment: those rows
+    // are not archived (only a succeeded payment may do that) and instead carry
+    // this hint so the panel can offer the single confirm click.
+    const hints = new Map();
+    for (const h of (out.resolution && out.resolution.unconfirmed) || []) hints.set(h.eventId, h);
+    const fails = db.prepare(`SELECT event_id, event_type, outcome, user_id, plan, amount_cents, message, created_at,
+        resolved_at, resolved_by, archived_at, archived_by
       FROM stripe_webhook_events
       WHERE outcome IN ('payment-failed', 'acknowledged-failure', 'manual-recharge', 'settled-out-of-band')
+        AND COALESCE(archived_at, 0) = 0
       ORDER BY created_at DESC LIMIT 100`).all();
     for (const f of fails) {
       let email = null;
@@ -11839,12 +11862,15 @@ app.get('/api/admin/payments/ledger', requireOwner, async (req, res) => {
       const settled = f.outcome === 'settled-out-of-band';
       out.attempts.push({
         id: `${f.event_id || 'evt'}:${f.outcome}`, source: 'webhook',
-        status: settled ? 'settled' : (manual ? 'recharged' : 'failed'),
+        status: f.resolved_at ? 'resolved' : (settled ? 'settled' : (manual ? 'recharged' : 'failed')),
         kind: settled ? 'Settled out of band' : (manual ? 'Owner recharge' : (f.event_type || 'payment failed')),
         atEpoch: at, at: stripeIso(at), email, userId: f.user_id || null, plan: f.plan || null,
         amountCents: Math.round(Number(f.amount_cents || 0)), currency: null,
         providerId: invoiceIdFromMessage(f.message), method: 'stripe',
         note: f.message || null, rechargeInvoiceId: invoiceIdFromMessage(f.message),
+        resolvedBy: f.resolved_by || null, resolvedAt: f.resolved_at ? stripeIso(f.resolved_at) : null,
+        likelyResolved: hints.get(f.event_id || '') || null,
+        archived: false,
       });
     }
   } catch (err) { out.ledgerError = out.ledgerError || err.message; }
@@ -11902,7 +11928,7 @@ app.get('/api/admin/payments/ledger', requireOwner, async (req, res) => {
       // A declined attempt and an open invoice are the same money; match them
       // by invoice id so the failure row carries the real currency.
       const byId = new Map(out.openInvoices.map(i => [i.id, i]));
-      for (const a of out.attempts) {
+      for (const a of out.attempts.concat(out.archivedAttempts)) {
         if (!a.currency && a.rechargeInvoiceId && byId.has(a.rechargeInvoiceId)) {
           a.currency = byId.get(a.rechargeInvoiceId).currency;
         }
@@ -11910,9 +11936,69 @@ app.get('/api/admin/payments/ledger', requireOwner, async (req, res) => {
       }
     } catch (err) {
       out.stripeError = err.message;
-      for (const a of out.attempts) if (!a.currency) a.currency = 'USD';
+      for (const a of out.attempts.concat(out.archivedAttempts)) if (!a.currency) a.currency = 'USD';
     }
   }
+
+  // 4. A decline Stripe itself says was cleared. The DB pass above can only
+  //    match what this box recorded; an invoice paid through Stripe's hosted
+  //    page, a retry that succeeded, or an out-of-band settle whose note did not
+  //    repeat the invoice id leaves no such row. The invoice's own status is the
+  //    one authoritative answer, so the few still-live declines are asked about
+  //    directly — skipping any invoice still open (already shown above) and
+  //    capping the lookups so a read can never fan out.
+  if (stripe) {
+    const openIds = new Set(out.openInvoices.map(i => i.id));
+    const stillLive = out.attempts.filter(a => a.status === 'failed' && a.rechargeInvoiceId && !openIds.has(a.rechargeInvoiceId));
+    for (const a of stillLive.slice(0, 8)) {
+      try {
+        const inv = await stripe.invoices.retrieve(a.rechargeInvoiceId);
+        if (!inv || inv.status !== 'paid') continue;
+        const paidAt = Number(inv.status_transitions && inv.status_transitions.paid_at)
+          || Number(inv.created || 0) || Math.floor(Date.now() / 1000);
+        const done = paymentResolution.resolveByInvoice(db, {
+          id: a.id, invoiceId: a.rechargeInvoiceId, at: paidAt, label: 'paid at Stripe',
+        });
+        if (done && done.resolved) {
+          a.status = 'resolved';
+          a.resolvedBy = `invoice:${a.rechargeInvoiceId}`;
+          a.resolvedAt = stripeIso(paidAt);
+        }
+      } catch (_) { /* an unreadable invoice must never break the ledger */ }
+    }
+    // The cleared ones leave the live list and are re-read from the archive below.
+    out.attempts = out.attempts.filter(a => a.status !== 'resolved');
+  }
+
+  // 2b. Declines that are no longer live: cleared by a later payment for the
+  //     same money (auto) or archived by the owner. These are kept — with the
+  //     proof that cleared them — instead of being deleted, so the history can
+  //     always be audited. Excluded from every live count (§10).
+  try {
+    ensureStripeEventLogTable(db);
+    const rows = db.prepare(`SELECT event_id, event_type, outcome, user_id, plan, amount_cents, message, created_at,
+        resolved_at, resolved_by, archived_at, archived_by
+      FROM stripe_webhook_events
+      WHERE outcome IN ('payment-failed', 'acknowledged-failure') AND COALESCE(archived_at, 0) > 0
+      ORDER BY archived_at DESC LIMIT 60`).all();
+    for (const f of rows) {
+      let email = null;
+      if (f.user_id) { try { const u = db.prepare('SELECT email FROM users WHERE id = ?').get(f.user_id); email = (u && u.email) || null; } catch (_) {} }
+      out.archivedAttempts.push({
+        id: `${f.event_id || 'evt'}:${f.outcome}`, source: 'webhook',
+        status: f.resolved_at ? 'resolved' : 'archived',
+        kind: f.event_type || 'payment failed',
+        atEpoch: Number(f.created_at || 0), at: stripeIso(f.created_at),
+        archivedAt: stripeIso(f.archived_at), archivedBy: f.archived_by || null,
+        email, userId: f.user_id || null, plan: f.plan || null,
+        amountCents: Math.round(Number(f.amount_cents || 0)), currency: null,
+        providerId: invoiceIdFromMessage(f.message), method: 'stripe',
+        note: f.message || null, rechargeInvoiceId: invoiceIdFromMessage(f.message),
+        resolvedBy: f.resolved_by || null, resolvedAt: f.resolved_at ? stripeIso(f.resolved_at) : null,
+        archived: true,
+      });
+    }
+  } catch (err) { out.ledgerError = out.ledgerError || err.message; }
 
   // The paid-through counter, so the panel renders one fetch.
   try {
@@ -11923,15 +12009,22 @@ app.get('/api/admin/payments/ledger', requireOwner, async (req, res) => {
   }
 
   out.attempts.sort((a, b) => (b.atEpoch || 0) - (a.atEpoch || 0));
+  for (const a of out.attempts.concat(out.archivedAttempts)) if (!a.currency) a.currency = 'USD';
   const sum = (rows) => rows.reduce((n, r) => n + Number(r.amountCents || 0), 0);
   const collected = out.attempts.filter(a => a.status === 'completed' || a.status === 'recharged');
   const failed = out.attempts.filter(a => a.status === 'failed');
+  // A decline that a later payment cleared is history, not money owed: it is
+  // counted here separately and never inflates the live failed total.
+  const resolvedRuns = out.archivedAttempts.filter(a => a.status === 'resolved');
   const nextTimes = out.openInvoices.map(i => i.nextAttempt).filter(Boolean);
   out.totals = {
     collectedCents: sum(collected),
     collectedCount: collected.length,
     failedCount: failed.length,
     failedCents: sum(failed),
+    resolvedCount: resolvedRuns.length,
+    resolvedCents: sum(resolvedRuns),
+    archivedCount: out.archivedAttempts.length,
     openCount: out.openInvoices.length,
     openCents: sum(out.openInvoices),
     nextAttemptEpoch: nextTimes.length ? Math.min(...nextTimes) : null,
@@ -12051,7 +12144,20 @@ app.post('/api/admin/payments/settle-invoice', express.json({ limit: '4kb' }), r
       userId: (user && user.id) || null, amountCents: payload.amountCents,
       message: `invoice ${invoice.id} marked paid out of band — ${settled.status}; Stripe retries stopped`,
     });
-    return res.json({ ...payload, ok: true, status: settled.status, paidOutOfBand: true, coverage: cover, settledAt: stripeIso(Math.floor(Date.now() / 1000)) });
+    // A settle charges no card, so it can never auto-archive a decline. The owner
+    // has just stated this invoice's money is in hand, so file that invoice's
+    // declines as an owner archive now — explicit, final, never auto-reversed
+    // (owner, 2026-12-28: "only archives if new payment is present and successful";
+    // everything else is the owner's confirm).
+    let filedDeclines = 0;
+    try {
+      const filed = paymentResolution.archiveInvoiceFailures(db, {
+        invoiceId: invoice.id, by: 'owner:settle', at: Math.floor(Date.now() / 1000),
+      });
+      filedDeclines = filed.archived || 0;
+      if (filedDeclines) console.log(`[payments] settle of ${invoice.id} filed ${filedDeclines} decline(s) under Archived as the owner's`);
+    } catch (fErr) { console.warn('[payments] filing declines after settle failed:', fErr.message); }
+    return res.json({ ...payload, ok: true, status: settled.status, paidOutOfBand: true, coverage: cover, filedDeclines, settledAt: stripeIso(Math.floor(Date.now() / 1000)) });
   } catch (err) {
     console.error('[payments] settle failed:', err.message);
     return res.status(500).json({ error: 'settle failed', detail: err.message });
@@ -12177,6 +12283,29 @@ app.post('/api/admin/payments/retry', express.json({ limit: '4kb' }), requireOwn
   }
 });
 
+// Archive a decline the resolver cannot prove — the money was collected some
+// other way. This moves NOTHING: no card is charged, no Stripe record changes,
+// the row is only taken out of the live failed list and kept under Archived.
+// Dry run unless `confirm: true` (§10, §13).
+app.post('/api/admin/payments/archive', express.json({ limit: '4kb' }), requireOwner, (req, res) => {
+  res.set('Cache-Control', 'no-store, no-cache, must-revalidate');
+  const body = req.body || {};
+  try {
+    const out = paymentResolution.archive(getDb(), {
+      id: body.attemptId || body.id,
+      confirm: body.confirm === true,
+      by: (req.user && req.user.id) ? `owner:${req.user.id}` : 'owner',
+    });
+    if (out.ok) {
+      console.log(`[payments] ${out.dryRun ? 'archive check' : 'archived decline'} ${out.attemptId}`);
+    }
+    return res.status(Number(out.status) || 200).json(out);
+  } catch (err) {
+    console.error('[payments] archive failed:', err.message);
+    return res.status(500).json({ error: 'archive failed', detail: err.message });
+  }
+});
+
 app.get('/api/admin/ip-guard', requireOwner, (req, res) => {
   res.set('Cache-Control', 'no-store, no-cache, must-revalidate');
   try {
@@ -12200,9 +12329,11 @@ app.post('/api/admin/apply-server-update', requireOwner, (req, res) => {
   try {
     const st = serverBuild.status();
     if (!st.stale) return res.json({ ok: true, applied: false, reason: 'already running the code on disk', status: st });
+    // force: the owner asked for this one, so the exit window is not re-checked
+    // for work starting under it (the idle auto-apply does re-check).
     const out = serverBuild.applyNow('owner requested from the dashboard', (msg) => {
       try { telegramBots.sendDeployStatus(msg); } catch (_) {}
-    });
+    }, { force: true });
     res.json(out);
   } catch (err) {
     res.status(500).json({ ok: false, error: err.message });
@@ -13411,13 +13542,40 @@ app.get('/api/users', requireOwner, (_req, res) => {
     byRole: {},
     byPlan: {},
     byStatus: {},
+    // Real vs house vs system. byPlan above counts every row (including the
+    // owner's own enterprise upgrades); byKind is the count that answers "how
+    // many actual customers do we have?".
+    byKind: {},
   };
   for (const u of users) {
     stats.byRole[u.role] = (stats.byRole[u.role] || 0) + 1;
     stats.byPlan[u.plan] = (stats.byPlan[u.plan] || 0) + 1;
     stats.byStatus[u.status] = (stats.byStatus[u.status] || 0) + 1;
+    const kind = houseAccounts.classify(u);
+    stats.byKind[kind] = (stats.byKind[kind] || 0) + 1;
   }
   res.json({ users, stats });
+});
+
+// ── Customers & revenue: the honest numbers ────────────────────────
+// Real / house / system split, the local payments ledger, and a read-only
+// cross-check against live Stripe charges (cached 5 minutes per process).
+// `?refresh=1` forces a fresh Stripe read; `?verify=0` skips it entirely.
+app.get('/api/admin/customers', requireOwner, async (req, res) => {
+  res.set('Cache-Control', 'no-store, no-cache, must-revalidate');
+  try {
+    let stripe = null;
+    try { stripe = getStripe(); } catch (_) { stripe = null; }
+    const out = await customerReport.report(getDb(), {
+      stripe,
+      verify: req.query.verify !== '0',
+      force: req.query.refresh === '1',
+    });
+    res.json(out);
+  } catch (err) {
+    console.error('[customers] report failed:', err.message);
+    res.status(500).json({ ok: false, error: err.message });
+  }
 });
 
 // ── Owner-only account risk dashboard and review actions ──────────
@@ -16808,6 +16966,18 @@ app.get('/api/usage/admin', requireOwner, (req, res) => {
     GROUP BY user_id`).all(dayStart, weekStart, monthStart, monthStart, monthStart, monthStart);
   const perUserMap = new Map(perUser.map((row) => [row.user_id, row]));
 
+  // Who actually paid. A paying account counts as a customer even if its
+  // address is on the house list, so a plan card never hides real revenue.
+  const paidIds = new Set();
+  try {
+    for (const p of db.prepare("SELECT DISTINCT user_id FROM payments WHERE status = 'completed' AND COALESCE(duplicate_of, '') = ''").all()) {
+      if (p.user_id) paidIds.add(String(p.user_id));
+    }
+    for (const s of db.prepare("SELECT DISTINCT user_id FROM subscriptions WHERE status IN ('active', 'trialing')").all()) {
+      if (s.user_id) paidIds.add(String(s.user_id));
+    }
+  } catch (_) { /* billing tables absent on an older DB */ }
+
   const accounts = users.map((u) => {
     const limit = effectiveCallLimit(u);
     const capped = Number.isFinite(limit);
@@ -16819,6 +16989,9 @@ app.get('/api/usage/admin', requireOwner, (req, res) => {
       plan: u.plan,
       status: u.status,
       role: u.role,
+      // Customer classification, same source as /api/admin/customers.
+      kind: houseAccounts.classify(u),
+      paid: paidIds.has(String(u.id)),
       used: u.usage_count || 0,
       limit: capped ? limit : -1,
       remaining: capped ? Math.max(0, limit - (u.usage_count || 0)) : -1,

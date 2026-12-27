@@ -59,7 +59,11 @@ import Layout from '../../layouts/Layout.astro';
     .pm-meta{font:500 11.5px/1.6 ui-monospace,monospace;color:#64748b;margin:20px 0 0;}
     .pm-meta.bad{color:#fb7185;}
     .pm-meta.good{color:#4ade80;}
-    .pm-h2{margin:30px 0 4px;font:700 13px/1.2 ui-monospace,monospace;letter-spacing:.1em;text-transform:uppercase;color:#94a3b8;}
+    .pm-h2{display:flex;align-items:baseline;flex-wrap:wrap;gap:8px 12px;margin:30px 0 4px;font:700 13px/1.2 ui-monospace,monospace;letter-spacing:.1em;text-transform:uppercase;color:#94a3b8;}
+    .pm-h2 .pm-arch-toggle{margin-left:auto;letter-spacing:0;text-transform:none;font-weight:600;}
+    .pm-row.arch{border-style:dashed;background:#0b0b12;opacity:.78;}
+    .pm-chip.res{background:#052e16;border-color:#166534;color:#86efac;}
+    .pm-chip.arch{background:#13131c;border-color:#334155;color:#94a3b8;}
     .pm-h2 em{font-style:normal;color:#64748b;letter-spacing:0;text-transform:none;font-weight:500;}
     .pm-note{margin:6px 0 0;color:#64748b;font:500 11.5px/1.6 ui-monospace,monospace;}
 
@@ -166,7 +170,10 @@ import Layout from '../../layouts/Layout.astro';
       <p class="pm-empty">Loading…</p>
     </div>
 
-    <h2 class="pm-h2">Payment attempts <em>— every charge and decline, newest first</em></h2>
+    <h2 class="pm-h2">Payment attempts <em>— every charge and decline, newest first</em>
+      <button type="button" class="pm-btn sm pm-arch-toggle" id="pm-arch-toggle" aria-pressed="false">🗄 Archived <span id="pm-arch-count">0</span></button>
+    </h2>
+    <p class="pm-note" id="pm-att-note">A decline clears itself only when a later payment for the same charge actually <b>succeeded</b> — a completed receipt or a recharge Stripe accepted — and then moves under <b>Archived</b> with the payment that cleared it. A settle or a coverage counter is not a payment: it shows as a hint and waits for your <b>🗄 Archive</b>. Nothing is ever deleted.</p>
     <div class="pm-list" id="pm-attempts" aria-live="polite">
       <p class="pm-empty">Loading…</p>
     </div>
@@ -174,12 +181,19 @@ import Layout from '../../layouts/Layout.astro';
     <p class="pm-foot">
       A decline is recorded here the moment Stripe reports it; the receipt row only appears once money
       actually moved, which is why the same charge can appear twice — once declined, once collected.
-      A row marked <code>duplicate</code> is a receipt double and is excluded from the totals.
+      The moment that second row proves the money was collected, the decline is marked
+      <code>resolved</code> and moves under <b>Archived</b> on its own: same account, same invoice or the
+      exact same amount, inside 45 days — and only when that payment actually succeeded. A settle or a
+      coverage counter moves no card, so it never files a decline by itself; it shows as a hint on the
+      row and one press of <b>Archive</b> files it as your call, which is final. A decline the matcher
+      cannot prove stays live until you press <b>Archive</b>, which moves no money. A row marked
+      <code>duplicate</code> is a receipt double and is excluded from the totals.
       <br><br>
       <b>Recharge now</b> pays the invoice Stripe already raised, with the card Stripe would use, so it is
       collected exactly once and never becomes a parallel charge. <b>Mark paid · stop retries</b> is the
       opposite: it moves no money — it tells Stripe an invoice the account has already paid for was
       collected, so its automatic retry stops and the account stays paid off until the date in the counter.
+      Settling also files that invoice's declines under <b>Archived</b> as your own archive, since no card moved.
       The charge endpoint refuses a new charge while the counter is still in the future.
       See <a href="/admin/billing">Cards &amp; renewals</a> for the subscription mirror.
     </p>
@@ -202,6 +216,10 @@ import Layout from '../../layouts/Layout.astro';
       var lastReadMs = 0;        // browser time of the last successful read
       var inflight = false;
       var busyInvoice = null;
+      var busyAttempt = null;
+      var showArchived = false;      // resolved/archived declines are behind a toggle
+      var archivedRows = [];          // filled on every read, newest archive first
+      var lastAttempts = [];          // last live rows, so the toggle re-renders without a fetch
 
       function esc(s) {
         return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) {
@@ -317,10 +335,40 @@ import Layout from '../../layouts/Layout.astro';
       function statusChip(a) {
         var cls = a.status === 'failed' ? 'bad'
           : (a.status === 'completed' || a.status === 'recharged' || a.status === 'settled') ? 'ok'
+          : a.status === 'resolved' ? 'res'
+          : a.status === 'archived' ? 'arch'
           : a.status === 'duplicate' ? 'warn' : '';
         var label = a.status === 'recharged' ? 'owner recharge'
-          : a.status === 'settled' ? 'settled — no charge' : a.status;
+          : a.status === 'settled' ? 'settled — no charge'
+          : a.status === 'resolved' ? 'resolved · paid later'
+          : a.status === 'archived' ? 'archived' : a.status;
         return '<span class="pm-chip ' + cls + '">' + esc(label) + '</span>';
+      }
+
+      // `payment:rcpt_…` / `settled:evt…:settled-out-of-band` → readable proof.
+      function proofText(a) {
+        if (!a.resolvedBy) return '';
+        var parts = String(a.resolvedBy).split(':');
+        var kind = parts.shift();
+        var id = parts.join(':');
+        var why = kind === 'payment' ? 'paid by receipt ' + id
+          : kind === 'settled' ? 'invoice settled out of band (' + id + ')'
+          : kind === 'owner-recharge' ? 'owner recharge (' + id + ')'
+          : kind === 'invoice' ? 'invoice ' + id + ' paid at Stripe'
+          : kind === 'coverage' ? 'coverage counter' : kind + ' ' + id;
+        return a.resolvedAt ? why + ' · ' + absUTC(Date.parse(a.resolvedAt)) : why;
+      }
+
+      // A settle / coverage counter that matches a live decline: not proof, so
+      // the row stays live and this says why, next to the Archive button.
+      function hintText(h) {
+        if (!h) return '';
+        var by = String(h.hintBy || '');
+        var what = by.indexOf('settled:') === 0 ? 'a settle was recorded for this invoice'
+          : by.indexOf('owner-recharge:') === 0 ? 'an owner recharge was recorded'
+          : by.indexOf('coverage:') === 0 ? 'the coverage counter says this period is paid'
+          : 'a later settlement record matches';
+        return what + ' — no succeeded payment yet · press 🗄 Archive to file it';
       }
 
       function renderOpen(list) {
@@ -372,36 +420,60 @@ import Layout from '../../layouts/Layout.astro';
         openEl.innerHTML = html;
       }
 
+      function attemptRow(a) {
+        var paid = a.status === 'completed' || a.status === 'recharged' || a.status === 'settled';
+        var cls = a.status === 'failed' ? 'fail'
+          : paid ? 'good'
+          : a.archived ? 'arch' : '';
+        var sign = a.status === 'failed' ? 'neg' : paid ? 'pos' : '';
+        var amount = money(a.amountCents, a.currency);
+        var row = '<div class="pm-row ' + cls + '">'
+          + '<div class="pm-cell pm-when"><b>' + esc(absUTC(a.atEpoch ? a.atEpoch * 1000 : 0)) + '</b>'
+          + '<em class="rel" data-at="' + (a.atEpoch || 0) + '">' + esc(rel(a.atEpoch ? a.atEpoch * 1000 : 0)) + '</em>'
+          + '<em>' + esc(absLocal(a.atEpoch ? a.atEpoch * 1000 : 0)) + ' local</em>'
+          + (a.archivedAt ? '<em>archived ' + esc(rel(Date.parse(a.archivedAt))) + '</em>' : '')
+          + '</div>'
+          + '<div class="pm-cell pm-who">' + esc(a.email || (a.userId ? 'user ' + String(a.userId).slice(0, 8) : 'unattributed'))
+          + '<small>' + esc(a.note || a.kind || '') + '</small>'
+          + '<div class="pm-chips"><span class="pm-chip plan">' + esc(a.plan || '—') + '</span>'
+          + '<span class="pm-chip">' + esc(a.method || a.source) + '</span>'
+          + (a.providerId ? '<span class="pm-chip">' + esc(String(a.providerId).slice(0, 26)) + '</span>' : '')
+          + '</div></div>'
+          + '<div class="pm-cell"><div class="pm-amt-sm ' + sign + '">' + (a.status === 'failed' ? '−' : '') + esc(amount) + '</div>'
+          + '<div class="pm-chips">' + statusChip(a) + '</div></div>'
+          + '<div class="pm-cell">';
+        if (a.status === 'failed') {
+          if (a.rechargeInvoiceId) {
+            row += '<button type="button" class="pm-btn sm pm-recharge" data-invoice="' + esc(a.rechargeInvoiceId) + '">💳 Recharge</button> ';
+          }
+          row += '<button type="button" class="pm-btn sm pm-archive" data-attempt="' + esc(a.id) + '"'
+            + ' title="Hide this decline without charging anything — use it when the money was collected another way">🗄 Archive</button>';
+          if (a.likelyResolved) row += '<div class="pm-when"><em>' + esc(hintText(a.likelyResolved)) + '</em></div>';
+        } else if (a.resolvedBy) {
+          row += '<span class="pm-when"><em>' + esc(proofText(a)) + '</em></span>';
+        } else {
+          row += '<span class="pm-when"><em>' + esc(a.kind || '') + '</em></span>';
+        }
+        row += '</div></div>';
+        return row;
+      }
+
       function renderAttempts(list) {
-        if (!list || !list.length) {
-          attEl.innerHTML = '<p class="pm-empty"><b>No payments yet.</b> Nothing has been collected and nothing has been declined on this box.</p>';
+        var live = list || [];
+        var arch = showArchived ? archivedRows : [];
+        if (!live.length && !arch.length) {
+          attEl.innerHTML = archivedRows.length
+            ? '<p class="pm-empty"><b>No live declines.</b> ' + num(archivedRows.length) + ' cleared decline' + (archivedRows.length === 1 ? '' : 's') + ' sit under Archived — nothing is owed.</p>'
+            : '<p class="pm-empty"><b>No payments yet.</b> Nothing has been collected and nothing has been declined on this box.</p>';
           return;
         }
-        var html = '';
-        list.slice(0, 60).forEach(function (a) {
-          var cls = a.status === 'failed' ? 'fail'
-            : (a.status === 'completed' || a.status === 'recharged' || a.status === 'settled') ? 'good' : '';
-          var sign = (a.status === 'failed') ? 'neg'
-            : (a.status === 'completed' || a.status === 'recharged' || a.status === 'settled') ? 'pos' : '';
-          var amount = money(a.amountCents, a.currency);
-          var row = '<div class="pm-row ' + cls + '">'
-            + '<div class="pm-cell pm-when"><b>' + esc(absUTC(a.atEpoch ? a.atEpoch * 1000 : 0)) + '</b>'
-            + '<em class="rel" data-at="' + (a.atEpoch || 0) + '">' + esc(rel(a.atEpoch ? a.atEpoch * 1000 : 0)) + '</em>'
-            + '<em>' + esc(absLocal(a.atEpoch ? a.atEpoch * 1000 : 0)) + ' local</em></div>'
-            + '<div class="pm-cell pm-who">' + esc(a.email || (a.userId ? 'user ' + String(a.userId).slice(0, 8) : 'unattributed'))
-            + '<small>' + esc(a.note || a.kind || '') + '</small>'
-            + '<div class="pm-chips"><span class="pm-chip plan">' + esc(a.plan || '—') + '</span>'
-            + '<span class="pm-chip">' + esc(a.method || a.source) + '</span>'
-            + (a.providerId ? '<span class="pm-chip">' + esc(String(a.providerId).slice(0, 26)) + '</span>' : '')
-            + '</div></div>'
-            + '<div class="pm-cell"><div class="pm-amt-sm ' + sign + '">' + (a.status === 'failed' ? '−' : '') + esc(amount) + '</div>'
-            + '<div class="pm-chips">' + statusChip(a) + '</div></div>'
-            + '<div class="pm-cell">' + (a.rechargeInvoiceId && a.status === 'failed'
-                ? '<button type="button" class="pm-btn sm pm-recharge" data-invoice="' + esc(a.rechargeInvoiceId) + '">💳 Recharge</button>'
-                : '<span class="pm-when"><em>' + esc(a.kind || '') + '</em></span>')
-            + '</div></div>';
-          html += row;
-        });
+        var html = live.slice(0, 60).map(attemptRow).join('');
+        if (showArchived) {
+          html += '<p class="pm-note" style="margin:14px 0 0">Archived declines — kept with the payment that cleared them or the owner who filed them. Never counted as owed.</p>'
+            + (arch.length
+                ? arch.slice(0, 60).map(attemptRow).join('')
+                : '<p class="pm-empty">Nothing archived yet. A resolved decline lands here automatically.</p>');
+        }
         attEl.innerHTML = html;
       }
 
@@ -410,7 +482,9 @@ import Layout from '../../layouts/Layout.astro';
         $('pm-t-collected').textContent = money(t.collectedCents, t.currency);
         $('pm-t-collected-n').textContent = num(t.collectedCount) + ' payment' + (t.collectedCount === 1 ? '' : 's') + ' recorded';
         $('pm-t-failed').textContent = num(t.failedCount);
-        $('pm-t-failed-n').textContent = t.failedCount ? money(t.failedCents, t.currency) + ' never collected' : 'no decline on record';
+        var failedNote = t.failedCount ? money(t.failedCents, t.currency) + ' never collected' : 'no decline on record';
+        if (t.resolvedCount) failedNote += ' · ' + num(t.resolvedCount) + ' resolved & archived';
+        $('pm-t-failed-n').textContent = failedNote;
         $('pm-t-open').textContent = num(t.openCount);
         $('pm-t-open-n').textContent = t.openCount ? money(t.openCents, t.currency) + ' waiting' : 'nothing waiting';
         $('pm-t-open-wrap').className = 'pm-stat' + (t.openCount ? ' warn' : ' good');
@@ -480,6 +554,10 @@ import Layout from '../../layouts/Layout.astro';
           if (!r.ok) throw new Error(d.error || ('HTTP ' + r.status));
           if (d.serverNow) skewMs = (Number(d.serverNow) * 1000) - Date.now();
           lastReadMs = Date.now();
+          archivedRows = Array.isArray(d.archivedAttempts) ? d.archivedAttempts : [];
+          lastAttempts = Array.isArray(d.attempts) ? d.attempts : [];
+          var archCount = $('pm-arch-count');
+          if (archCount) archCount.textContent = '(' + archivedRows.length + ')';
           renderCoverage(d.coverage);
           renderOpen(d.openInvoices);
           renderAttempts(d.attempts);
@@ -611,12 +689,65 @@ import Layout from '../../layouts/Layout.astro';
           if (!w.ok) { say(invoiceId, 'bad', 'Could not settle: ' + (wd.error || ('HTTP ' + w.status))); return; }
           say(invoiceId, 'ok', 'Stripe will stop retrying ' + (wd.invoiceId || invoiceId) + ' · status ' + (wd.status || 'paid')
             + ((wd.coverage && wd.coverage.paidThroughIso) ? ' · account paid through ' + wd.coverage.paidThroughIso : '')
+            + (wd.filedDeclines ? ' · ' + num(wd.filedDeclines) + ' decline' + (wd.filedDeclines === 1 ? '' : 's') + ' filed under Archived as yours' : '')
             + ' · ' + absUTC(Date.now() + skewMs));
           await load();
         } catch (e) {
           say(invoiceId, 'bad', 'Settle failed: ' + ((e && e.message) || 'unknown error'));
         } finally {
           busyInvoice = null;
+          if (btn) btn.disabled = false;
+        }
+      }
+
+      // File a decline out of the live list when the matcher cannot prove the
+      // money was collected (paid outside Stripe, cash, another merchant). No
+      // card is charged and no Stripe record changes — the dry run says so
+      // before anything moves (§10, §13).
+      async function archiveAttempt(attemptId, btn) {
+        if (!token) { metaEl.className = 'pm-meta bad'; metaEl.textContent = 'owner sign-in required'; return; }
+        if (busyAttempt) return;
+        busyAttempt = attemptId;
+        if (btn) btn.disabled = true;
+        metaEl.className = 'pm-meta';
+        metaEl.textContent = 'Checking what archiving ' + attemptId + ' would do (no charge)…';
+        try {
+          var r = await fetch('/api/admin/payments/archive', {
+            method: 'POST',
+            headers: { 'content-type': 'application/json', 'x-api-key': token },
+            cache: 'no-store',
+            body: JSON.stringify({ attemptId: attemptId })
+          });
+          if (r.status === 404) { metaEl.className = 'pm-meta bad'; metaEl.textContent = '/api/admin/payments/archive is not on the running server yet (restart pending, §45)'; return; }
+          var d = await r.json().catch(function () { return {}; });
+          if (!r.ok) { metaEl.className = 'pm-meta bad'; metaEl.textContent = d.error || ('HTTP ' + r.status); return; }
+          var go = window.confirm(
+            'Archive this decline?\n\n'
+            + 'Attempt: ' + attemptId + '\n'
+            + 'Account: ' + (d.email || d.userId || 'unknown') + '\n'
+            + 'Amount: ' + money(d.amountCents, d.currency) + '\n'
+            + (d.alreadyResolved ? 'Already resolved by: ' + d.resolvedBy + '\n' : '')
+            + (d.hint ? 'A matching record exists but no payment succeeded: ' + d.hint.hintBy + '\n' : '')
+            + '\nThis does NOT charge a card and does not change anything in Stripe. '
+            + 'It only moves the decline out of the live list and into Archived, where it stays readable. Continue?'
+          );
+          if (!go) { metaEl.className = 'pm-meta'; metaEl.textContent = 'Nothing changed — you cancelled.'; return; }
+          var w = await fetch('/api/admin/payments/archive', {
+            method: 'POST',
+            headers: { 'content-type': 'application/json', 'x-api-key': token },
+            cache: 'no-store',
+            body: JSON.stringify({ attemptId: attemptId, confirm: true })
+          });
+          var wd = await w.json().catch(function () { return {}; });
+          if (!w.ok) { metaEl.className = 'pm-meta bad'; metaEl.textContent = 'Could not archive: ' + (wd.error || ('HTTP ' + w.status)); return; }
+          metaEl.className = 'pm-meta good';
+          metaEl.textContent = 'Archived ' + (wd.attemptId || attemptId) + ' · ' + absUTC(Date.now() + skewMs) + ' · no charge, no Stripe change';
+          await load();
+        } catch (e) {
+          metaEl.className = 'pm-meta bad';
+          metaEl.textContent = 'Archive failed: ' + ((e && e.message) || 'unknown error');
+        } finally {
+          busyAttempt = null;
           if (btn) btn.disabled = false;
         }
       }
@@ -631,10 +762,24 @@ import Layout from '../../layouts/Layout.astro';
           if (sid) settle(sid, settleBtn);
           return;
         }
+        var archBtn = target.closest('.pm-archive');
+        if (archBtn) {
+          var aid = archBtn.getAttribute('data-attempt');
+          if (aid) archiveAttempt(aid, archBtn);
+          return;
+        }
         var btn = target.closest('.pm-recharge');
         if (!btn) return;
         var id = btn.getAttribute('data-invoice');
         if (id) recharge(id, btn);
+      });
+
+      var archToggle = $('pm-arch-toggle');
+      if (archToggle) archToggle.addEventListener('click', function () {
+        showArchived = !showArchived;
+        archToggle.setAttribute('aria-pressed', showArchived ? 'true' : 'false');
+        archToggle.className = 'pm-btn sm pm-arch-toggle' + (showArchived ? ' primary' : '');
+        renderAttempts(lastAttempts);
       });
 
       $('pm-refresh').addEventListener('click', load);

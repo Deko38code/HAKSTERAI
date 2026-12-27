@@ -2983,7 +2983,7 @@ async function generateImage({ provider = 'openai', model = 'dall-e-3', prompt, 
 }
 
 // ── Image analysis (vision) ────────────────────────────────────────
-async function analyzeImage({ provider, model, prompt, imageBase64, imageUrl, mimeType = 'image/png' }) {
+async function analyzeImage({ provider, model, prompt, imageBase64, imageUrl, mimeType = 'image/png', maxTokens = 1024 }) {
   const cfg = PROVIDERS[provider];
   if (!cfg) throw new Error(`Unknown provider: ${provider}`);
   model = model || cfg.defaultModel;
@@ -3755,6 +3755,63 @@ const AGENT_TOOLS = [
           },
         },
         required: ['args'],
+      },
+    },
+  },
+  {
+    type: 'function',
+    function: {
+      name: 'cua_doctor',
+      description: 'Check whether real-time computer use (FlashCUA) can run on this machine: vendored source, python runtime, private display target, relay server and vision policy. Call this first on an unfamiliar machine, or when a cua_* tool fails.',
+      parameters: { type: 'object', properties: {}, required: [] },
+    },
+  },
+  {
+    type: 'function',
+    function: {
+      name: 'cua_look',
+      description: 'Screenshot the computer-use display (a private Xvfb/Xephyr desktop by default) and return its geometry, pointer position and the PNG path. Uses FlashCUA\'s real screen capture (live/desk.py), not a headless browser.',
+      parameters: {
+        type: 'object',
+        properties: {
+          size: { type: 'string', description: 'WxH sent to the model, both multiples of 32 (default 1280x736)' },
+          save_path: { type: 'string', description: 'Write the PNG here instead of a temp file' },
+        },
+        required: [],
+      },
+    },
+  },
+  {
+    type: 'function',
+    function: {
+      name: 'cua_act',
+      description: 'Carry out one FlashCUA RIL program on the computer-use display: click!511,413, type!"hello", key!ctrl,c, scroll!-3,500,500, drag!x1,y1,x2,y2, move!x,y, keydown!/keyup!. Coordinates are pixels of the size used with cua_look. Returns per-step ok/error and where the pointer ended up. One event per program is the RIL contract; join several with > only when they belong together.',
+      parameters: {
+        type: 'object',
+        properties: {
+          program: { type: 'string', description: 'RIL program; bare (click!511,413) or wrapped in « »' },
+          size: { type: 'string', description: 'WxH the coordinates refer to (default 1280x736)' },
+        },
+        required: ['program'],
+      },
+    },
+  },
+  {
+    type: 'function',
+    function: {
+      name: 'cua_run',
+      description: 'Run the whole real-time computer-use loop: screenshot, vision model picks one RIL action, execute it, screenshot again, until the model answers done! or fail!. Use it for tasks that need a real desktop or GUI window rather than a headless page. Returns the final sentence, every action taken, and the elapsed time.',
+      parameters: {
+        type: 'object',
+        properties: {
+          instruction: { type: 'string', description: 'What to do on the screen, in plain words' },
+          max_steps: { type: 'number', description: 'Action budget (default 12, hard cap 40)' },
+          timeout_s: { type: 'number', description: 'Wall-clock budget in seconds (default 180)' },
+          size: { type: 'string', description: 'WxH, both multiples of 32' },
+          provider: { type: 'string', description: 'Vision lane override: gemini-flash, gemini, openai, anthropic, openrouter' },
+          model: { type: 'string', description: 'Model override for that lane' },
+        },
+        required: ['instruction'],
       },
     },
   },
@@ -4750,6 +4807,56 @@ async function executeAgentTool(name, args, cwd, provider, model, onStream, allo
           return `stripe ${argv.join(' ')} · ${out.ms || 0}ms · ${out.ok ? 'ok' : 'failed'}\n${String(body).slice(0, 12000)}`;
         } catch (err) {
           return `stripe_cli error: ${err.message}`;
+        }
+      }
+      case 'cua_doctor': {
+        const cua = require('./agent/flashcua-bridge');
+        const doc = await cua.doctor();
+        return [
+          `flashcua mode: ${doc.mode}`,
+          `config: ${doc.config}`,
+          ...doc.checks.map(c => `${c.ok ? 'PASS' : 'FAIL'}  ${c.name} — ${c.detail}${c.fix ? `\n         fix: ${c.fix}` : ''}`),
+        ].join('\n');
+      }
+      case 'cua_look': {
+        const cua = require('./agent/flashcua-bridge');
+        try {
+          const shot = await cua.look({ size: args.size, out: args.save_path });
+          return `display ${shot.display} · screen ${shot.screen?.join('x')} · sent ${shot.size?.join('x')} · pointer ${shot.pointer?.join(',')} · ${shot.ms} ms\npng: ${shot.png} (${shot.bytes} bytes)`;
+        } catch (err) {
+          return `cua_look failed: ${err.message}`;
+        }
+      }
+      case 'cua_act': {
+        const cua = require('./agent/flashcua-bridge');
+        try {
+          const res = await cua.act({ program: args.program, size: args.size });
+          const steps = (res.steps || []).map((s, i) => `  ${i + 1}. ${s.ok ? 'ok' : 'REFUSED'}${s.error ? ' — ' + s.error : ''}${s.ms ? ` (${s.ms} ms)` : ''}`).join('\n');
+          return `${res.ok ? 'carried out' : 'not carried out'} on ${res.display} · pointer ${res.pointer?.join(',')}\n${steps}${res.notes ? `\nnotes: ${res.notes}` : ''}`;
+        } catch (err) {
+          return `cua_act failed: ${err.message}`;
+        }
+      }
+      case 'cua_run': {
+        const cua = require('./agent/flashcua-bridge');
+        try {
+          const r = await cua.run({
+            instruction: args.instruction,
+            maxSteps: args.max_steps,
+            timeoutMs: args.timeout_s ? Number(args.timeout_s) * 1000 : undefined,
+            size: args.size,
+            provider: args.provider,
+            model: args.model,
+          });
+          const list = (r.actions || []).map(a => `  ${a.step}. ${a.ok ? 'ok' : 'refused'} ${a.program}${a.error ? ' — ' + a.error : ''}`).join('\n');
+          return [
+            `${r.status}${r.text ? ` — ${r.text}` : ''}`,
+            `${r.steps} step(s) · ${r.seconds}s · policy ${r.provider}${r.model ? '/' + r.model : ''} · ${r.size}`,
+            list,
+            r.runDir ? `frames: ${r.runDir}` : '',
+          ].filter(Boolean).join('\n');
+        } catch (err) {
+          return `cua_run failed: ${err.message}`;
         }
       }
       case 'exec_shell': {

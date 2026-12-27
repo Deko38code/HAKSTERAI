@@ -31,15 +31,20 @@
  */
 
 // Kept in step with BUILTIN_OWNER_EMAILS in server/src/index.js, plus the other
-// addresses the owner confirmed as his on 2026-11-16 (dekoneedo@gmail.com,
-// kalilinuxneed@gmail.com).
+// addresses the owner confirmed as his on 2026-11-16 (dekoneedo@gmail.com).
+//
+// 2026-12-27 (owner): kalilinuxneed@gmail.com was REMOVED from this list. It is
+// not a house account — it is the first paying customer (lite plan, two settled
+// live Stripe charges). Listing it as "house" made the admin dashboard report
+// zero real customers and misclassify real revenue. Removing it changes only
+// the label; the account row, its plan, its payments and its subscription are
+// untouched. Re-add it only if the owner says that address is his own again.
 const BUILTIN_HOUSE_EMAILS = [
   'dekekenneth840@gmail.com',
   'dekoneed@gmail.com',
   'dekeneed@yahoo.com',
   'savannahscott899@gmail.com',
   'dekoneedo@gmail.com',
-  'kalilinuxneed@gmail.com',
 ];
 
 // Service/platform addresses. Never customers, never house upgrades.
@@ -143,6 +148,7 @@ function realSignupSummary(db) {
     houseCount: house.length,
     systemCount: 0,
     realCount: 0,
+    payingCount: 0,
     telegramCount: 0,
     first: null,
     milestone: null,
@@ -180,6 +186,10 @@ function realSignupSummary(db) {
       houseCount: house.length,
       systemCount,
       realCount: real.length,
+      // Real customers who have actually paid (completed payment or live
+      // subscription). A free signup is still a real customer; this number is
+      // the subset that produces revenue.
+      payingCount: real.filter((r) => paid.has(String(r.id))).length,
       telegramCount,
       first: first ? { email: norm(first.email) || null, username: first.username || null, at: first.created_at || null } : null,
       milestone: getState(db, 'first_real_signup'),

@@ -1,0 +1,6 @@
+# Python 3.12, Linux x86-64. For live/local.sh and the Linux client. No PyTorch or vLLM.
+numpy==2.3.5
+pillow==13.0.0
+aiohttp==3.14.5
+python-xlib==0.33
+mss==10.2.0

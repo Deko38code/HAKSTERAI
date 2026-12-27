@@ -19,10 +19,25 @@
  *    has been streaming for a quiet window) and then exits cleanly, letting
  *    pm2's autorestart bring it back on the new code.
  *
+ * 2026-12-27 (owner): "fix our server not update while any cli is active, only
+ * on start up". The 2026-11-24 gate held a queued build for as long as ANY CLI
+ * was attached, and the TUI polls /api/tui/status every 3 s — so one terminal
+ * left open overnight meant server code only ever applied at the next start.
+ * The hold is now on the WORK, not on the presence of a session:
+ *
+ *  - a turn is counted from its first byte (TURN_PATHS below), so a restart can
+ *    never land inside the opening seconds of /api/agent/run, which the old
+ *    LONG_REQUEST_MS delay left exposed. A turn that has already produced
+ *    output cannot be replayed by the CLI (useAgentStream.js resends only a turn
+ *    that produced nothing), so this is the line that must never be crossed;
+ *  - a poll is not work. A refused poll is already handled client-side as
+ *    "server went away — reconnecting" (useAgentStream.js waitForServer), so an
+ *    idle CLI attached to the box no longer blocks it from picking up new code.
+ *
  * Safety rails, deliberately conservative:
  *  - never within the first 90 s after boot;
  *  - never while any long-lived request (SSE/CLI/chat stream) is open;
- *  - never while a CLI session is attached (it polls /api/tui/status every 3 s);
+ *  - never while an agent turn is in flight, counted from its first byte;
  *  - never until a full quiet window has passed since the last one closed;
  *  - one attempt only per process, and every attempt is logged and announced;
  *  - a manual owner route can apply it immediately when the operator asks.
@@ -40,11 +55,25 @@ const STAMP_TTL_MS = 5000;
 const LONG_REQUEST_MS = 5000;   // a request open this long is live work
 const QUIET_MS = 60000;         // idle this long before we apply
 const MIN_UPTIME_MS = 90000;    // never apply in the first 90 s
-// 2026-11-24 (owner): "no restart" while a CLI session is attached. The TUI
-// polls /api/tui/status every 3 s. A poll within this window means a live CLI
-// session, so the auto-apply holds instead of bouncing the process out from
-// under it. The explicit owner route (applyNow) still applies on request.
+// Kept for reporting only: the activity strip counts "active CLI" sessions from
+// the same window, and /api/version shows `cliAttached`. Since 2026-12-27 an
+// attached CLI no longer holds an apply — a live TURN does (TURN_PATHS).
 const CLI_ATTACH_MS = 25000;    // a CLI tab is attached if seen this recently
+
+// The endpoints that carry a real agent turn. Counted from the moment the
+// request arrives, not after LONG_REQUEST_MS: a turn that has already printed
+// output cannot be replayed by the client, so the opening seconds must count as
+// live work. Paths are matched exactly (plus a query string); a prefix check
+// would sweep in every /api/agent/* status route, and those are not work.
+const TURN_PATHS = [
+  '/api/agent/run',
+  '/api/chat',
+  '/api/chat/stream',
+  '/api/generate',
+  '/api/media/run',
+  '/api/provider/v1/chat/completions',
+  '/v1/chat/completions',
+];
 const TICK_MS = 15000;
 const EXIT_DELAY_MS = 1500;
 
@@ -59,6 +88,8 @@ let stampCache = { at: 0, stamp: null, files: [] };
 let inflight = 0;
 let longLived = 0;
 let lastLongEnd = Date.now();
+let turnsActive = 0;
+let lastTurnEnd = Date.now();
 let lastCliSeen = 0;
 let applying = false;
 let lastApply = null;
@@ -135,6 +166,7 @@ function status() {
     longLived,
     secondsSinceLongRequest: Math.max(0, Math.round((Date.now() - lastLongEnd) / 1000)),
     cliAttached: cliAttached(),
+    turnsActive,
     secondsSinceCliSeen: lastCliSeen ? Math.max(0, Math.round((Date.now() - lastCliSeen) / 1000)) : null,
     holdReason: holdReason(),
     idle: isIdle(),
@@ -156,22 +188,39 @@ function cliAttached() {
   return lastCliSeen > 0 && (Date.now() - lastCliSeen) < CLI_ATTACH_MS;
 }
 
+/** Whether a request path carries a real agent turn (see TURN_PATHS). */
+function isTurnPath(p) {
+  const s = String(p || '');
+  for (const t of TURN_PATHS) {
+    if (s === t || s.startsWith(t + '?')) return true;
+  }
+  return false;
+}
+
+/** When the last piece of live work finished — a stream or a turn, whichever is later. */
+function lastWorkEnd() {
+  return Math.max(lastLongEnd, lastTurnEnd);
+}
+
 /** Why an apply is being held, for the status payload and the log. */
 function holdReason() {
+  if (turnsActive > 0) return 'agent turn in progress';
   if (longLived > 0) return 'live request open';
   if (Date.now() - BOOT.at < MIN_UPTIME_MS) return 'booting';
-  if (cliAttached()) return 'CLI session attached';
-  if (Date.now() - lastLongEnd < QUIET_MS) return 'quiet window';
+  if (Date.now() - lastWorkEnd() < QUIET_MS) return 'quiet window';
   return null;
 }
 
 function isIdle() {
+  // An agent turn is live work whatever it has printed so far: a restart here
+  // would cut a turn the CLI cannot replay. This is the hold that matters.
+  if (turnsActive > 0) return false;
   if (longLived > 0) return false;
   if (Date.now() - BOOT.at < MIN_UPTIME_MS) return false;
-  // Never bounce the process while a CLI session is attached: a restart drops
-  // its stream. It applies in the first quiet window after the CLI detaches.
-  if (cliAttached()) return false;
-  return Date.now() - lastLongEnd >= QUIET_MS;
+  // An attached but idle CLI is not work (2026-12-27): it polls, its poll
+  // survives a restart, and holding for it meant nothing ever applied while a
+  // terminal was open.
+  return Date.now() - lastWorkEnd() >= QUIET_MS;
 }
 
 /**
@@ -184,8 +233,19 @@ function track() {
     // work. Counting it as long-lived would keep `idle` false for as long as
     // any browser tab is open, and updates would never apply in the background.
     if (req.path === '/api/applet/stream' || req.path === '/api/applet/status') return next();
+    // Same reasoning for the workspace file watcher (/api/workspace/<id>/watch):
+    // a dashboard tab holds it open for as long as the tab exists, so counting it
+    // as live work meant an open tab alone kept server code from ever applying
+    // (found 2026-12-27 while fixing the CLI-attach gate). It watches files; it
+    // has no output to lose, and the client re-opens it when it reconnects.
+    if (/^\/api\/workspace\/[^/]+\/watch$/.test(req.path)) return next();
     inflight++;
+    // A turn counts from its first byte. LONG_REQUEST_MS below still classifies
+    // any other slow stream as live work, but a turn never waits for it.
+    const isTurn = isTurnPath(req.path);
+    if (isTurn) turnsActive++;
     let marked = false;
+    let settled = false;   // close and finish can both fire; count each request once
     const markTimer = setTimeout(() => {
       if (!res.writableEnded) {
         marked = true;
@@ -194,12 +254,18 @@ function track() {
     }, LONG_REQUEST_MS);
     if (markTimer.unref) markTimer.unref();
     const done = () => {
+      if (settled) return;
+      settled = true;
       clearTimeout(markTimer);
       inflight = Math.max(0, inflight - 1);
       if (marked) {
         marked = false;
         longLived = Math.max(0, longLived - 1);
         lastLongEnd = Date.now();
+      }
+      if (isTurn) {
+        turnsActive = Math.max(0, turnsActive - 1);
+        lastTurnEnd = Date.now();
       }
     };
     res.on('close', done);
@@ -215,7 +281,7 @@ function supervised() {
   return !!(process.env.pm_id || process.env.PM2_HOME || process.env.pm_exec_path);
 }
 
-function applyNow(reason, notify) {
+function applyNow(reason, notify, opts = {}) {
   if (applying) return { ok: false, reason: 'already applying' };
   if (!supervised()) return { ok: false, reason: 'not running under pm2 — restart it manually to pick up server changes' };
   applying = true;
@@ -230,6 +296,19 @@ function applyNow(reason, notify) {
   }
   setTimeout(() => {
     try {
+      // Last look before leaving. A turn can arrive inside this delay window,
+      // and a turn cut here has no second chance on the client (it only resends
+      // a turn that produced nothing). The auto-apply stands down and the next
+      // tick tries again; an explicit owner apply (opts.force) still goes.
+      if (!opts.force) {
+        const live = status();
+        if (live.turnsActive > 0 || live.longLived > 0) {
+          applying = false;
+          lastApply = { at: new Date().toISOString(), reason, cancelled: live.holdReason || 'work started' };
+          console.log('[server-build] apply cancelled — ' + (live.holdReason || 'live work') + ' started inside the exit window');
+          return;
+        }
+      }
       // Mark this exit as owned before leaving, exactly as the graceful SIGINT
       // path does — a deploy must never be read back as a crash by the
       // watchdog (§45.5, §50). Lazy require so this module keeps no load-time
@@ -268,5 +347,6 @@ module.exports = {
   applyNow,
   startAutoApply,
   BOOT,
-  _constants: { LONG_REQUEST_MS, QUIET_MS, MIN_UPTIME_MS, CLI_ATTACH_MS, TICK_MS },
+  isTurnPath,
+  _constants: { LONG_REQUEST_MS, QUIET_MS, MIN_UPTIME_MS, CLI_ATTACH_MS, TICK_MS, TURN_PATHS },
 };

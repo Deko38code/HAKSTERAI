@@ -17,6 +17,10 @@
   "related_applications": [
     { "platform": "webapp", "url": "https://haksterai.com/manifest.webmanifest" }
   ],
+  "screenshots": [
+    { "src": "/screenshots/install-narrow.jpg", "sizes": "1080x1920", "type": "image/jpeg", "form_factor": "narrow", "label": "HaksterAI home — sign in and start a task" },
+    { "src": "/screenshots/install-wide.jpg", "sizes": "1920x1080", "type": "image/jpeg", "form_factor": "wide", "label": "HaksterAI — the agentic CLI for developers" }
+  ],
   "icons": [
     { "src": "/icons/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
     { "src": "/icons/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },

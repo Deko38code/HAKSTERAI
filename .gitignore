@@ -99,3 +99,7 @@ outputs/winner-watch-*.md
 
 # Generated images written by the app's image tools, not source.
 /outputs/images/
+
+# Vendored FlashCUA: python venv and the screenshots each CUA run writes.
+/vendor/flashcua/.venv/
+/outputs/cua-runs/

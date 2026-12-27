@@ -210,12 +210,25 @@
         }
         hide();
       };
+      // Owner (2026-12-27): on Android the system install sheet stays on screen while the user
+      // decides. The old 2.5 s timer fired regardless, so a slow tap stacked our own "use the
+      // browser menu" card behind an install prompt that was already working, and a successful
+      // install left that card sitting there. Fall back only when no dialog ever appeared; once
+      // prompt() resolves, userChoice (or appinstalled) owns the outcome.
+      var promptShown = false;
       try {
         var p = evt.prompt();
-        if (p && p.then) p.then(function () {}, function () { if (!answered) { answered = true; manualFallback(); } });
+        if (p && p.then) p.then(
+          function () { promptShown = true; hide(); },   // the sheet owns the screen now
+          function () { if (!answered) { answered = true; manualFallback(); } }
+        );
       } catch (err) { answered = true; manualFallback(); return; }
       if (evt.userChoice && evt.userChoice.then) evt.userChoice.then(done, function () { if (!answered) { answered = true; manualFallback(); } });
-      setTimeout(function () { if (!answered) { answered = true; manualFallback(); } }, 2500);
+      // No dialog ever appeared: say what to click instead of leaving the click dead.
+      setTimeout(function () { if (!answered && !promptShown) { answered = true; manualFallback(); } }, 2500);
+      // Dialog shown but never answered (swiped away on Android): close quietly instead of
+      // leaving the card pinned under a sheet the user already dismissed.
+      setTimeout(function () { if (!answered) { answered = true; hide(); } }, 60000);
     });
   }
 

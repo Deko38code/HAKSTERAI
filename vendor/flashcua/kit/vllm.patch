@@ -1,0 +1,3078 @@
+diff --git a/vllm/entrypoints/launchers/api_server/entry.py b/vllm/entrypoints/launchers/api_server/entry.py
+index d84937f7e68e6b7d755828469b3c716d5304f8ff..c229b2bd4e01a29cd60c0be4fbb37b2c30a0871f 100644
+--- a/vllm/entrypoints/launchers/api_server/entry.py
++++ b/vllm/entrypoints/launchers/api_server/entry.py
+@@ -191,6 +191,14 @@ async def run_server_worker(
+         args,
+         client_config=client_config,
+     ) as engine_client:
++        # Optional shorter GIL switch interval for the API server process
++        # only (set after the engine process exists). The default 5 ms lets
++        # a pure-Python worker (e.g. the chat-template render) keep the
++        # event loop and the decode threads waiting for that long.
++        if switch_ms := os.environ.get("VLLM_API_GIL_SWITCH_INTERVAL_MS"):
++            import sys
++
++            sys.setswitchinterval(float(switch_ms) / 1e3)
+         shutdown_task = await build_and_serve(
+             engine_client, listen_address, sock, args, peer_loads, **uvicorn_kwargs
+         )
+diff --git a/vllm/entrypoints/openai/chat_completion/api_router.py b/vllm/entrypoints/openai/chat_completion/api_router.py
+index 0997e8d6347ee34f42dcba65e9bb1395f776a317..e471723f6375680e95568d0023db4b659649768b 100644
+--- a/vllm/entrypoints/openai/chat_completion/api_router.py
++++ b/vllm/entrypoints/openai/chat_completion/api_router.py
+@@ -7,6 +7,7 @@ from http import HTTPStatus
+ from fastapi import APIRouter, Depends, FastAPI, Request
+ from fastapi.responses import JSONResponse, StreamingResponse
+ 
++from vllm import rtprof
+ from vllm.entrypoints.openai.chat_completion.batch_serving import OpenAIServingChatBatch
+ from vllm.entrypoints.openai.chat_completion.protocol import (
+     BatchChatCompletionRequest,
+@@ -17,6 +18,7 @@ from vllm.entrypoints.openai.chat_completion.protocol import (
+ from vllm.entrypoints.openai.chat_completion.serving import OpenAIServingChat
+ from vllm.entrypoints.serve.engine.protocol import ErrorResponse
+ from vllm.entrypoints.serve.utils.api_utils import (
++    OrjsonRoute,
+     json_or_sse_responses,
+     load_aware_call,
+     validate_json_request,
+@@ -28,7 +30,7 @@ from vllm.logger import init_logger
+ 
+ logger = init_logger(__name__)
+ 
+-router = APIRouter()
++router = APIRouter(route_class=OrjsonRoute)
+ ENDPOINT_LOAD_METRICS_FORMAT_HEADER_LABEL = "endpoint-load-metrics-format"
+ 
+ 
+@@ -57,6 +59,14 @@ def batch_chat(request: Request) -> OpenAIServingChatBatch | None:
+ @with_cancellation
+ @load_aware_call
+ async def create_chat_completion(request: ChatCompletionRequest, raw_request: Request):
++    if rtprof.ENABLED:
++        _t = rtprof.now()
++        rtprof.record(
++            "api.json_parse_validate",
++            raw_request.scope.get("rtprof_body_end", _t),
++            _t,
++            nmsg=len(request.messages),
++        )
+     metrics_header_format = raw_request.headers.get(
+         ENDPOINT_LOAD_METRICS_FORMAT_HEADER_LABEL, ""
+     )
+diff --git a/vllm/entrypoints/openai/chat_completion/serving.py b/vllm/entrypoints/openai/chat_completion/serving.py
+index 509bbf561cea39f1755c890bc91a0d67d146179a..d24ec1abebdd084e3a86417796bde5ec4d36d822 100644
+--- a/vllm/entrypoints/openai/chat_completion/serving.py
++++ b/vllm/entrypoints/openai/chat_completion/serving.py
+@@ -11,6 +11,7 @@ from typing import Any, Final, cast
+ 
+ from fastapi import Request
+ 
++from vllm import rtprof
+ from vllm.engine.protocol import EngineClient
+ from vllm.entrypoints.generate.base.protocol import (
+     DeltaMessage,
+@@ -325,9 +326,11 @@ class OpenAIServingChat(GenerateBaseServing):
+         parser: Parser | None = None
+         if self.parser_cls is not None:
+             parser = self._make_parser(request, tokenizer, chat_template_kwargs)
+-        result = await self.render_chat_request(request)
++        with rtprof.span("api.render_chat"):
++            result = await self.render_chat_request(request)
+         if isinstance(result, ErrorResponse):
+             return result
++        _rt_span = rtprof.span("api.pre_generate").begin()
+ 
+         conversation, engine_inputs = result
+ 
+@@ -407,6 +410,18 @@ class OpenAIServingChat(GenerateBaseServing):
+                     priority=self._get_priority(request, raw_request),
+                 )
+             else:
++                _rt_span.meta["rid"] = sub_request_id
++                if rtprof.ENABLED:
++                    # Fingerprint of what reaches the engine, to check that
++                    # ingress changes leave the prompt untouched.
++                    import zlib
++
++                    _ids = engine_input.get("prompt_token_ids") or ()
++                    _rt_span.meta["ntok"] = len(_ids)
++                    from array import array
++
++                    _rt_span.meta["ids_crc"] = zlib.crc32(array("I", _ids).tobytes())
++                _rt_span.end()
+                 generator = self.engine_client.generate(
+                     engine_input,
+                     sampling_params,
+@@ -505,12 +520,14 @@ class OpenAIServingChat(GenerateBaseServing):
+                 chat_template_kwargs=chat_template_kwargs,
+                 mm_token_counts=mm_token_counts,
+             ):
++                _rt = rtprof.span("api.sse_json_dump").begin()
+                 if isinstance(chunk, ErrorResponse):
+                     data = chunk.model_dump_json()
+                 else:
+                     data = chunk.model_dump_json(
+                         exclude_unset=True, exclude_none=not chunk.choices
+                     )
++                _rt.end()
+                 yield f"data: {data}\n\n"
+         except Exception as e:
+             logger.exception("Error serializing chat completion stream.")
+diff --git a/vllm/entrypoints/serve/middleware/register.py b/vllm/entrypoints/serve/middleware/register.py
+index 3b132ce0886dcacfdef241ec0e1b15f41090eba8..a74660fb5f82ba7413aa7183617f768b3108b547 100644
+--- a/vllm/entrypoints/serve/middleware/register.py
++++ b/vllm/entrypoints/serve/middleware/register.py
+@@ -7,6 +7,7 @@ from argparse import Namespace
+ from fastapi import FastAPI
+ from starlette.middleware.cors import CORSMiddleware
+ 
++from vllm import rtprof
+ from vllm import envs
+ from vllm.logger import init_logger
+ from vllm.tasks import SupportedTask
+@@ -16,6 +17,40 @@ from .log_response import log_response
+ logger = init_logger(__name__)
+ 
+ 
++class _RtProfMiddleware:
++    """Pure ASGI middleware timing body receive and each response chunk."""
++
++    def __init__(self, app):
++        self.app = app
++
++    async def __call__(self, scope, receive, send):
++        if scope["type"] != "http" or "completions" not in scope.get("path", ""):
++            return await self.app(scope, receive, send)
++        t_start = rtprof.now()
++        nbytes = 0
++
++        async def recv():
++            nonlocal nbytes
++            msg = await receive()
++            if msg["type"] == "http.request":
++                nbytes += len(msg.get("body", b""))
++                if not msg.get("more_body"):
++                    t = rtprof.now()
++                    scope["rtprof_body_end"] = t
++                    rtprof.record("api.http_recv_body", t_start, t, nbytes=nbytes)
++            return msg
++
++        async def snd(msg):
++            t0 = rtprof.now()
++            await send(msg)
++            if msg["type"] == "http.response.body" and msg.get("body"):
++                rtprof.record(
++                    "api.http_send_chunk", t0, rtprof.now(), nbytes=len(msg["body"])
++                )
++
++        await self.app(scope, recv, snd)
++
++
+ def init_entrypoints_middleware(
+     args: Namespace,
+     app: FastAPI,
+@@ -62,6 +97,10 @@ def init_entrypoints_middleware(
+         )
+         app.middleware("http")(log_response)
+ 
++    if rtprof.ENABLED:
++        rtprof.set_proc("api")
++        app.add_middleware(_RtProfMiddleware)
++
+     for middleware in args.middleware:
+         module_path, object_name = middleware.rsplit(".", 1)
+         imported = getattr(importlib.import_module(module_path), object_name)
+diff --git a/vllm/entrypoints/serve/utils/api_utils.py b/vllm/entrypoints/serve/utils/api_utils.py
+index 5afc9ab4045f60058bb63b8b66f7d9e09350d9c4..1f2eaf3aa0339c0dcb3cebea961dacae9e111274 100644
+--- a/vllm/entrypoints/serve/utils/api_utils.py
++++ b/vllm/entrypoints/serve/utils/api_utils.py
+@@ -3,6 +3,7 @@
+ 
+ import asyncio
+ import functools
++import json
+ from collections.abc import Sequence
+ from http import HTTPStatus
+ from typing import Any
+@@ -11,6 +12,7 @@ import orjson
+ from fastapi import Request
+ from fastapi.exceptions import RequestValidationError
+ from fastapi.responses import JSONResponse, Response
++from fastapi.routing import APIRoute
+ from pydantic import BaseModel
+ from starlette.background import BackgroundTask, BackgroundTasks
+ 
+@@ -18,6 +20,11 @@ from vllm.entrypoints.generate.base.protocol import StreamOptions
+ from vllm.entrypoints.openai.models.protocol import LoRAModulePath
+ from vllm.entrypoints.serve.engine.protocol import ErrorResponse
+ from vllm.logger import init_logger
++from vllm.multimodal.media.image import (
++    RAW_RGB_MEDIA_TYPE,
++    discard_raw_blobs,
++    register_raw_blob,
++)
+ from vllm.platforms import current_platform
+ 
+ logger = init_logger(__name__)
+@@ -313,3 +320,72 @@ async def validate_json_request(raw_request: Request):
+         raise RequestValidationError(
+             errors=["Unsupported Media Type: Only 'application/json' is allowed"]
+         )
++
++
++_RAW_URL_PREFIX = b'"data:' + RAW_RGB_MEDIA_TYPE.encode() + b";"
++
++
++class _OrjsonRequest(Request):
++    """Request whose JSON body is parsed with orjson.
++
++    About 3x faster than the stdlib parser on bodies dominated by long
++    base64 strings (image frames). Anything orjson rejects (NaN literals,
++    integers beyond 64 bits, lone surrogates) falls back to the stdlib
++    parser, so accepted inputs and errors are unchanged.
++    """
++
++    async def json(self):
++        if not hasattr(self, "_json"):
++            body = await self.body()
++            if _RAW_URL_PREFIX in body:
++                body = self._lift_raw_images(body)
++            try:
++                self._json = orjson.loads(body)
++            except orjson.JSONDecodeError:
++                self._json = json.loads(body)
++        return self._json
++
++    def _lift_raw_images(self, body: bytes) -> bytes:
++        """Replace each raw-pixel data URL's payload with a short token.
++
++        The payload (megabytes of base64 for one full-HD frame) stays where
++        it is in the body buffer and is handed to the image loader by
++        reference, instead of being parsed into a JSON string, validated
++        and copied. Anything unexpected leaves the body untouched.
++        """
++        view = memoryview(body)
++        pieces: list[bytes] = []
++        tokens: list[str] = []
++        pos = 0
++        while True:
++            start = body.find(_RAW_URL_PREFIX, pos)
++            if start < 0:
++                break
++            marker = body.find(b";base64,", start, start + 256)
++            end = body.find(b'"', marker + 8) if marker >= 0 else -1
++            if marker < 0 or end < 0 or b"\\" in body[start:marker]:
++                discard_raw_blobs(tokens)
++                return body
++            token = register_raw_blob(view[marker + 8 : end])
++            tokens.append(token)
++            pieces += [body[pos:marker], b";blob,", token.encode()]
++            pos = end
++        pieces.append(body[pos:])
++        self._raw_blob_tokens = tokens
++        return b"".join(pieces)
++
++
++class OrjsonRoute(APIRoute):
++    def get_route_handler(self):
++        handler = super().get_route_handler()
++
++        async def orjson_handler(request: Request):
++            request = _OrjsonRequest(request.scope, request.receive)
++            try:
++                return await handler(request)
++            finally:
++                # Media is loaded before the handler returns its response;
++                # drop any lifted payload that was never claimed.
++                discard_raw_blobs(getattr(request, "_raw_blob_tokens", ()))
++
++        return orjson_handler
+diff --git a/vllm/model_executor/layers/attention/attention.py b/vllm/model_executor/layers/attention/attention.py
+index 5bcb65a8e925386b068434a02e526cd5d4f6ec43..d3b3370e265b858a438afcf9e557513a4f5eaf9f 100644
+--- a/vllm/model_executor/layers/attention/attention.py
++++ b/vllm/model_executor/layers/attention/attention.py
+@@ -7,6 +7,9 @@ import torch
+ import torch.nn as nn
+ 
+ import vllm.envs as envs
++import os as _os
++
++from vllm import rtprof
+ from vllm.compilation.breakable_cudagraph import eager_break_during_capture
+ from vllm.config import (
+     CacheConfig,
+@@ -811,6 +814,9 @@ direct_register_custom_op(
+ )
+ 
+ 
++_RT_FINE = rtprof.ENABLED and _os.environ.get("VLLM_RT_PROFILE_FINE") == "1"
++
++
+ @eager_break_during_capture
+ @maybe_transfer_kv_layer
+ def unified_attention_with_output(
+@@ -830,6 +836,9 @@ def unified_attention_with_output(
+     layer_name = _resolve_layer_name(layer_name)
+     attn_metadata, self, kv_cache, _ = get_attention_context(layer_name)
+ 
++    _rt = _RT_FINE and not torch.cuda.is_current_stream_capturing()
++    if _rt:
++        _sp = rtprof.gpu_span("gpu.attn_core").begin()
+     self.impl.forward(
+         self,
+         query,
+@@ -841,6 +850,8 @@ def unified_attention_with_output(
+         output_scale=output_scale,
+         output_block_scale=output_block_scale,
+     )
++    if _rt:
++        _sp.end()
+ 
+ 
+ direct_register_custom_op(
+diff --git a/vllm/model_executor/layers/logits_processor.py b/vllm/model_executor/layers/logits_processor.py
+index 165160d96738c671e0d1ab9c77f78814cc56c55e..4290af2fa6698841acfd3e7f143e546138560450 100644
+--- a/vllm/model_executor/layers/logits_processor.py
++++ b/vllm/model_executor/layers/logits_processor.py
+@@ -2,6 +2,7 @@
+ # SPDX-FileCopyrightText: Copyright contributors to the vLLM project
+ """A layer that compute logits from hidden_stats."""
+ 
++import os
+ from collections.abc import Callable
+ from functools import cache
+ 
+@@ -54,6 +55,9 @@ def _topk(scores: torch.Tensor, k: int) -> tuple[torch.Tensor, torch.Tensor]:
+ 
+ 
+ # --8<-- [start:logits_processor]
++_RT_EXACT_ROWS = os.environ.get("VLLM_RT_EXACT_ROWS", "0") == "1"
++
++
+ @PluggableLayer.register("logits_processor")
+ class LogitsProcessor(PluggableLayer):
+     """Process logits and apply logits processors from sampling metadata.
+@@ -140,6 +144,23 @@ class LogitsProcessor(PluggableLayer):
+         embedding_bias: torch.Tensor | None,
+     ) -> torch.Tensor:
+         """Project hidden states through the lm_head, honoring head_dtype."""
++        if _RT_EXACT_ROWS and hidden_states.dim() == 2 and hidden_states.shape[0] == 1:
++            # A one-row projection takes a different BLAS kernel (matrix-vector)
++            # than a multi-row one and rounds differently in the last bit;
++            # rows of any batch of two or more are bit-identical to each
++            # other. Project a duplicated row so single-token decoding and
++            # multi-token speculative verification produce the same logits.
++            return self._apply_head_rows(
++                lm_head, hidden_states.expand(2, -1), embedding_bias
++            )[:1]
++        return self._apply_head_rows(lm_head, hidden_states, embedding_bias)
++
++    def _apply_head_rows(
++        self,
++        lm_head: VocabParallelEmbedding,
++        hidden_states: torch.Tensor,
++        embedding_bias: torch.Tensor | None,
++    ) -> torch.Tensor:
+         if self.head_dtype is None or self.head_dtype == hidden_states.dtype:
+             return lm_head.quant_method.apply(
+                 lm_head, hidden_states, bias=embedding_bias
+diff --git a/vllm/model_executor/layers/mamba/gdn/qwen_gdn_linear_attn.py b/vllm/model_executor/layers/mamba/gdn/qwen_gdn_linear_attn.py
+index a20f58c75c896c8866397290fec36fbbe5e9c385..1ec6fb187131efefbc434371f1eb8c5cbcfe6bc8 100644
+--- a/vllm/model_executor/layers/mamba/gdn/qwen_gdn_linear_attn.py
++++ b/vllm/model_executor/layers/mamba/gdn/qwen_gdn_linear_attn.py
+@@ -13,6 +13,9 @@ from einops import rearrange
+ from torch import nn
+ from transformers import Qwen3NextConfig
+ 
++import os as _os
++
++from vllm import rtprof
+ from vllm import _custom_ops as ops
+ from vllm import envs
+ from vllm._aiter_ops import rocm_aiter_ops
+@@ -128,6 +131,10 @@ _BA_PROJ_OVERLAP_MAX_TOKENS = 256
+ FUSED_GDN_STATE_DTYPES = (torch.float32, torch.bfloat16)
+ 
+ 
++# Per-layer spans for eager ops; high volume, so opt-in.
++_RT_FINE = rtprof.ENABLED and _os.environ.get("VLLM_RT_PROFILE_FINE") == "1"
++
++
+ def supports_fused_mtp_decode() -> bool:
+     """ROCm runs the Triton port; elsewhere the CUDA op must be built."""
+     return current_platform.is_rocm() or hasattr(
+@@ -856,6 +863,19 @@ class QwenGatedDeltaNetAttention(GatedDeltaNetAttention):
+             self._checkpoint_exporter = MambaPrefillCheckpointExporter(
+                 state_len=self.conv_kernel_size - 1
+             )
++        elif (
++            vllm_config.cache_config.mamba_cache_mode == "align"
++            and self.gdn_prefill_backend == "triton"
++            and current_platform.is_cuda()
++            and _os.environ.get("VLLM_GDN_TRITON_PREFILL_CHECKPOINT", "1") == "1"
++        ):
++            # The FLA chunk kernel computes the state at every 64-token chunk
++            # start anyway; exporting one of them as the align-mode checkpoint
++            # saves the scheduler from splitting the prefill into extra steps.
++            self._checkpoint_alignment = FLASHINFER_GDN_CHECKPOINT_ALIGNMENT
++            self._checkpoint_exporter = MambaPrefillCheckpointExporter(
++                state_len=self.conv_kernel_size - 1
++            )
+         self.enable_packed_recurrent_decode = (
+             envs.VLLM_ENABLE_FLA_PACKED_RECURRENT_DECODE
+         )
+@@ -1535,7 +1555,7 @@ class QwenGatedDeltaNetAttention(GatedDeltaNetAttention):
+         if self._prefill_kernels_warmed_up:
+             return
+         self._prefill_kernels_warmed_up = True
+-        if self._exports_checkpoints:
++        if self._exports_checkpoints and self.gdn_prefill_backend == "flashinfer":
+             # Size the workspace while profiling; it is locked afterwards.
+             current_workspace_manager().get_simultaneous(self._checkpoint_buffer_spec)
+ 
+@@ -1865,6 +1885,13 @@ class QwenGatedDeltaNetAttention(GatedDeltaNetAttention):
+ 
+         # 1.2: Process the remaining part
+         conv_input_non_spec = mixed_qkv_non_spec
++        _lap = (
++            _RT_FINE
++            and attn_metadata.num_prefills > 0
++            and not torch.cuda.is_current_stream_capturing()
++        )
++        if _lap:
++            rtprof.lap_start()
+         if attn_metadata.num_prefills > 0:
+             assert mixed_qkv_non_spec is not None
+             mixed_qkv_non_spec_T = mixed_qkv_non_spec.transpose(0, 1)
+@@ -1897,6 +1924,8 @@ class QwenGatedDeltaNetAttention(GatedDeltaNetAttention):
+         else:
+             mixed_qkv_non_spec = None
+ 
++        if _lap:
++            rtprof.lap("gdn.conv1d")
+         query_spec, key_spec, value_spec = self.rearrange_mixed_qkv(mixed_qkv_spec)
+ 
+         # Split mixed non-spec-decode+prefill to process independently
+@@ -1945,6 +1974,8 @@ class QwenGatedDeltaNetAttention(GatedDeltaNetAttention):
+                 apply_l2norm=True,
+                 output_g_exp=self.gdn_prefill_backend == "flashinfer",
+             )
++            if _lap:
++                rtprof.lap("gdn.post_conv_prep")
+             query_non_spec = query_non_spec.unsqueeze(0)
+             key_non_spec = key_non_spec.unsqueeze(0)
+             value_non_spec = value_non_spec.unsqueeze(0)
+@@ -2045,10 +2076,46 @@ class QwenGatedDeltaNetAttention(GatedDeltaNetAttention):
+                 initial_state = gather_initial_states(
+                     ssm_state, prefill_state_indices, prefill_has_initial_state
+                 )
+-                (
+-                    core_attn_out_non_spec,
+-                    last_recurrent_state,
+-                ) = self.chunk_gated_delta_rule(
++                if _lap:
++                    rtprof.lap("gdn.gather_state")
++                ckpt_rows = attn_metadata.triton_checkpoint_rows
++                if ckpt_rows is not None and self.gdn_prefill_backend == "triton":
++                    (
++                        core_attn_out_non_spec,
++                        last_recurrent_state,
++                        chunk_states,
++                    ) = fla_chunk_gated_delta_rule(
++                        q=query_non_spec,
++                        k=key_non_spec,
++                        v=value_non_spec,
++                        g=g_non_spec,
++                        beta=beta_non_spec,
++                        initial_state=initial_state,
++                        output_final_state=True,
++                        cu_seqlens=attn_metadata.prefill_query_start_loc,
++                        chunk_indices=attn_metadata.chunk_indices,
++                        chunk_offsets=attn_metadata.chunk_offsets,
++                        use_qk_l2norm_in_kernel=False,
++                        return_chunk_states=True,
++                    )
++                    assert attn_metadata.checkpoint is not None
++                    assert conv_input_non_spec is not None
++                    self._checkpoint_exporter.export(
++                        attn_metadata.checkpoint,
++                        raw_qkv=conv_input_non_spec,
++                        conv_state=conv_state,
++                        recurrent_checkpoint=chunk_states[0],
++                        recurrent_state=ssm_state,
++                        cu_seqlens=attn_metadata.non_spec_query_start_loc,
++                        recurrent_rows=ckpt_rows,
++                    )
++                    if _lap:
++                        rtprof.lap("gdn.export_checkpoint")
++                else:
++                    (
++                        core_attn_out_non_spec,
++                        last_recurrent_state,
++                    ) = self.chunk_gated_delta_rule(
+                     q=query_non_spec,
+                     k=key_non_spec,
+                     v=value_non_spec,
+@@ -2062,8 +2129,12 @@ class QwenGatedDeltaNetAttention(GatedDeltaNetAttention):
+                     use_qk_l2norm_in_kernel=False,
+                     aiter_prefill_metadata=attn_metadata.aiter_prefill_metadata,
+                 )
++            if _lap:
++                rtprof.lap("gdn.chunk_rule_rest")
+             # Init cache
+             scatter_states(ssm_state, last_recurrent_state, prefill_state_indices)
++            if _lap:
++                rtprof.lap("gdn.scatter_state")
+ 
+             if split_non_spec and prefill_in_place:
+                 core_attn_out[:num_decode_tokens] = core_attn_out_decode.squeeze(0)
+@@ -2106,6 +2177,8 @@ class QwenGatedDeltaNetAttention(GatedDeltaNetAttention):
+             core_attn_out[:num_actual_tokens] = core_attn_out_spec.squeeze(0)
+         elif not prefill_in_place:
+             core_attn_out[:num_actual_tokens] = core_attn_out_non_spec.squeeze(0)
++        if _lap:
++            rtprof.lap("gdn.merge_out")
+ 
+     def _forward_flashinfer_prefill(
+         self,
+@@ -2544,12 +2617,17 @@ def qwen_gdn_attention_core(
+             core_attn_out=core_attn_out,
+         )
+     else:
++        _rt = _RT_FINE and not torch.cuda.is_current_stream_capturing()
++        if _rt:
++            _sp = rtprof.gpu_span("gpu.gdn_core").begin()
+         self._forward_core(
+             mixed_qkv=qkv_or_qkvz,
+             b=b_or_ba,
+             a=a_or_z_out,
+             core_attn_out=core_attn_out,
+         )
++        if _rt:
++            _sp.end()
+ 
+ 
+ direct_register_custom_op(
+diff --git a/vllm/model_executor/models/qwen3_vl.py b/vllm/model_executor/models/qwen3_vl.py
+index c637e6acbaae6318a47063234654eee2ac33f795..7138c44870671b8423166e69a968ca6405ff7e79 100644
+--- a/vllm/model_executor/models/qwen3_vl.py
++++ b/vllm/model_executor/models/qwen3_vl.py
+@@ -29,10 +29,16 @@ from functools import lru_cache, partial
+ from itertools import islice
+ from typing import Any, Literal
+ 
++import os
++
+ import numpy as np
+ import torch
+ import torch.nn as nn
+ import torch.nn.functional as F
++from PIL import Image
++from torchvision.transforms.v2 import InterpolationMode
++from torchvision.transforms.v2.functional import pil_to_tensor
++from torchvision.transforms.v2.functional import resize as tv_resize
+ from transformers import BatchFeature, ProcessorMixin
+ from transformers.models.qwen2_vl import Qwen2VLImageProcessor
+ from transformers.models.qwen2_vl.image_processing_qwen2_vl import (
+@@ -48,6 +54,7 @@ from transformers.models.qwen3_vl.video_processing_qwen3_vl import (
+ )
+ from transformers.video_utils import VideoMetadata
+ 
++from vllm import rtprof
+ from vllm.compilation.decorators import (
+     should_torch_compile_mm_encoder,
+     support_torch_compile,
+@@ -168,6 +175,64 @@ from .vision import (
+ 
+ logger = init_logger(__name__)
+ 
++_FAST_IMAGE_PREPROCESS = os.environ.get("VLLM_QWEN_FAST_IMAGE_PREPROCESS", "1") != "0"
++# Ship still images to the engine as resized HWC bytes and patchify on the
++# device. The tensor that reaches the vision tower is unchanged.
++_DEVICE_PATCHIFY = os.environ.get("VLLM_QWEN_DEVICE_PATCHIFY", "1") != "0"
++
++
++def compact_image_patches(
++    pixel_values: torch.Tensor,
++    grid_thw: Iterable[Sequence[int]],
++    patch: int,
++    merge: int,
++) -> torch.Tensor:
++    """Inverse of `expand_compact_image_pixels` for uint8 still-image patches.
++
++    Turns `[N, C * 2 * patch * patch]` patches (both temporal copies of a
++    still image are identical) back into resized HWC bytes laid out as
++    `[N, C * patch * patch]`, so every image travels in the compact layout.
++    """
++    out = []
++    start = 0
++    for _, grid_h, grid_w in grid_thw:
++        n = grid_h * grid_w
++        tiles = pixel_values[start : start + n].view(
++            grid_h // merge, grid_w // merge, merge, merge, -1, 2, patch, patch
++        )[:, :, :, :, :, 0]
++        out.append(tiles.permute(0, 2, 5, 1, 3, 6, 4).reshape(n, -1))
++        start += n
++    return out[0] if len(out) == 1 else torch.cat(out)
++
++
++def expand_compact_image_pixels(
++    pixel_values: torch.Tensor,
++    grid_thw: Iterable[Sequence[int]],
++    patch: int,
++    merge: int,
++) -> torch.Tensor:
++    """Patchify compact still-image pixels into the vision tower's layout.
++
++    `pixel_values` holds each resized image as HWC bytes, viewed as
++    `[grid_h * grid_w, C * patch * patch]` rows. Returns the
++    `[N, C * 2 * patch * patch]` patches the HF image processor produces.
++    """
++    out = []
++    start = 0
++    for _, grid_h, grid_w in grid_thw:
++        n = grid_h * grid_w
++        # [gh/m, m, p, gw/m, m, p, C] -> [gh/m, gw/m, m, m, C, p, p]
++        tiles = (
++            pixel_values[start : start + n]
++            .reshape(grid_h // merge, merge, patch, grid_w // merge, merge, patch, -1)
++            .permute(0, 3, 1, 4, 6, 2, 5)
++        )
++        out.append(
++            tiles.unsqueeze(5).expand(-1, -1, -1, -1, -1, 2, -1, -1).reshape(n, -1)
++        )
++        start += n
++    return out[0] if len(out) == 1 else torch.cat(out)
++
+ # We use 2048 dummy video frames that would generate vision embeddings
+ # of the maximum size.
+ DUMMY_VIDEO_NUM_FRAMES = 2048
+@@ -1376,6 +1441,153 @@ class Qwen3VLMultiModalProcessor(BaseMultiModalProcessor[Qwen3VLProcessingInfo])
+     def _get_hf_mm_text(self, mm_counts: Mapping[str, int]) -> str:
+         return self.dummy_inputs.get_dummy_text(mm_counts)
+ 
++    def _compact_hf_image_patches(self, processed_data: BatchFeature) -> None:
++        """Bring HF-processed uint8 image patches to the compact layout."""
++        pixel_values = processed_data.get("pixel_values")
++        grid_thw = processed_data.get("image_grid_thw")
++        if not isinstance(pixel_values, torch.Tensor) or grid_thw is None:
++            return
++        image_processor = self.info.get_image_processor()
++        patch = image_processor.patch_size
++        if (
++            pixel_values.dtype != torch.uint8
++            or image_processor.temporal_patch_size != 2
++            or pixel_values.shape[-1] != 3 * 2 * patch * patch
++        ):
++            return
++        processed_data["pixel_values"] = compact_image_patches(
++            pixel_values, grid_thw.tolist(), patch, image_processor.merge_size
++        )
++
++    _FAST_IMAGE_KWARGS = frozenset(
++        {"do_normalize", "do_rescale", "size", "min_pixels", "max_pixels"}
++    )
++
++    def _fast_image_preprocess(
++        self,
++        hf_data: Mapping[str, object],
++        mm_kwargs: Mapping[str, object],
++    ) -> BatchFeature | None:
++        """Resize and patchify RGB images without going through the HF processor.
++
++        Produces the same `pixel_values` / `image_grid_thw` bytes as
++        `Qwen2VLImageProcessor` (torchvision backend) with rescale and
++        normalize deferred to the device, at a fraction of the cost: it skips
++        the dummy-text tokenization, kwargs validation and tensor grouping,
++        resizes from the channels-last view PIL hands out (the fast uint8
++        path), and patchifies with a single permuted copy.
++
++        Returns None whenever the request is not the plain case, so the HF
++        processor stays the reference implementation for everything else.
++        Set `VLLM_QWEN_FAST_IMAGE_PREPROCESS=0` to disable.
++        """
++        if not _FAST_IMAGE_PREPROCESS or hf_data.keys() - {"text", "images"}:
++            return None
++        images = hf_data.get("images")
++        if not isinstance(images, list) or not images:
++            return None
++        for image in images:
++            if not isinstance(image, Image.Image) or image.mode != "RGB":
++                return None
++
++        merged = self.info.ctx.get_merged_mm_kwargs(mm_kwargs)
++        if merged.keys() - {"text_kwargs", "images_kwargs", "videos_kwargs"}:
++            return None
++        image_kwargs = merged.get("images_kwargs") or {}
++        if image_kwargs.keys() - self._FAST_IMAGE_KWARGS:
++            return None
++        # Only the device-normalize layout: uint8 patches, no rescale.
++        if (
++            image_kwargs.get("do_rescale") is not False
++            or image_kwargs.get("do_normalize") is not False
++        ):
++            return None
++
++        image_processor = self.info.get_image_processor()
++        if (
++            type(image_processor).__name__ != "Qwen2VLImageProcessor"
++            or not hasattr(image_processor, "patchify")
++            or image_processor.do_resize is not True
++            or int(image_processor.resample) != int(Image.Resampling.BICUBIC)
++            or image_processor.temporal_patch_size != 2
++        ):
++            return None
++
++        size = image_kwargs.get("size")
++        if size is None:
++            if image_kwargs.keys() & {"min_pixels", "max_pixels"}:
++                return None
++            size = image_processor.size
++        min_pixels, max_pixels = size["shortest_edge"], size["longest_edge"]
++        if not min_pixels or not max_pixels:
++            return None
++        if image_kwargs.get("min_pixels", min_pixels) != min_pixels:
++            return None
++        if image_kwargs.get("max_pixels", max_pixels) != max_pixels:
++            return None
++
++        patch = image_processor.patch_size
++        merge = image_processor.merge_size
++        with rtprof.span("mm.fast_image_preprocess", n=len(images)):
++            patches = []
++            grids = []
++            for image in images:
++                # CHW view over PIL's HWC bytes: channels-last strides, which
++                # is what the vectorized uint8 resize kernel wants.
++                pixels = pil_to_tensor(image)
++                height, width = pixels.shape[-2:]
++                new_h, new_w = image_smart_resize(
++                    height,
++                    width,
++                    factor=patch * merge,
++                    min_pixels=min_pixels,
++                    max_pixels=max_pixels,
++                )
++                pixels = tv_resize(
++                    pixels,
++                    [new_h, new_w],
++                    interpolation=InterpolationMode.BICUBIC,
++                    antialias=True,
++                )
++                grid_h, grid_w = new_h // patch, new_w // patch
++                grids.append([1, grid_h, grid_w])
++                if _DEVICE_PATCHIFY:
++                    # HWC bytes as rows; the device does the patchify.
++                    patches.append(
++                        pixels.permute(1, 2, 0)
++                        .contiguous()
++                        .view(grid_h * grid_w, -1)
++                    )
++                    continue
++                channels = pixels.shape[0]
++                # [C, gh/m, m, p, gw/m, m, p] -> [gh/m, gw/m, m, m, C, p, p]
++                tiles = (
++                    pixels.reshape(
++                        channels,
++                        grid_h // merge,
++                        merge,
++                        patch,
++                        grid_w // merge,
++                        merge,
++                        patch,
++                    )
++                    .permute(1, 4, 2, 5, 0, 3, 6)
++                    .reshape(grid_h * grid_w, channels, patch * patch)
++                )
++                # Still images repeat the frame along the temporal patch axis.
++                out = torch.empty(
++                    grid_h * grid_w, channels, 2, patch * patch, dtype=pixels.dtype
++                )
++                out[:, :, 0] = tiles
++                out[:, :, 1] = tiles
++                patches.append(out.view(grid_h * grid_w, -1))
++
++        data = {
++            "pixel_values": patches[0] if len(patches) == 1 else torch.cat(patches),
++            "image_grid_thw": torch.tensor(grids, dtype=torch.long),
++        }
++        return BatchFeature(self.info.ctx._postprocess_output(data))
++
+     def _apply_hf_processor_main(
+         self,
+         mm_items: MultiModalDataItems,
+@@ -1525,14 +1737,18 @@ class Qwen3VLMultiModalProcessor(BaseMultiModalProcessor[Qwen3VLProcessingInfo])
+             hf_data["text"] = self._get_hf_mm_text(mm_counts)
+ 
+         if hf_data.keys() - {"text"}:
+-            processed_data = self.info.ctx.call_hf_processor(
+-                self.info.get_hf_processor(**non_video_mm_kwargs),
+-                hf_data,
+-                non_video_mm_kwargs,
+-            )
++            processed_data = self._fast_image_preprocess(hf_data, non_video_mm_kwargs)
++            if processed_data is None:
++                processed_data = self.info.ctx.call_hf_processor(
++                    self.info.get_hf_processor(**non_video_mm_kwargs),
++                    hf_data,
++                    non_video_mm_kwargs,
++                )
+         else:
+             processed_data = BatchFeature()
+ 
++        if _DEVICE_PATCHIFY:
++            self._compact_hf_image_patches(processed_data)
+         processed_data.update(video_outputs)
+         return self._finalize_hf_mm_data(
+             hf_data, hf_kwargs, passthrough_data, processed_data
+@@ -2095,11 +2311,33 @@ class Qwen3VLForConditionalGeneration(
+     ) -> torch.Tensor:
+         modality = self.get_input_modality(mm_kwargs)
+         if modality == "image":
+-            return mm_kwargs["pixel_values"]
++            return self._expand_compact_pixel_values(
++                mm_kwargs["pixel_values"], mm_kwargs["image_grid_thw"]
++            )
+         elif modality == "video":
+             return mm_kwargs["pixel_values_videos"]
+         raise AssertionError("This line should be unreachable.")
+ 
++    def _expand_compact_pixel_values(
++        self,
++        pixel_values: torch.Tensor,
++        grid_thw: torch.Tensor | list,
++    ) -> torch.Tensor:
++        """Patchify still images that arrived in the compact HWC layout."""
++        patch = self.visual.patch_size
++        if (
++            self.visual.temporal_patch_size != 2
++            or pixel_values.dtype != torch.uint8
++            or pixel_values.ndim != 2
++            or pixel_values.shape[-1] != 3 * patch * patch
++        ):
++            return pixel_values
++        if not isinstance(grid_thw, list):
++            grid_thw = grid_thw.tolist()
++        return expand_compact_image_pixels(
++            pixel_values, grid_thw, patch, self.visual.spatial_merge_size
++        )
++
+     def _get_grid_thw_by_modality(
+         self,
+         mm_kwargs: dict[str, Any],
+@@ -2312,6 +2550,10 @@ class Qwen3VLForConditionalGeneration(
+             return None
+ 
+         if pixel_values is not None:
++            if isinstance(pixel_values, torch.Tensor) and image_grid_thw is not None:
++                pixel_values = self._expand_compact_pixel_values(
++                    pixel_values, image_grid_thw
++                )
+             return Qwen2_5_VLImagePixelInputs(
+                 type="pixel_values",
+                 pixel_values=pixel_values,
+diff --git a/vllm/multimodal/image.py b/vllm/multimodal/image.py
+index 96eb606e60cc9950ba3e50b5a9b3a562c188fa3a..4c2b5f36c56749acfbb1494f2c888a3d2ae32e92 100644
+--- a/vllm/multimodal/image.py
++++ b/vllm/multimodal/image.py
+@@ -73,8 +73,26 @@ def rescale_image_size(
+     return image
+ 
+ 
++def needs_exif_transpose(image: Image.Image) -> bool:
++    """Whether `ImageOps.exif_transpose` would actually rotate or flip `image`.
++
++    It returns a full copy of the image even when there is nothing to
++    transpose (about 1 ms for a full-HD frame, paid on every pass through
++    `normalize_image`). Orientations 2-8 are the only ones it acts on.
++    """
++    try:
++        return image.getexif().get(Image.ExifTags.Base.Orientation, 1) in range(2, 9)
++    except Exception:
++        return True
++
++
+ def normalize_image(image: Image.Image) -> Image.Image:
+-    """Normalize EXIF orientation so the pixel data matches visual display."""
++    """Normalize EXIF orientation so the pixel data matches visual display.
++
++    Returns `image` itself when its orientation is already upright.
++    """
++    if not needs_exif_transpose(image):
++        return image
+     with contextlib.suppress(Exception):
+         image = ImageOps.exif_transpose(image)
+     return image
+diff --git a/vllm/multimodal/media/connector.py b/vllm/multimodal/media/connector.py
+index 865652a7d6cedf397e614ffa8055c9fc73ebe124..c2ae2f8ae99484ea1ff1bd1e1c128cad2c410ce0 100644
+--- a/vllm/multimodal/media/connector.py
++++ b/vllm/multimodal/media/connector.py
+@@ -36,11 +36,20 @@ from vllm.utils.registry import ExtensionManager
+ 
+ from .audio import AudioEmbeddingMediaIO, AudioMediaIO
+ from .base import MediaDecodedBudget, MediaIO, MediaWithBytes
+-from .image import ImageEmbeddingMediaIO, ImageMediaIO
++from .image import (
++    RAW_RGB_MEDIA_TYPE,
++    ImageEmbeddingMediaIO,
++    ImageMediaIO,
++    take_raw_blob,
++)
+ from .video import VideoEmbeddingMediaIO, VideoMediaIO
+ 
+ logger = init_logger(__name__)
+ 
++# Data URLs up to this many characters get their decoded-image cache lookup
++# (one hash of the payload) on the event loop instead of in the thread pool.
++_INLINE_CACHE_LOOKUP_MAX_CHARS = 1 << 20
++
+ _M = TypeVar("_M")
+ 
+ global_thread_pool = ThreadPoolExecutor(
+@@ -338,12 +347,41 @@ class MediaConnector:
+             raise ValueError(msg)
+ 
+         media_type, sep, encoding = data_spec.rpartition(";")
++        if (
++            sep
++            and encoding == "blob"
++            and media_type.partition(";")[0] == RAW_RGB_MEDIA_TYPE
++        ):
++            # Payload was lifted out of the request body before JSON parsing.
++            return media_io._load_raw_rgb(media_type, take_raw_blob(data))  # type: ignore[attr-defined]
+         if not sep or encoding != "base64":
+             msg = "Only base64 data URLs are supported for now."
+             raise NotImplementedError(msg)
+ 
+-        media_type = media_type.partition(";")[0]
+-        return media_io.load_base64(media_type, data)
++        base_type = media_type.partition(";")[0]
++        if base_type == RAW_RGB_MEDIA_TYPE:
++            # Raw pixels carry their dimensions as media-type parameters.
++            return media_io.load_base64(media_type, data)
++        return media_io.load_base64(base_type, data)
++
++    def _try_cached_data_url(
++        self,
++        url: str,
++        media_io: MediaIO[_M],
++    ) -> _M | None:  # type: ignore[type-var]
++        lookup = getattr(media_io, "try_load_base64_cached", None)
++        if lookup is None:
++            return None
++        data_spec, sep, data = url[5:].partition(",")
++        if not sep:
++            return None
++        media_type, sep, encoding = data_spec.rpartition(";")
++        if not sep or encoding != "base64":
++            return None
++        base_type = media_type.partition(";")[0]
++        if base_type == RAW_RGB_MEDIA_TYPE:
++            return None
++        return lookup(base_type, data)
+ 
+     def _load_file_url(
+         self,
+@@ -437,6 +475,13 @@ class MediaConnector:
+         loop = asyncio.get_running_loop()
+ 
+         if url[:5].lower() == "data:":
++            # A payload this server has already decoded is answered on the
++            # event loop: hashing it is far cheaper than a thread-pool hop
++            # plus a decode. Large payloads hash in the pool instead.
++            if len(url) <= _INLINE_CACHE_LOOKUP_MAX_CHARS:
++                cached = self._try_cached_data_url(url, media_io)
++                if cached is not None:
++                    return cached
+             future = loop.run_in_executor(
+                 global_thread_pool, self._load_data_url, url, media_io
+             )
+diff --git a/vllm/multimodal/media/image.py b/vllm/multimodal/media/image.py
+index dba4c3673cf67f3b944c9a69447a23e25db4fa66..cfddfbb1fe0b3fe3b83a36cf5e51037a74b42d70 100644
+--- a/vllm/multimodal/media/image.py
++++ b/vllm/multimodal/media/image.py
+@@ -1,14 +1,19 @@
+ # SPDX-License-Identifier: Apache-2.0
+ # SPDX-FileCopyrightText: Copyright contributors to the vLLM project
+ 
++import os
++import threading
++from collections import OrderedDict
+ from io import BytesIO
+ from pathlib import Path
+ 
+ import numpy as np
+ import pybase64
+ import torch
++from blake3 import blake3
+ from PIL import Image
+ 
++from vllm import rtprof
+ import vllm.envs as envs
+ from vllm.utils.serial_utils import numpy2tensor, tensor2base64
+ from vllm.utils.sparse_utils import (
+@@ -16,9 +21,121 @@ from vllm.utils.sparse_utils import (
+     safe_to_dense,
+ )
+ 
+-from ..image import convert_image_mode, normalize_image, open_image
++from ..image import (
++    convert_image_mode,
++    needs_exif_transpose,
++    normalize_image,
++    open_image,
++)
+ from .base import MediaDecodedBudget, MediaIO, MediaWithBytes
+ 
++class _DecodedImageCache:
++    """LRU of decoded images keyed by a hash of their encoded payload.
++
++    An agent loop resends every earlier frame with each request; without this
++    the server base64-decodes and PIL-decodes all of them again every turn.
++    Entries are immutable from the cache's point of view: the same
++    `MediaWithBytes` (decoded image + original bytes) is handed to every
++    request that sends the same payload with the same decode settings.
++
++    Sized in bytes via `VLLM_IMAGE_DECODE_CACHE_GB` (default 1; 0 disables).
++    """
++
++    def __init__(self, max_bytes: int) -> None:
++        self.max_bytes = max_bytes
++        self._lock = threading.Lock()
++        self._items: OrderedDict[tuple, tuple[MediaWithBytes, int]] = OrderedDict()
++        self._bytes = 0
++
++    def get(self, key: tuple) -> "MediaWithBytes | None":
++        with self._lock:
++            hit = self._items.get(key)
++            if hit is None:
++                return None
++            self._items.move_to_end(key)
++            return hit[0]
++
++    def put(self, key: tuple, value: "MediaWithBytes") -> None:
++        image = value.media
++        w, h = image.size
++        size = w * h * len(image.getbands()) + len(value.original_bytes)
++        if size > self.max_bytes:
++            return
++        with self._lock:
++            old = self._items.pop(key, None)
++            if old is not None:
++                self._bytes -= old[1]
++            self._items[key] = (value, size)
++            self._bytes += size
++            while self._bytes > self.max_bytes:
++                _, (_, evicted) = self._items.popitem(last=False)
++                self._bytes -= evicted
++
++
++_DECODE_CACHE_GB = float(os.environ.get("VLLM_IMAGE_DECODE_CACHE_GB", "1"))
++_decoded_image_cache = (
++    _DecodedImageCache(int(_DECODE_CACHE_GB * (1 << 30))) if _DECODE_CACHE_GB > 0 else None
++)
++
++# Uncompressed pixels over a data URL:
++#   data:image/x-raw-rgb;width=<W>;height=<H>;base64,<W*H*3 bytes, RGB, row-major>
++# A lossless alternative to PNG for a client on a fast link: a full-HD PNG
++# costs ~40 ms to inflate here (and ~0.5 s to deflate in the client); the
++# same pixels sent raw cost ~2 ms.
++RAW_RGB_MEDIA_TYPE = "image/x-raw-rgb"
++
++
++# Raw payloads lifted out of a request body before JSON parsing (see
++# `_OrjsonRequest`): token -> base64 bytes. The data URL then reads
++# `data:image/x-raw-rgb;width=..;height=..;blob,<token>`, so the megabytes of
++# pixels are never parsed as a JSON string, validated or copied around.
++_RAW_BLOBS: dict[str, memoryview] = {}
++
++
++def register_raw_blob(payload: memoryview) -> str:
++    token = os.urandom(16).hex()
++    _RAW_BLOBS[token] = payload
++    return token
++
++
++def take_raw_blob(token: str) -> memoryview:
++    try:
++        return _RAW_BLOBS.pop(token)
++    except KeyError:
++        raise ValueError("Unknown or already used raw image blob.") from None
++
++
++def discard_raw_blobs(tokens: list[str]) -> None:
++    for token in tokens:
++        _RAW_BLOBS.pop(token, None)
++
++
++class _RawRGBImage(Image.Image):
++    """A Pillow image that remembers the packed RGB bytes it was built from.
++
++    Pillow stores RGB as four bytes per pixel, so handing the pixels to
++    numpy normally repacks the whole image (~2 ms for full HD). For an image
++    that arrived as raw RGB the packed bytes already exist; expose them
++    directly. Images derived from this one (resize, convert, copy) are
++    ordinary Pillow images.
++    """
++
++    @property
++    def __array_interface__(self):
++        raw = self.__dict__.get("_raw_rgb")
++        if raw is None:
++            return super().__array_interface__
++        return {
++            "shape": (self.height, self.width, 3),
++            "typestr": "|u1",
++            "version": 3,
++            "data": raw,
++        }
++
++
++_needs_exif_transpose = needs_exif_transpose
++
++
+ MAGIC_NUMPY_PREFIX = b"\x93NUMPY"  # https://numpy.org/devdocs/reference/generated/numpy.lib.format.html#format-version-1-0
+ 
+ 
+@@ -79,6 +196,13 @@ class ImageMediaIO(MediaIO[Image.Image]):
+         return convert_image_mode(image, self.image_mode, self.rgba_background_color)
+ 
+     def load_bytes(self, data: bytes) -> MediaWithBytes[Image.Image]:
++        _rt = rtprof.span("api.image_decode", nbytes=len(data)).begin()
++        try:
++            return self._load_bytes(data)
++        finally:
++            _rt.end()
++
++    def _load_bytes(self, data: bytes) -> MediaWithBytes[Image.Image]:
+         try:
+             image = open_image(BytesIO(data))
+             w, h = image.size
+@@ -91,7 +215,8 @@ class ImageMediaIO(MediaIO[Image.Image]):
+                 )
+             if self.decoded_budget is not None:
+                 self.decoded_budget.charge(w * h * 4)
+-            image = normalize_image(image)
++            if _needs_exif_transpose(image):
++                image = normalize_image(image)
+             image.load()
+             converted = self._convert_image_mode(image)
+         # Pillow raises SyntaxError (not OSError) for broken PNG chunks and
+@@ -115,8 +240,91 @@ class ImageMediaIO(MediaIO[Image.Image]):
+             }
+         return MediaWithBytes(converted, data, io_config)
+ 
++    def _load_raw_rgb(
++        self, media_type: str, data: "str | memoryview"
++    ) -> MediaWithBytes[Image.Image]:
++        params = dict(
++            part.strip().split("=", 1)
++            for part in media_type.split(";")[1:]
++            if "=" in part
++        )
++        try:
++            w, h = int(params["width"]), int(params["height"])
++        except (KeyError, ValueError):
++            raise ValueError(
++                f"{RAW_RGB_MEDIA_TYPE} needs integer 'width' and 'height' "
++                "parameters, e.g. data:image/x-raw-rgb;width=1920;height=1088;base64,..."
++            ) from None
++        if w <= 0 or h <= 0:
++            raise ValueError("Raw image width and height must be positive.")
++        max_pixels = envs.VLLM_MAX_IMAGE_PIXELS
++        if max_pixels > 0 and w * h > max_pixels:
++            raise ValueError(
++                f"Image dimensions {w}x{h} ({w * h} pixels) exceed "
++                f"the maximum of {max_pixels} pixels. Set "
++                f"VLLM_MAX_IMAGE_PIXELS to increase this limit."
++            )
++        if self.decoded_budget is not None:
++            self.decoded_budget.charge(w * h * 4)
++        with rtprof.span("api.base64_decode", nchars=len(data)):
++            raw = pybase64.b64decode(data, validate=True)
++        if len(raw) != w * h * 3:
++            raise ValueError(
++                f"Raw RGB payload is {len(raw)} bytes; expected "
++                f"{w}x{h}x3 = {w * h * 3}."
++            )
++        with rtprof.span("api.image_decode", nbytes=len(raw), raw=1):
++            image = Image.frombuffer("RGB", (w, h), raw, "raw", "RGB", 0, 1)
++            image.__class__ = _RawRGBImage
++            image._raw_rgb = raw  # type: ignore[attr-defined]
++            converted = self._convert_image_mode(image)
++        # The dimensions are not in the bytes, so they join the cache hash.
++        io_config: dict = {"raw_rgb": [w, h]}
++        if converted is not image:
++            io_config["image_mode"] = self.image_mode
++            io_config["rgba_background_color"] = self.rgba_background_color
++        return MediaWithBytes(converted, raw, io_config)
++
++    def _base64_cache_key(self, data: str) -> tuple:
++        # Hash the base64 text itself so a hit also skips the base64 decode.
++        # The decode settings are part of the key because they change the
++        # pixels (and `io_config`) produced from the same payload.
++        digest = blake3(data.encode("ascii", "surrogatepass")).digest()
++        return (digest, len(data), self.image_mode, self.rgba_background_color)
++
++    def try_load_base64_cached(
++        self, media_type: str, data: str
++    ) -> MediaWithBytes[Image.Image] | None:
++        """Return the already-decoded image for this payload, if cached."""
++        cache = _decoded_image_cache
++        if cache is None or media_type.startswith(RAW_RGB_MEDIA_TYPE):
++            return None
++        hit = cache.get(self._base64_cache_key(data))
++        if hit is not None:
++            if self.decoded_budget is not None:
++                w, h = hit.media.size
++                self.decoded_budget.charge(w * h * 4)
++            rtprof.mark("api.image_decode_cache_hit")
++        return hit
++
+     def load_base64(self, media_type: str, data: str) -> MediaWithBytes[Image.Image]:
+-        return self.load_bytes(pybase64.b64decode(data, validate=True))
++        if media_type.startswith(RAW_RGB_MEDIA_TYPE):
++            # Nothing to decode, so nothing worth caching.
++            return self._load_raw_rgb(media_type, data)
++        cache = _decoded_image_cache
++        if cache is None:
++            with rtprof.span("api.base64_decode", nchars=len(data)):
++                raw = pybase64.b64decode(data, validate=True)
++            return self.load_bytes(raw)
++
++        hit = self.try_load_base64_cached(media_type, data)
++        if hit is not None:
++            return hit
++        with rtprof.span("api.base64_decode", nchars=len(data)):
++            raw = pybase64.b64decode(data, validate=True)
++        loaded = self.load_bytes(raw)
++        cache.put(self._base64_cache_key(data), loaded)
++        return loaded
+ 
+     def load_file(self, filepath: Path) -> MediaWithBytes[Image.Image]:
+         return self.load_bytes(filepath.read_bytes())
+diff --git a/vllm/multimodal/processing/context.py b/vllm/multimodal/processing/context.py
+index 2e188dc49a28a036f21d626214e952f0b9d2b18e..9b7923870b0531db59b5aa2aa6e22fe0147853d2 100644
+--- a/vllm/multimodal/processing/context.py
++++ b/vllm/multimodal/processing/context.py
+@@ -10,6 +10,7 @@ from typing import TYPE_CHECKING, Any, get_type_hints, overload
+ import torch
+ from typing_extensions import TypeVar
+ 
++from vllm import rtprof
+ from vllm.exceptions import VLLMValidationError
+ from vllm.inputs import MultiModalDataDict
+ from vllm.logger import init_logger
+@@ -185,12 +186,14 @@ class TimingContext:
+     def record(self, stage: str):
+         """Record the execution time for a processing stage."""
+         if not self.enabled:
+-            yield
++            with rtprof.span("mm." + stage):
++                yield
+             return
+ 
+         start_time = time.perf_counter()
+         try:
+-            yield
++            with rtprof.span("mm." + stage):
++                yield
+         finally:
+             elapsed = time.perf_counter() - start_time
+             self.stage_secs.setdefault(stage, 0.0)
+diff --git a/vllm/renderers/base.py b/vllm/renderers/base.py
+index 6a4a0114748f243ca23d459ee85247ffb97dc19e..6e221b7f298d231d5b0d9739bb0ec48e4ba75cee 100644
+--- a/vllm/renderers/base.py
++++ b/vllm/renderers/base.py
+@@ -11,10 +11,11 @@ from contextlib import ExitStack
+ from dataclasses import replace
+ from functools import cached_property
+ from threading import Lock
+-from typing import TYPE_CHECKING, Any, Generic, overload
++from typing import TYPE_CHECKING, Any, Generic, cast, overload
+ 
+ from typing_extensions import TypeVar
+ 
++from vllm import rtprof
+ from vllm.exceptions import VLLMValidationError
+ from vllm.inputs import (
+     EmbedsInput,
+@@ -66,6 +67,7 @@ from .inputs import (
+ )
+ from .inputs.preprocess import extract_target_prompt
+ from .params import ChatParams, TokenizeParams
++from .segment_tokenize import SegmentTokenCache
+ 
+ if TYPE_CHECKING:
+     from vllm.config import VllmConfig
+@@ -76,6 +78,11 @@ if TYPE_CHECKING:
+ 
+ logger = init_logger(__name__)
+ 
++# Key under which a rendered prompt carries the still-running media-loading
++# task (resolving to `(multi_modal_data, multi_modal_uuids)`) while the chat
++# template and tokenizer run. Only present when the request has media.
++MM_PENDING_KEY = "_mm_pending"
++
+ 
+ _T = TypeVar("_T", bound=TokenizerLike, default=TokenizerLike)
+ 
+@@ -159,6 +166,7 @@ class BaseRenderer(ABC, Generic[_T]):
+         # ``_tokenize_prompt`` already encapsulates the unified ``__call__``
+         # path and char-offset extraction, so the async variant is just it
+         # offloaded (mirrors ``_process_multimodal_async`` below).
++        self._segment_token_cache: SegmentTokenCache | None = None
+         self._tokenize_prompt_async = make_async(
+             self._tokenize_prompt, executor=self._executor
+         )
+@@ -644,6 +652,7 @@ class BaseRenderer(ABC, Generic[_T]):
+             and self._can_produce_offsets()
+             and not prompt.get("multi_modal_data")
+             and not prompt.get("multi_modal_uuids")
++            and not prompt.get(MM_PENDING_KEY)
+         )
+ 
+     @staticmethod
+@@ -698,6 +707,15 @@ class BaseRenderer(ABC, Generic[_T]):
+         kwargs = params.get_encode_kwargs()
+         if want_offsets:
+             kwargs = {**kwargs, "return_offsets_mapping": True}
++        if not want_offsets:
++            # Per-message token cache: only messages not seen before are
++            # tokenized (see segment_tokenize.py).
++            seg_cache = self._segment_token_cache
++            if seg_cache is None:
++                seg_cache = self._segment_token_cache = SegmentTokenCache(tokenizer)
++            cached_ids = seg_cache.encode(prompt["prompt"], kwargs)
++            if cached_ids is not None:
++                return self._build_tokens_prompt(cached_ids, prompt)
+         encoding = tokenizer(prompt["prompt"], **kwargs)
+         return self._build_tokens_prompt(
+             encoding["input_ids"],
+@@ -1001,7 +1019,11 @@ class BaseRenderer(ABC, Generic[_T]):
+         )
+         mm_timing_ctx = self._mm_timing_registry.get(mm_req_id)
+ 
+-        with set_default_torch_num_threads():
++        with (
++            set_default_torch_num_threads(),
++            rtprof.span("mm.apply_total"),
++            rtprof.cprofile("mm_apply"),
++        ):
+             mm_inputs = mm_processor.apply(mm_processor_inputs, mm_timing_ctx)
+ 
+         self.update_mm_cache_stats()
+@@ -1424,23 +1446,55 @@ class BaseRenderer(ABC, Generic[_T]):
+ 
+         out_conversations = list[list["ConversationMessage"]]()
+         dict_prompts = list[DictPrompt]()
+-        for conv, prompt in await asyncio.gather(*rendered):
+-            out_conversations.append(conv)
+-            dict_prompts.append(prompt)
+-
+-        tok_prompts = await self.tokenize_prompts_async(dict_prompts, tok_params)
++        with rtprof.span("api.render_messages"):
++            for conv, prompt in await asyncio.gather(*rendered):
++                out_conversations.append(conv)
++                dict_prompts.append(prompt)
++
++        # Media may still be loading (see `MM_PENDING_KEY`); tokenization
++        # does not need it.
++        mm_pending = [
++            p.get(MM_PENDING_KEY) if isinstance(p, dict) else None
++            for p in dict_prompts
++        ]
++        try:
++            with rtprof.span("api.tokenize"):
++                tok_prompts = await self.tokenize_prompts_async(
++                    dict_prompts, tok_params
++                )
++            with rtprof.span("api.await_media"):
++                for tok_prompt, mm_task in zip(tok_prompts, mm_pending):
++                    if mm_task is None:
++                        continue
++                    mm_data, mm_uuids = await mm_task
++                    target = cast(dict, tok_prompt)
++                    target.pop(MM_PENDING_KEY, None)
++                    if mm_data is not None:
++                        target["multi_modal_data"] = mm_data
++                    if mm_uuids is not None:
++                        target["multi_modal_uuids"] = mm_uuids
++        except BaseException:
++            tasks = [t for t in mm_pending if t is not None]
++            for t in tasks:
++                t.cancel()
++            await asyncio.gather(*tasks, return_exceptions=True)
++            raise
+ 
+         prompt_extras = dict(prompt_extras or {})
+         prompt_extras["media_io_kwargs"] = chat_params.media_io_kwargs or {}
+         self._apply_prompt_extras(tok_prompts, prompt_extras)
+ 
+-        eng_prompts = await asyncio.gather(
+-            *(
+-                self.process_for_engine_async(
+-                    p, arrival_time, skip_mm_cache=skip_mm_cache, tok_params=tok_params
++        with rtprof.span("api.process_for_engine"):
++            eng_prompts = await asyncio.gather(
++                *(
++                    self.process_for_engine_async(
++                        p,
++                        arrival_time,
++                        skip_mm_cache=skip_mm_cache,
++                        tok_params=tok_params,
++                    )
++                    for p in tok_prompts
+                 )
+-                for p in tok_prompts
+             )
+-        )
+ 
+         return out_conversations, eng_prompts
+diff --git a/vllm/renderers/chat_utils/__init__.py b/vllm/renderers/chat_utils/__init__.py
+index dd68b7c620c3c21f10e5eb66d3cf817dc30b2760..d96f337266ab9c920866a041e03ed76f4534f8ad 100644
+--- a/vllm/renderers/chat_utils/__init__.py
++++ b/vllm/renderers/chat_utils/__init__.py
+@@ -7,6 +7,7 @@ from .chat_message import (
+     parse_chat_message_content_parts,
+     parse_chat_messages,
+     parse_chat_messages_async,
++    parse_chat_messages_deferred,
+ )
+ from .chat_template import (
+     ChatTemplateConfig,
+@@ -38,5 +39,6 @@ __all__ = [
+     "parse_chat_message_content_parts",
+     "parse_chat_messages",
+     "parse_chat_messages_async",
++    "parse_chat_messages_deferred",
+     "PROMPT_EMBEDS_PLACEHOLDER_TOKEN",
+ ]
+diff --git a/vllm/renderers/chat_utils/chat_message.py b/vllm/renderers/chat_utils/chat_message.py
+index 9ac308af2176bc22bd92dafc306bc088f10340c7..46e35ce41ccc1534076cad3872f79ca28b0f01df 100644
+--- a/vllm/renderers/chat_utils/chat_message.py
++++ b/vllm/renderers/chat_utils/chat_message.py
+@@ -1,5 +1,6 @@
+ # SPDX-License-Identifier: Apache-2.0
+ # SPDX-FileCopyrightText: Copyright contributors to the vLLM project
++import asyncio
+ import json
+ import types
+ from collections import Counter
+@@ -810,6 +811,51 @@ def parse_chat_messages(
+     return conversation, mm_data, mm_uuids
+ 
+ 
++def parse_chat_messages_deferred(
++    messages: list[ChatCompletionMessageParam],
++    model_config: ModelConfig,
++    content_format: ChatTemplateContentFormat,
++    media_io_kwargs: dict[str, dict[str, Any]] | None = None,
++    mm_processor_kwargs: dict[str, Any] | None = None,
++) -> tuple[
++    list[ConversationMessage],
++    "asyncio.Future[tuple[MultiModalDataDict | None, MultiModalUUIDDict | None]] | None",
++]:
++    """Like `parse_chat_messages_async`, but media loading runs as a task.
++
++    The conversation (all the chat template needs) is returned immediately,
++    so the caller can render and tokenize while media is fetched and decoded.
++    Must be called from a running event loop; the caller owns the task and
++    must await or cancel it. The task is `None` when there is no media.
++    """
++    conversation: list[ConversationMessage] = []
++    mm_tracker = AsyncMultiModalItemTracker(
++        model_config,
++        media_io_kwargs=media_io_kwargs,
++    )
++
++    for msg in messages:
++        sub_messages = parse_chat_message_content(
++            msg,
++            mm_tracker,
++            content_format,
++            interleave_strings=(
++                content_format == "string"
++                and model_config.multimodal_config is not None
++                and model_config.multimodal_config.interleave_mm_strings
++            ),
++            mm_processor_kwargs=mm_processor_kwargs,
++        )
++
++        conversation.extend(sub_messages)
++
++    _postprocess_messages(conversation)
++
++    if not mm_tracker._items_by_modality:
++        return conversation, None
++    return conversation, asyncio.ensure_future(mm_tracker.resolve_items())
++
++
+ async def parse_chat_messages_async(
+     messages: list[ChatCompletionMessageParam],
+     model_config: ModelConfig,
+diff --git a/vllm/renderers/hf.py b/vllm/renderers/hf.py
+index 3f1c81dd0cca6a6f1811bdcbe7ff31b3bb563e65..6bf028afe6884dac2b804a325c9b884ac07d82b1 100644
+--- a/vllm/renderers/hf.py
++++ b/vllm/renderers/hf.py
+@@ -4,6 +4,8 @@ from __future__ import annotations
+ 
+ import asyncio
+ import copy
++import os
++import time
+ import inspect
+ import itertools
+ import weakref
+@@ -21,6 +23,7 @@ import jinja2.sandbox
+ import torch
+ from typing_extensions import override
+ 
++from vllm import rtprof
+ from vllm import envs
+ from vllm.exceptions import ChatTemplateResolutionError, VLLMValidationError
+ from vllm.inputs import EmbedsPrompt
+@@ -44,6 +47,7 @@ from vllm.renderers.chat_utils import (
+     load_chat_template,
+     parse_chat_messages,
+     parse_chat_messages_async,
++    parse_chat_messages_deferred,
+ )
+ from vllm.renderers.chat_utils.content_parser import (
+     PROMPT_EMBEDS_PLACEHOLDER_ID_PREFIX,
+@@ -57,7 +61,7 @@ from vllm.transformers_utils.processor import cached_get_processor
+ from vllm.utils.async_utils import make_async
+ from vllm.utils.func_utils import supports_kw
+ 
+-from .base import BaseRenderer
++from .base import MM_PENDING_KEY, BaseRenderer
+ from .inputs.preprocess import parse_dec_only_prompt
+ 
+ if TYPE_CHECKING:
+@@ -82,6 +86,13 @@ if TYPE_CHECKING:
+ 
+ logger = init_logger(__name__)
+ 
++# Load media underneath chat-template rendering and tokenization instead of
++# before them. Set VLLM_DEFER_MEDIA_LOAD=0 to restore the sequential order.
++_DEFER_MEDIA = os.environ.get("VLLM_DEFER_MEDIA_LOAD", "1") != "0"
++# How long the event loop stands aside for a freshly queued media decode to
++# reach its decoder before the chat template starts (microseconds; 0 = off).
++_MEDIA_HEAD_START_S = float(os.environ.get("VLLM_MEDIA_HEAD_START_US", "200")) / 1e6
++
+ 
+ # Cache of `tokenizer -> prompt_embeds placeholder token ID`. Keyed by the
+ # tokenizer object (not `id(tokenizer)`) so a fresh tokenizer landing at a
+@@ -1234,6 +1245,63 @@ class HfRenderer(BaseRenderer[HfTokenizer]):
+ 
+         return conversation, prompt
+ 
++    async def _render_messages_deferred_media(
++        self,
++        messages: list[ChatCompletionMessageParam],
++        params: ChatParams,
++        content_format,
++    ) -> tuple[list[ConversationMessage], DictPrompt]:
++        """Render the chat template while media loads in the background.
++
++        The returned prompt carries the still-running media task under
++        `MM_PENDING_KEY`; `BaseRenderer.render_chat_async` awaits it after
++        tokenization and fills in `multi_modal_data` / `multi_modal_uuids`.
++        """
++        model_config = self.model_config
++        conversation, mm_task = parse_chat_messages_deferred(
++            messages,
++            model_config,
++            content_format=content_format,
++            media_io_kwargs=params.media_io_kwargs,
++            mm_processor_kwargs=params.mm_processor_kwargs,
++        )
++        try:
++            if mm_task is not None:
++                # Let the media task reach its thread-pool decodes before the
++                # template starts: Jinja holds the GIL in its worker thread,
++                # which would otherwise keep the event loop from dispatching
++                # them until the render is over. Two passes of the loop: one
++                # for the task to spawn a sub-task per item, one for the
++                # items to do their cache lookups and submit their decodes.
++                with rtprof.span("api.media_dispatch"):
++                    await asyncio.sleep(0)
++                    await asyncio.sleep(0)
++                    if _MEDIA_HEAD_START_S > 0 and not mm_task.done():
++                        # A decode is now queued on a pool thread, but that
++                        # thread needs the GIL for its first few Python
++                        # steps and would lose the race for it to the
++                        # template thread. Stand aside briefly so it gets
++                        # into the (GIL-free) decoder first.
++                        time.sleep(_MEDIA_HEAD_START_S)
++            with rtprof.span("api.chat_template", nmsg=len(conversation)):
++                prompt_raw = await self._render_with_timeout(
++                    self._apply_chat_template_async(
++                        model_config,
++                        self.get_tokenizer(),
++                        conversation,
++                        **params.get_apply_chat_template_kwargs(),
++                    )
++                )
++            prompt = parse_dec_only_prompt(prompt_raw)
++        except BaseException:
++            if mm_task is not None:
++                mm_task.cancel()
++                await asyncio.gather(mm_task, return_exceptions=True)
++            raise
++        if mm_task is not None:
++            cast(dict, prompt)[MM_PENDING_KEY] = mm_task
++        return conversation, prompt
++
+     async def render_messages_async(
+         self,
+         messages: list[ChatCompletionMessageParam],
+@@ -1248,16 +1316,29 @@ class HfRenderer(BaseRenderer[HfTokenizer]):
+                 _ensure_prompt_embeds_placeholder_token(tokenizer)
+             )
+ 
++        content_format = resolve_chat_template_content_format(
++            chat_template=params.chat_template,
++            tools=params.chat_template_kwargs.get("tools"),
++            given_format=params.chat_template_content_format,
++            tokenizer=tokenizer,
++            model_config=model_config,
++        )
++        # The chat template and the tokenizer only need the conversation
++        # text, so media fetch + decode can run underneath them. Not done
++        # where later steps here need the media itself.
++        if (
++            _DEFER_MEDIA
++            and not model_config.enable_prompt_embeds
++            and not self.use_unified_vision_chunk
++        ):
++            return await self._render_messages_deferred_media(
++                messages, params, content_format
++            )
++
+         conversation, mm_data, mm_uuids = await parse_chat_messages_async(
+             messages,
+             model_config,
+-            content_format=resolve_chat_template_content_format(
+-                chat_template=params.chat_template,
+-                tools=params.chat_template_kwargs.get("tools"),
+-                given_format=params.chat_template_content_format,
+-                tokenizer=tokenizer,
+-                model_config=model_config,
+-            ),
++            content_format=content_format,
+             media_io_kwargs=params.media_io_kwargs,
+             mm_processor_kwargs=params.mm_processor_kwargs,
+         )
+@@ -1296,14 +1377,15 @@ class HfRenderer(BaseRenderer[HfTokenizer]):
+                 logger.warning_once(_TOKENIZE_OVERRIDE_WARNING)
+             chat_template_kwargs["tokenize"] = True
+ 
+-        prompt_raw = await self._render_with_timeout(
+-            self._apply_chat_template_async(
+-                model_config,
+-                tokenizer,
+-                conversation,
+-                **chat_template_kwargs,
++        with rtprof.span("api.chat_template", nmsg=len(conversation)):
++            prompt_raw = await self._render_with_timeout(
++                self._apply_chat_template_async(
++                    model_config,
++                    tokenizer,
++                    conversation,
++                    **chat_template_kwargs,
++                )
+             )
+-        )
+ 
+         # NOTE: use_unified_vision_chunk is currently specific to Kimi-K2.5
+         # model which uses unified vision chunks for both images and videos.
+diff --git a/vllm/renderers/segment_tokenize.py b/vllm/renderers/segment_tokenize.py
+new file mode 100644
+index 0000000000000000000000000000000000000000..f9b0978e60d71f8f23cd3edc18f7dc13c698785f
+--- /dev/null
++++ b/vllm/renderers/segment_tokenize.py
+@@ -0,0 +1,135 @@
++# SPDX-License-Identifier: Apache-2.0
++"""Incremental prompt tokenization for growing conversations.
++
++An agent loop sends the same conversation every turn with one more message
++at the end, and the full prompt is re-tokenized each time, which costs time
++linear in the history. This caches tokenization per message instead.
++
++The prompt text is split in front of every occurrence of one special token
++(for chat models, the token that opens a message). HF fast tokenizers pull
++added tokens out of the text before anything else and then normalize,
++pre-tokenize and encode each piece between them on its own, so encoding the
++segments separately and concatenating gives the same ids as encoding the
++whole text, provided the delimiter is an added token that is matched
++verbatim (`normalized=False`) and does not consume neighbouring whitespace or
++depend on neighbouring characters (`lstrip`, `rstrip`, `single_word` all
++False). Only such tokens are used, and the first few results are checked
++against a full tokenization; any mismatch disables the cache for good.
++"""
++
++import os
++import threading
++from collections import OrderedDict
++from typing import Any
++
++from vllm.logger import init_logger
++
++logger = init_logger(__name__)
++
++ENABLED = os.environ.get("VLLM_SEGMENT_TOKENIZE_CACHE", "1") != "0"
++
++_VERIFY_CALLS = 8
++_MAX_SEGMENTS = 8192
++_MIN_TEXT_CHARS = 512
++
++
++class SegmentTokenCache:
++    def __init__(self, tokenizer: Any) -> None:
++        self._tokenizer = tokenizer
++        self._lock = threading.Lock()
++        self._segments: OrderedDict[str, list[int]] = OrderedDict()
++        self._delimiter: str | None = None
++        self._verify_left = _VERIFY_CALLS
++        self._disabled = not ENABLED
++        self._candidates: list[str] | None = None
++
++    def _find_candidates(self) -> list[str]:
++        tok = self._tokenizer
++        if not getattr(tok, "is_fast", False):
++            return []
++        added = getattr(tok, "added_tokens_decoder", None)
++        if not added:
++            return []
++        out = []
++        for token in added.values():
++            content = getattr(token, "content", None)
++            if (
++                content
++                and getattr(token, "special", False)
++                and not getattr(token, "normalized", True)
++                and not getattr(token, "lstrip", True)
++                and not getattr(token, "rstrip", True)
++                and not getattr(token, "single_word", True)
++            ):
++                out.append(content)
++        return out
++
++    def _pick_delimiter(self, text: str) -> str | None:
++        if self._candidates is None:
++            self._candidates = self._find_candidates()
++        best, best_count = None, 1
++        for cand in self._candidates:
++            count = text.count(cand)
++            if count > best_count:
++                best, best_count = cand, count
++        return best
++
++    def encode(self, text: str, kwargs: dict[str, Any]) -> list[int] | None:
++        """Token ids for `text`, or None if the caller must tokenize in full."""
++        if self._disabled or len(text) < _MIN_TEXT_CHARS:
++            return None
++        if kwargs.get("add_special_tokens", True):
++            # Per-segment encoding would add BOS/EOS to every segment.
++            return None
++        if set(kwargs) - {"add_special_tokens", "truncation", "max_length"}:
++            return None
++
++        delimiter = self._delimiter
++        if delimiter is None or text.count(delimiter) < 2:
++            delimiter = self._pick_delimiter(text)
++            if delimiter is None:
++                return None
++            self._delimiter = delimiter
++
++        pieces = text.split(delimiter)
++        segments = [delimiter + p for p in pieces[1:]]
++        if pieces[0]:
++            segments.insert(0, pieces[0])
++
++        with self._lock:
++            cached = [self._segments.get(seg) for seg in segments]
++        missing = [seg for seg, ids in zip(segments, cached) if ids is None]
++        if missing:
++            # One batched call for every new segment.
++            unique = list(dict.fromkeys(missing))
++            encoded = self._tokenizer(unique, add_special_tokens=False)["input_ids"]
++            fresh = dict(zip(unique, encoded))
++            with self._lock:
++                for seg, ids in fresh.items():
++                    self._segments[seg] = ids
++                while len(self._segments) > _MAX_SEGMENTS:
++                    self._segments.popitem(last=False)
++            cached = [ids if ids is not None else fresh[seg] for seg, ids in zip(segments, cached)]
++
++        token_ids: list[int] = []
++        for ids in cached:
++            token_ids.extend(ids)  # type: ignore[arg-type]
++
++        max_length = kwargs.get("max_length")
++        if kwargs.get("truncation") and max_length is not None:
++            if len(token_ids) > max_length:
++                # Let the tokenizer apply its own truncation rules.
++                return None
++
++        if self._verify_left > 0:
++            self._verify_left -= 1
++            reference = self._tokenizer(text, **kwargs)["input_ids"]
++            if list(reference) != token_ids:
++                self._disabled = True
++                logger.warning(
++                    "Segmented tokenization disagreed with full tokenization "
++                    "(delimiter %r); disabling the segment cache.",
++                    delimiter,
++                )
++                return None
++        return token_ids
+diff --git a/vllm/rtprof.py b/vllm/rtprof.py
+new file mode 100644
+index 0000000000000000000000000000000000000000..6d7b8da323ddd20285955fa076642d8c3dfafead
+--- /dev/null
++++ b/vllm/rtprof.py
+@@ -0,0 +1,344 @@
++# SPDX-License-Identifier: Apache-2.0
++"""Real-time stage profiler (ultra_fast_vllm fork).
++
++Enabled by setting ``VLLM_RT_PROFILE_DIR=<dir>``. Every process that records
++appends JSON lines to ``<dir>/events.<pid>.jsonl``.
++
++All timestamps are ``time.monotonic_ns()`` (CLOCK_MONOTONIC), which is shared
++by every process on the machine, so spans from the client, the API server and
++the engine core line up on one timeline.
++
++CPU spans measure wall time on the calling thread. GPU work is asynchronous,
++so GPU spans use CUDA timing events instead: they are recorded without any
++sync and resolved to absolute times later, after the step's own sync point
++(`resolve_gpu`), against a periodically refreshed reference event.
++
++When disabled, every entry point is a cheap no-op.
++"""
++
++import atexit
++import functools
++import json
++import os
++import threading
++import time
++
++_DIR = os.environ.get("VLLM_RT_PROFILE_DIR") or ""
++ENABLED = bool(_DIR)
++
++now = time.monotonic_ns
++
++_FLUSH_INTERVAL_S = 0.25
++_GPU_REANCHOR_NS = 20_000_000_000
++
++_events: list[tuple] = []
++_pid = -1
++_proc = "?"
++_lock = threading.Lock()
++_file = None
++
++# GPU state (only touched from the worker thread).
++_gpu_pending: list[tuple] = []
++_gpu_ref = None  # (event, wall_ns)
++
++
++def set_proc(name: str) -> None:
++    """Label this process in the trace ("api", "engine", ...)."""
++    global _proc
++    _proc = name
++
++
++def _ensure() -> None:
++    """Start the flusher lazily, and again in a child after fork."""
++    global _pid, _events, _file, _gpu_pending, _gpu_ref
++    pid = os.getpid()
++    if pid == _pid:
++        return
++    with _lock:
++        if pid == _pid:
++            return
++        _events = []
++        _gpu_pending = []
++        _gpu_ref = None
++        os.makedirs(_DIR, exist_ok=True)
++        _file = open(os.path.join(_DIR, f"events.{pid}.jsonl"), "a")
++        _pid = pid
++        threading.Thread(target=_flush_loop, name="rtprof-flush", daemon=True).start()
++        atexit.register(flush)
++        _watch_gc()
++
++
++def _watch_gc() -> None:
++    """Record garbage-collection pauses of 1 ms or more as `gc.gen<N>` spans."""
++    import gc
++
++    start = [0]
++
++    def on_gc(phase, info):
++        if phase == "start":
++            start[0] = now()
++        elif now() - start[0] >= 1_000_000:
++            _events.append(
++                (f"gc.gen{info['generation']}", start[0], now(),
++                 threading.get_ident(), "cpu", {"collected": info["collected"]})
++            )
++
++    gc.callbacks.append(on_gc)
++
++
++def _flush_loop() -> None:
++    while True:
++        time.sleep(_FLUSH_INTERVAL_S)
++        flush()
++
++
++def flush() -> None:
++    global _events
++    if not ENABLED or _file is None:
++        return
++    with _lock:
++        batch, _events = _events, []
++        if not batch:
++            return
++        pid = _pid
++        lines = []
++        for name, t0, t1, tid, lane, meta in batch:
++            ev = {
++                "n": name,
++                "t0": t0,
++                "t1": t1,
++                "pid": pid,
++                "tid": tid,
++                "proc": _proc,
++                "lane": lane,
++            }
++            if meta:
++                ev["m"] = meta
++            lines.append(json.dumps(ev, default=str))
++        _file.write("\n".join(lines) + "\n")
++        _file.flush()
++
++
++def record(name: str, t0: int, t1: int, lane: str = "cpu", **meta) -> None:
++    if not ENABLED:
++        return
++    _ensure()
++    _events.append((name, t0, t1, threading.get_ident(), lane, meta))
++
++
++def mark(name: str, **meta) -> None:
++    """Record an instantaneous event."""
++    if not ENABLED:
++        return
++    t = now()
++    record(name, t, t, **meta)
++
++
++class span:
++    """``with rtprof.span("stage", rid=...):`` records a CPU wall-time span."""
++
++    __slots__ = ("name", "meta", "t0")
++
++    def __init__(self, name: str, **meta):
++        self.name = name
++        self.meta = meta
++
++    def __enter__(self):
++        if ENABLED:
++            self.t0 = now()
++        return self
++
++    def __exit__(self, *exc):
++        if ENABLED:
++            record(self.name, self.t0, now(), **self.meta)
++        return False
++
++    begin = __enter__
++    end = __exit__
++
++
++def traced(name: str):
++    """Decorator form of `span` for sync and async functions."""
++
++    def deco(fn):
++        if not ENABLED:
++            return fn
++        import inspect
++
++        if inspect.iscoroutinefunction(fn):
++
++            @functools.wraps(fn)
++            async def awrapper(*args, **kwargs):
++                t0 = now()
++                try:
++                    return await fn(*args, **kwargs)
++                finally:
++                    record(name, t0, now())
++
++            return awrapper
++
++        @functools.wraps(fn)
++        def wrapper(*args, **kwargs):
++            t0 = now()
++            try:
++                return fn(*args, **kwargs)
++            finally:
++                record(name, t0, now())
++
++        return wrapper
++
++    return deco
++
++
++# ----------------------------------------------------------------------------
++# GPU spans
++# ----------------------------------------------------------------------------
++
++
++def _new_event():
++    import torch
++
++    return torch.cuda.Event(enable_timing=True)
++
++
++class gpu_span:
++    """Times the GPU work enqueued inside the block, with no sync.
++
++    Also records the CPU wall time of the block (kernel launch cost) as a
++    separate ``<name>.launch`` span.
++    """
++
++    __slots__ = ("name", "meta", "t0", "e0")
++
++    def __init__(self, name: str, **meta):
++        self.name = name
++        self.meta = meta
++
++    def __enter__(self):
++        if ENABLED:
++            self.e0 = _new_event()
++            self.e0.record()
++            self.t0 = now()
++        return self
++
++    def __exit__(self, *exc):
++        if ENABLED:
++            t1 = now()
++            e1 = _new_event()
++            e1.record()
++            _ensure()
++            if len(_gpu_pending) < 4096:
++                _gpu_pending.append((self.name, self.e0, e1, self.meta))
++            record(self.name + ".launch", self.t0, t1, **self.meta)
++        return False
++
++    begin = __enter__
++    end = __exit__
++
++
++def resolve_gpu() -> None:
++    """Turn pending GPU spans into absolute-time events.
++
++    Call right after a point where the stream is known to be synced. Spans
++    whose events have not completed yet stay pending for the next call.
++    """
++    global _gpu_ref, _gpu_pending
++    if not ENABLED or not _gpu_pending:
++        return
++    import torch
++
++    t = now()
++    if _gpu_ref is None or t - _gpu_ref[1] > _GPU_REANCHOR_NS:
++        # Anchor GPU time to wall time: an event recorded on an idle stream
++        # completes "now". Costs one sync every _GPU_REANCHOR_NS.
++        torch.cuda.synchronize()
++        ref = _new_event()
++        ref.record()
++        ref.synchronize()
++        _gpu_ref = (ref, now())
++    ref, ref_ns = _gpu_ref
++    still_pending = []
++    for item in _gpu_pending:
++        name, e0, e1, meta = item
++        if not e1.query():
++            still_pending.append(item)
++            continue
++        g0 = ref_ns + int(ref.elapsed_time(e0) * 1e6)
++        g1 = ref_ns + int(ref.elapsed_time(e1) * 1e6)
++        record(name, g0, g1, lane="gpu", **meta)
++    _gpu_pending = still_pending
++
++
++# ----------------------------------------------------------------------------
++# Laps: consecutive phases on one thread, for drilling into a hot function.
++# ----------------------------------------------------------------------------
++
++FINE = ENABLED and os.environ.get("VLLM_RT_PROFILE_FINE") == "1"
++_lap_t = 0
++
++
++def lap_start() -> None:
++    global _lap_t
++    _lap_t = now()
++
++
++def lap(name: str) -> None:
++    """Record the time since the previous lap (or lap_start) as `name`."""
++    global _lap_t
++    t = now()
++    record(name, _lap_t, t)
++    _lap_t = t
++
++
++# ----------------------------------------------------------------------------
++# Function-level profiles of chosen regions (VLLM_RT_CPROFILE=1)
++# ----------------------------------------------------------------------------
++
++CPROFILE = ENABLED and os.environ.get("VLLM_RT_CPROFILE") == "1"
++_cprofiles: dict = {}
++
++
++class cprofile:
++    """``with rtprof.cprofile("region"):`` accumulates a cProfile of the block.
++
++    Off unless VLLM_RT_CPROFILE=1. Every 10th entry rewrites
++    ``<dir>/cprofile.<region>.<pid>.txt`` with the top functions by
++    cumulative time. Profiling inflates the timings; use it to see where
++    the time goes, not how much there is.
++    """
++
++    __slots__ = ("name", "prof")
++
++    def __init__(self, name: str):
++        self.name = name
++
++    def __enter__(self):
++        if CPROFILE:
++            import cProfile
++
++            entry = _cprofiles.get(self.name)
++            if entry is None:
++                entry = _cprofiles[self.name] = [cProfile.Profile(), 0]
++            self.prof = entry[0]
++            try:
++                self.prof.enable()
++            except ValueError:  # another profiler is active on this thread
++                self.prof = None
++        return self
++
++    def __exit__(self, *exc):
++        if CPROFILE and self.prof is not None:
++            self.prof.disable()
++            entry = _cprofiles[self.name]
++            entry[1] += 1
++            if entry[1] % 10 == 0:
++                import io
++                import pstats
++
++                buf = io.StringIO()
++                buf.write(f"{entry[1]} calls\n")
++                pstats.Stats(self.prof, stream=buf).sort_stats("cumulative").print_stats(45)
++                path = os.path.join(_DIR, f"cprofile.{self.name}.{os.getpid()}.txt")
++                with open(path, "w") as f:
++                    f.write(buf.getvalue())
++        return False
+diff --git a/vllm/third_party/flash_linear_attention/ops/chunk.py b/vllm/third_party/flash_linear_attention/ops/chunk.py
+index caf8b0c976546141be9bdb35c1d36716daf3c176..907ddc95a0ba22c082474918c0236730793ee876 100644
+--- a/vllm/third_party/flash_linear_attention/ops/chunk.py
++++ b/vllm/third_party/flash_linear_attention/ops/chunk.py
+@@ -10,6 +10,8 @@
+ 
+ import torch
+ 
++from vllm import rtprof
++
+ from .chunk_delta_h import chunk_gated_delta_rule_fwd_h
+ from .chunk_o import chunk_fwd_o
+ from .chunk_scaled_dot_kkt import chunk_scaled_dot_kkt_fwd
+@@ -33,11 +35,17 @@ def chunk_gated_delta_rule_fwd(
+     chunk_indices: torch.Tensor | None = None,
+     chunk_offsets: torch.Tensor | None = None,
+     core_attn_out: torch.Tensor | None = None,
++    return_chunk_states: bool = False,
+ ):
++    _lap = rtprof.FINE and not torch.cuda.is_current_stream_capturing()
++    if _lap:
++        rtprof.lap("fla.enter")
+     g = chunk_local_cumsum(
+         g, chunk_size=FLA_CHUNK_SIZE, cu_seqlens=cu_seqlens, chunk_indices=chunk_indices
+     )
+     # obtain WY representation. u is actually the new v.
++    if _lap:
++        rtprof.lap("fla.cumsum")
+     A = chunk_scaled_dot_kkt_fwd(
+         k=k,
+         beta=beta,
+@@ -46,9 +54,13 @@ def chunk_gated_delta_rule_fwd(
+         chunk_indices=chunk_indices,
+         output_dtype=torch.float32,
+     )
++    if _lap:
++        rtprof.lap("fla.kkt")
+     A = solve_tril(
+         A=A, cu_seqlens=cu_seqlens, chunk_indices=chunk_indices, output_dtype=k.dtype
+     )
++    if _lap:
++        rtprof.lap("fla.solve_tril")
+     w, u = recompute_w_u_fwd(
+         k=k,
+         v=v,
+@@ -58,6 +70,8 @@ def chunk_gated_delta_rule_fwd(
+         cu_seqlens=cu_seqlens,
+         chunk_indices=chunk_indices,
+     )
++    if _lap:
++        rtprof.lap("fla.wu")
+     h, v_new, final_state = chunk_gated_delta_rule_fwd_h(
+         k=k,
+         w=w,
+@@ -69,6 +83,8 @@ def chunk_gated_delta_rule_fwd(
+         chunk_indices=chunk_indices,
+         chunk_offsets=chunk_offsets,
+     )
++    if _lap:
++        rtprof.lap("fla.fwd_h")
+     o = chunk_fwd_o(
+         q=q,
+         k=k,
+@@ -80,6 +96,10 @@ def chunk_gated_delta_rule_fwd(
+         chunk_indices=chunk_indices,
+         core_attn_out=core_attn_out,
+     )
++    if _lap:
++        rtprof.lap("fla.fwd_o")
++    if return_chunk_states:
++        return g, o, A, final_state, None, h, None
+     if SUPPRESS_LEVEL < 3:
+         return g, o, A, final_state, None, None, None
+     elif SUPPRESS_LEVEL >= 3:
+@@ -149,6 +169,7 @@ def chunk_gated_delta_rule(
+     chunk_offsets: torch.Tensor | None = None,
+     use_qk_l2norm_in_kernel: bool = False,
+     core_attn_out: torch.Tensor | None = None,
++    return_chunk_states: bool = False,
+ ):
+     r"""
+     Args:
+@@ -227,6 +248,28 @@ def chunk_gated_delta_rule(
+             )
+     if scale is None:
+         scale = k.shape[-1] ** -0.5
++    if return_chunk_states:
++        # Same math as the autograd wrapper below, keeping `h`: row i is the
++        # recurrent state before chunk i, i.e. after i * FLA_CHUNK_SIZE tokens
++        # of that chunk's sequence. Used for mid-prefill checkpoints.
++        assert not use_qk_l2norm_in_kernel
++        q, k, v, g, beta = (t.contiguous() for t in (q, k, v, g, beta))
++        _, o, _, final_state, _, h, _ = chunk_gated_delta_rule_fwd(
++            q=q,
++            k=k,
++            v=v,
++            g=g,
++            beta=beta,
++            scale=scale,
++            initial_state=initial_state,
++            output_final_state=output_final_state,
++            cu_seqlens=cu_seqlens,
++            chunk_indices=chunk_indices,
++            chunk_offsets=chunk_offsets,
++            core_attn_out=core_attn_out,
++            return_chunk_states=True,
++        )
++        return o.to(q.dtype), final_state, h
+     o, final_state = ChunkGatedDeltaRuleFunction.apply(
+         q,
+         k,
+diff --git a/vllm/v1/attention/backends/flash_attn.py b/vllm/v1/attention/backends/flash_attn.py
+index 08c1c24ba75fec55bae4ec1bd5113354e595d654..90c95f95d3294319251da2bd54e27d7d31c9d1f2 100755
+--- a/vllm/v1/attention/backends/flash_attn.py
++++ b/vllm/v1/attention/backends/flash_attn.py
+@@ -4,6 +4,7 @@
+ 
+ import copy
+ import functools
++import os
+ from dataclasses import dataclass
+ from typing import Any, ClassVar
+ 
+@@ -641,6 +642,78 @@ class FlashAttentionMetadataBuilder(AttentionMetadataBuilder[FlashAttentionMetad
+             num_splits=max_num_splits,
+         )
+ 
++    # Largest query length / row count handled by row expansion.
++    _ROWEXP_MAX_QUERY_LEN: ClassVar[int] = 16
++    _ROWEXP_MAX_ROWS: ClassVar[int] = 512
++
++    def _expand_uniform_decode(
++        self,
++        num_reqs: int,
++        num_actual_tokens: int,
++        max_query_len: int,
++        seq_lens: torch.Tensor,
++        block_table: torch.Tensor,
++    ) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor] | None:
++        """Present a uniform multi-token decode batch (speculative
++        verification: every request has the same short query) to FA2 as one
++        single-token query per row.
++
++        FA2 only takes its fast decode path -- GQA heads packed per KV head,
++        one pass over the KV cache -- when max_query_len == 1. With a short
++        multi-token query it scans the whole context once per query head,
++        which makes a verification step grow steeply with context length. A
++        token at offset i of a q-token query attends to seq_len - (q - 1 - i)
++        cached keys (the query's own K/V are written to the cache before
++        attention), so each token can be its own row sharing the request's
++        block table. This is also the same kernel path, row for row, that
++        plain single-token decoding uses.
++
++        Returns (query_start_loc, seq_lens, block_table) in persistent
++        buffers, so the result is stable under full CUDA graph replay, or
++        None when the batch does not qualify.
++        """
++        q = max_query_len
++        if (
++            not self._rowexp_enabled
++            or q <= 1
++            or q > self._ROWEXP_MAX_QUERY_LEN
++            or num_actual_tokens != num_reqs * q
++            or num_actual_tokens > self._ROWEXP_MAX_ROWS
++        ):
++            return None
++        if self._rowexp_qsl is None:
++            rows = self._ROWEXP_MAX_ROWS
++            self._rowexp_qsl = torch.arange(
++                rows + 1, dtype=torch.int32, device=self.device
++            )
++            self._rowexp_seq_lens = torch.zeros(
++                rows, dtype=seq_lens.dtype, device=self.device
++            )
++            self._rowexp_block_table = torch.zeros(
++                (rows, block_table.shape[1]),
++                dtype=block_table.dtype,
++                device=self.device,
++            )
++            self._rowexp_offsets = torch.arange(
++                self._ROWEXP_MAX_QUERY_LEN, dtype=seq_lens.dtype, device=self.device
++            )
++        assert self._rowexp_seq_lens is not None
++        assert self._rowexp_block_table is not None
++        n = num_actual_tokens
++        # Row b*q + i sees seq_lens[b] - (q - 1 - i) keys.
++        row_lens = (
++            seq_lens[:num_reqs, None] - (q - 1) + self._rowexp_offsets[None, :q]
++        ).reshape(-1)
++        self._rowexp_seq_lens[:n].copy_(row_lens)
++        self._rowexp_block_table[:n].copy_(
++            block_table[:num_reqs].repeat_interleave(q, dim=0)
++        )
++        return (
++            self._rowexp_qsl[: n + 1],
++            self._rowexp_seq_lens[:n],
++            self._rowexp_block_table[:n],
++        )
++
+     def _store_scheduler_metadata(
+         self, scheduler_metadata: torch.Tensor | None
+     ) -> torch.Tensor | None:
+@@ -685,6 +758,15 @@ class FlashAttentionMetadataBuilder(AttentionMetadataBuilder[FlashAttentionMetad
+             head_size_v=head_size_v,
+         )
+         self.aot_schedule = fa_version == 3
++        # Row-expanded verification (see `_expand_uniform_decode`).
++        self._rowexp_enabled = (
++            fa_version == 2
++            and self.parallel_config.decode_context_parallel_size <= 1
++            and os.environ.get("VLLM_RT_FA2_ROW_VERIFY", "1") == "1"
++        )
++        self._rowexp_qsl: torch.Tensor | None = None
++        self._rowexp_seq_lens: torch.Tensor | None = None
++        self._rowexp_block_table: torch.Tensor | None = None
+ 
+         if (
+             vllm_config.kernel_config.enable_jit_warmup
+@@ -936,6 +1018,18 @@ class FlashAttentionMetadataBuilder(AttentionMetadataBuilder[FlashAttentionMetad
+                 "break FULL CUDA graph replay; allocate the buffer as int32."
+             )
+ 
++        if (
++            scheduler_metadata is None
++            and causal is True
++            and common_attn_metadata.mm_req_doc_ranges is None
++        ):
++            rowexp = self._expand_uniform_decode(
++                num_reqs, num_actual_tokens, max_query_len, seq_lens, block_table_tensor
++            )
++            if rowexp is not None:
++                query_start_loc, seq_lens, block_table_tensor = rowexp
++                max_query_len = 1
++
+         attn_metadata = FlashAttentionMetadata(
+             num_actual_tokens=num_actual_tokens,
+             max_query_len=max_query_len,
+diff --git a/vllm/v1/attention/backends/gdn_attn.py b/vllm/v1/attention/backends/gdn_attn.py
+index 07034faf8c98ef2190e92d883c405479c9f6695c..c856ebf2d806dbda4a104412b7d233974fbe954a 100644
+--- a/vllm/v1/attention/backends/gdn_attn.py
++++ b/vllm/v1/attention/backends/gdn_attn.py
+@@ -67,6 +67,28 @@ def plan_flashinfer_checkpoints(
+     return every_n_tokens, cu_starts, rows
+ 
+ 
++def plan_triton_checkpoint_rows(offsets: list[int], query_lens: list[int]) -> list[int]:
++    """Row of the FLA chunk kernel's per-chunk states for each checkpoint row.
++
++    The kernel emits one state per chunk, sequence by sequence: the state
++    before the chunk, i.e. after `chunk * 64` tokens of its sequence. Offsets
++    are multiples of 64; rows without a checkpoint (offset 0) map to row 0 and
++    are skipped by the exporter. Same argument layout as
++    `plan_flashinfer_checkpoints`.
++    """
++    chunk = FLASHINFER_GDN_CHECKPOINT_ALIGNMENT
++    first = len(offsets) - len(query_lens)
++    rows = [0] * len(offsets)
++    base = 0
++    for i, query_len in enumerate(query_lens):
++        offset = offsets[first + i]
++        if offset:
++            assert offset % chunk == 0 and offset < query_len
++            rows[first + i] = base + offset // chunk
++        base += -(-query_len // chunk)
++    return rows
++
++
+ @dataclass(slots=True)
+ class GDNFlashInferCheckpointPlan:
+     every_n_tokens: int
+@@ -106,6 +128,9 @@ class GDNAttentionMetadata:
+ 
+     checkpoint: MambaPrefillCheckpointMetadata | None = None
+     flashinfer_checkpoint_plan: GDNFlashInferCheckpointPlan | None = None
++    # Triton/FLA prefill: row of the kernel's per-chunk states that holds each
++    # checkpoint row's state.
++    triton_checkpoint_rows: torch.Tensor | None = None
+     has_initial_state: torch.Tensor | None = None
+ 
+     spec_query_start_loc: torch.Tensor | None = None  # shape: [num_spec_decodes + 1,]
+@@ -194,6 +219,14 @@ class GDNAttentionMetadataBuilder(AttentionMetadataBuilder[GDNAttentionMetadata]
+             and checkpoint_alignment % FLASHINFER_GDN_CHECKPOINT_ALIGNMENT == 0
+         )
+ 
++        # The Triton/FLA chunk kernel already computes the state at every
++        # 64-token chunk start, so it can export checkpoints on that grid.
++        self.plan_triton_checkpoints = (
++            self.gdn_prefill_backend == "triton"
++            and checkpoint_alignment is not None
++            and checkpoint_alignment % FLASHINFER_GDN_CHECKPOINT_ALIGNMENT == 0
++        )
++
+         if self.speculative_config:
+             assert self.speculative_config.num_speculative_tokens is not None
+             self.num_spec: int = self.speculative_config.num_speculative_tokens
+@@ -626,6 +659,19 @@ class GDNAttentionMetadataBuilder(AttentionMetadataBuilder[GDNAttentionMetadata]
+                 rows=plan[len(cu_starts) :],
+             )
+ 
++        triton_checkpoint_rows: torch.Tensor | None = None
++        if checkpoint is not None and self.plan_triton_checkpoints:
++            assert checkpoint.offsets is not None
++            assert checkpoint.query_lens is not None
++            num_prefill_rows = prefill_query_start_loc_cpu.shape[0] - 1
++            triton_checkpoint_rows = async_tensor_h2d(
++                plan_triton_checkpoint_rows(
++                    checkpoint.offsets, checkpoint.query_lens[-num_prefill_rows:]
++                ),
++                query_start_loc.device,
++                torch.int64,
++            )
++
+         # Function code counted on either presency non-spec decode or spec decode,
+         # but not both.
+         assert not (num_decodes > 0 and num_spec_decodes > 0), (
+@@ -705,6 +751,7 @@ class GDNAttentionMetadataBuilder(AttentionMetadataBuilder[GDNAttentionMetadata]
+             num_actual_tokens=m.num_actual_tokens,
+             checkpoint=checkpoint,
+             flashinfer_checkpoint_plan=flashinfer_checkpoint_plan,
++            triton_checkpoint_rows=triton_checkpoint_rows,
+             has_initial_state=has_initial_state,
+             chunk_indices=chunk_indices,
+             chunk_offsets=chunk_offsets,
+diff --git a/vllm/v1/engine/async_llm.py b/vllm/v1/engine/async_llm.py
+index 5ce033688a3ece19a003888134d9232dc12045a8..4666592218e75437f83b4c5bdc536a6659e98c10 100644
+--- a/vllm/v1/engine/async_llm.py
++++ b/vllm/v1/engine/async_llm.py
+@@ -8,6 +8,7 @@ from collections.abc import AsyncGenerator, Iterable, Mapping
+ from copy import copy
+ from typing import Any
+ 
++from vllm import rtprof
+ import vllm.envs as envs
+ from vllm import TokensPrompt
+ from vllm.config import VllmConfig
+@@ -494,6 +495,8 @@ class AsyncLLM(EngineClient):
+         else:
+             if isinstance(prompt, dict) and "type" in prompt:
+                 # Rendered EngineInput; no blocking preprocessing needed.
++                _rt = rtprof.span("api.process_inputs", rid=request_id).begin()
++                _cp = rtprof.cprofile("process_inputs").__enter__()
+                 request = self.input_processor.process_inputs(
+                     request_id,
+                     prompt,
+@@ -508,6 +511,8 @@ class AsyncLLM(EngineClient):
+                     session_id=session_id,
+                     kv_hints=kv_hints,
+                 )
++                _cp.__exit__()
++                _rt.end()
+             else:
+                 # Raw prompts require tokenization and possibly multimodal
+                 # processing, which must not block the event loop.
+@@ -592,10 +597,12 @@ class AsyncLLM(EngineClient):
+             self.check_admission(request_id=request.request_id)
+ 
+         # Register locally before the first await so concurrent tasks see this request.
+-        self.output_processor.add_request(request, prompt, parent_req, index, queue)
++        with rtprof.span("api.output_proc_add_request", rid=request.request_id):
++            self.output_processor.add_request(request, prompt, parent_req, index, queue)
+ 
+         # Add the EngineCoreRequest to EngineCore (separate process).
+-        await self.engine_core.add_request_async(request)
++        with rtprof.span("api.encode_send_request", rid=request.request_id):
++            await self.engine_core.add_request_async(request)
+ 
+         if self.log_requests:
+             logger.info("Added request %s.", request.request_id)
+@@ -916,12 +923,13 @@ class AsyncLLM(EngineClient):
+                             renderer.queue_mm_cache_invalidations(missing_hashes)
+ 
+                         # 2) Process EngineCoreOutputs.
+-                        processed_outputs = output_processor.process_outputs(
+-                            outputs_slice,
+-                            outputs.timestamp,
+-                            iteration_stats,
+-                            weight_version=outputs.weight_version,
+-                        )
++                        with rtprof.span("api.process_outputs", n=len(outputs_slice)):
++                            processed_outputs = output_processor.process_outputs(
++                                outputs_slice,
++                                outputs.timestamp,
++                                iteration_stats,
++                                weight_version=outputs.weight_version,
++                            )
+                         # NOTE: RequestOutputs are pushed to their queues.
+                         assert not processed_outputs.request_outputs
+ 
+diff --git a/vllm/v1/engine/core.py b/vllm/v1/engine/core.py
+index cafb0d0b55f1f2a5749772017ac99960626d1c30..89e8d768c3bcb41fe0d30689c9e385465e937ab2 100644
+--- a/vllm/v1/engine/core.py
++++ b/vllm/v1/engine/core.py
+@@ -18,6 +18,7 @@ from multiprocessing.queues import Queue
+ from typing import Any, TypeVar, cast, get_args
+ 
+ import msgspec
++import numpy as np
+ import pydantic
+ import zmq
+ 
+@@ -35,6 +36,7 @@ from vllm.distributed.ec_transfer.ec_connector.encoder_output_width import (
+ )
+ from vllm.envs import enable_envs_cache
+ from vllm.exceptions import VLLMValidationError
++from vllm import rtprof
+ from vllm.logger import configure_logging, init_logger
+ from vllm.logging_utils.dump_input import dump_engine_exception
+ from vllm.lora.request import LoRARequest
+@@ -120,6 +122,12 @@ from vllm.version import __version__ as VLLM_VERSION
+ 
+ logger = init_logger(__name__)
+ 
++# Reuse the previous request's prefix block hashes (see
++# `EngineCore._reusable_block_hashes`). CHECK recomputes every hash and
++# raises on any difference; for validation runs only.
++_REUSE_BLOCK_HASHES = os.environ.get("VLLM_REUSE_BLOCK_HASHES", "1") != "0"
++_CHECK_BLOCK_HASHES = os.environ.get("VLLM_CHECK_BLOCK_HASHES", "0") == "1"
++
+ 
+ HANDSHAKE_TIMEOUT_MINS = 5
+ 
+@@ -259,6 +267,12 @@ class EngineCore:
+                 num_lookahead_tokens=vllm_config.num_hash_lookahead_tokens,
+             )
+ 
++        # Prompt block hashes of the last admitted request; touched only by
++        # the thread that preprocesses requests.
++        self._block_hash_memo: tuple | None = None
++
++        if rtprof.ENABLED:
++            self._rtprof_install()
+         self.step_fn = (
+             self.step if self.batch_queue is None else self.step_with_batch_queue
+         )
+@@ -1255,6 +1269,109 @@ class EngineCore:
+         """Return the latest committed weight version."""
+         return self._weight_version
+ 
++    def _block_hash_reuse_key(self, request: EngineCoreRequest) -> tuple | None:
++        """Everything besides tokens and multimodal items that feeds block
++        hashes, or None if this request cannot share hashes with another."""
++        if (
++            self.request_block_hasher is None
++            or self.prefix_hash_config is None
++            or request.prompt_embeds is not None
++            or not isinstance(request.prompt_token_ids, np.ndarray)
++        ):
++            return None
++        lora = request.lora_request
++        return (
++            request.cache_salt,
++            (lora.lora_name, lora.lora_path) if lora else None,
++        )
++
++    @staticmethod
++    def _mm_hash_inputs(request: EngineCoreRequest) -> list[tuple]:
++        return [
++            (f.identifier, f.mm_position.offset, f.mm_position.length)
++            for f in request.mm_features or ()
++        ]
++
++    def _reusable_block_hashes(
++        self, request: EngineCoreRequest, key: tuple
++    ) -> list[BlockHash] | None:
++        """Prefix block hashes shared with the previous request.
++
++        A closed-loop agent resends the conversation with one more turn, so
++        nearly every block of the new prompt was hashed for the last request.
++        Block hashes are chained, so block i can be reused exactly when all of
++        its inputs up to its end (plus the lookahead tokens) are unchanged:
++        the tokens, the multimodal items overlapping them, and the
++        request-wide keys in `key`.
++        """
++        memo = self._block_hash_memo
++        if memo is None or memo[0] != key:
++            return None
++        _, old_ids, old_hashes, old_mm = memo
++        ids = request.prompt_token_ids
++        n = min(len(old_ids), len(ids))
++        differs = old_ids[:n] != ids[:n]
++        # Number of leading tokens whose hash inputs are unchanged.
++        same = int(differs.argmax()) if differs.any() else n
++        new_mm = self._mm_hash_inputs(request)
++        for old_item, new_item in zip(old_mm, new_mm):
++            if old_item != new_item:
++                same = min(same, old_item[1], new_item[1])
++                break
++        else:
++            if len(old_mm) != len(new_mm):
++                longer = old_mm if len(old_mm) > len(new_mm) else new_mm
++                same = min(same, longer[min(len(old_mm), len(new_mm))][1])
++        cfg = self.prefix_hash_config
++        assert cfg is not None
++        num_blocks = min(
++            max(same - cfg.num_lookahead_tokens, 0) // cfg.hash_block_size,
++            len(old_hashes),
++        )
++        return list(old_hashes[:num_blocks]) if num_blocks else None
++
++    def _remember_block_hashes(
++        self, request: EngineCoreRequest, key: tuple, req: Request
++    ) -> None:
++        # Snapshot now: the scheduler extends `req.block_hashes` as it decodes.
++        self._block_hash_memo = (
++            key,
++            np.array(request.prompt_token_ids, dtype=np.int32),
++            tuple(req.block_hashes),
++            self._mm_hash_inputs(request),
++        )
++
++    def _rtprof_install(self) -> None:
++        """Wrap the per-step entry points with profiler spans."""
++        rtprof.set_proc("engine")
++        sched, ex = self.scheduler, self.model_executor
++
++        _schedule = sched.schedule
++
++        def schedule(*a, **k):
++            t0 = rtprof.now()
++            out = _schedule(*a, **k)
++            rtprof.record(
++                "engine.schedule",
++                t0,
++                rtprof.now(),
++                ntok=out.total_num_scheduled_tokens,
++                nreq=len(out.num_scheduled_tokens),
++                nenc=sum(len(v) for v in out.scheduled_encoder_inputs.values()),
++            )
++            return out
++
++        sched.schedule = schedule  # type: ignore[method-assign]
++        for obj, attr, name in (
++            (sched, "update_from_output", "engine.update_from_output"),
++            (sched, "get_grammar_bitmask", "engine.grammar_bitmask"),
++            (ex, "execute_model", "engine.execute_model"),
++            (ex, "sample_tokens", "engine.sample_tokens"),
++            (self, "_wait_for_output", "engine.wait_output"),
++            (self, "add_request", "engine.add_request"),
++        ):
++            setattr(obj, attr, rtprof.traced(name)(getattr(obj, attr)))
++
+     def preprocess_add_request(self, request: EngineCoreRequest) -> tuple[Request, int]:
+         """Preprocess the request.
+ 
+@@ -1285,9 +1402,28 @@ class EngineCore:
+             params.watermarking = True
+ 
+         frontend_hashes = frontend_block_hashes(request, self.prefix_hash_config)
++        reuse_key = None
++        if frontend_hashes is None and _REUSE_BLOCK_HASHES:
++            reuse_key = self._block_hash_reuse_key(request)
++            if reuse_key is not None:
++                frontend_hashes = self._reusable_block_hashes(request, reuse_key)
++        num_reused = len(frontend_hashes) if frontend_hashes else 0
+         req = Request.from_engine_core_request(
+             request, self.request_block_hasher, frontend_hashes
+         )
++        if reuse_key is not None:
++            if _CHECK_BLOCK_HASHES and num_reused:
++                fresh = Request.from_engine_core_request(
++                    request, self.request_block_hasher, None
++                )
++                if fresh.block_hashes != req.block_hashes:
++                    raise RuntimeError(
++                        f"reused prefix block hashes diverge for {request.request_id}"
++                    )
++            self._remember_block_hashes(request, reuse_key, req)
++            rtprof.mark(
++                "engine.block_hash_reuse", reused=num_reused, total=len(req.block_hashes)
++            )
+         if req.use_structured_output:
+             # Note on thread safety: no race condition.
+             # `grammar_init` is only invoked in input processing thread. For
+@@ -2235,9 +2371,19 @@ class EngineCoreProc(EngineCore):
+                     # Deserialize the request data.
+                     request: Any
+                     if request_type == EngineCoreRequestType.ADD:
+-                        req: EngineCoreRequest = add_request_decoder.decode(data_frames)
++                        with rtprof.span("engine.decode_request"):
++                            req: EngineCoreRequest = add_request_decoder.decode(
++                                data_frames
++                            )
+                         try:
+-                            request = self.preprocess_add_request(req)
++                            with (
++                                rtprof.span(
++                                    "engine.preprocess_add_request",
++                                    rid=req.request_id,
++                                ),
++                                rtprof.cprofile("engine_preprocess"),
++                            ):
++                                request = self.preprocess_add_request(req)
+                         except MultiModalCacheMissError as e:
+                             # P0/P1 shadow drift -- return a retryable signal (P0
+                             # drops the stale entry, client resends with data).
+@@ -2332,10 +2478,11 @@ class EngineCoreProc(EngineCore):
+                         reuse_buffers.append(reclaimed)
+ 
+                 buffer = reuse_buffers.pop() if reuse_buffers else bytearray()
+-                buffers = encoder.encode_into(outputs, buffer)
+-                tracker = self._send_msg_tracking_payload(
+-                    sockets[client_index], buffers
+-                )
++                with rtprof.span("engine.encode_send_output"):
++                    buffers = encoder.encode_into(outputs, buffer)
++                    tracker = self._send_msg_tracking_payload(
++                        sockets[client_index], buffers
++                    )
+                 if not tracker.done:
+                     pending.appendleft((tracker, buffer))
+                 elif len(reuse_buffers) < max_reuse_bufs:
+diff --git a/vllm/v1/engine/core_client.py b/vllm/v1/engine/core_client.py
+index b2bea515a233947bb02792a8c0f15b5dd21680e1..c1304bfc2cbb243fef2f43ba952ed5529c0810b4 100644
+--- a/vllm/v1/engine/core_client.py
++++ b/vllm/v1/engine/core_client.py
+@@ -22,6 +22,7 @@ import numpy as np
+ import zmq
+ import zmq.asyncio
+ 
++from vllm import rtprof
+ from vllm import envs
+ from vllm.config import VllmConfig
+ from vllm.config.kv_events import KVEventsConfig
+@@ -1251,7 +1252,8 @@ class AsyncMPClient(MPClient):
+                 while True:
+                     frames = await output_socket.recv_multipart(copy=False)
+                     resources.validate_alive(frames)
+-                    outputs: EngineCoreOutputs = decoder.decode(frames)
++                    with rtprof.span("api.decode_output"):
++                        outputs: EngineCoreOutputs = decoder.decode(frames)
+                     if outputs.utility_output:
+                         if (
+                             outputs.utility_output.call_id == EEP_NOTIFICATION_CALL_ID
+diff --git a/vllm/v1/engine/detokenizer.py b/vllm/v1/engine/detokenizer.py
+index bee2d07471d7560358125eeb7dea8078bccc8854..a0e4cea1c3c9027f3cec666693956f4d005ce47d 100644
+--- a/vllm/v1/engine/detokenizer.py
++++ b/vllm/v1/engine/detokenizer.py
+@@ -1,5 +1,6 @@
+ # SPDX-License-Identifier: Apache-2.0
+ # SPDX-FileCopyrightText: Copyright contributors to the vLLM project
++import os
+ import sys
+ from abc import ABC, abstractmethod
+ from bisect import bisect_left
+@@ -178,6 +179,31 @@ class BaseIncrementalDetokenizer(IncrementalDetokenizer, ABC):
+         return ""
+ 
+ 
++# The decode stream is primed with prompt tokens so the first generated token
++# is rendered in context (leading space, partial characters). It decodes
++# everything it is primed with on the first step, which for a 45k-token agent
++# prompt is several milliseconds added to time-to-first-token. Only the last
++# few tokens can affect how the next one is rendered, so prime with a short
++# tail, provided that tail decodes to some text (a tail of only skipped
++# special tokens would look like start-of-text to the decoder).
++# VLLM_DETOK_PRIME_TOKENS=0 restores priming with the whole prompt.
++_DETOK_PRIME_TOKENS = int(os.environ.get("VLLM_DETOK_PRIME_TOKENS", "64"))
++
++
++def _prime_ids(tokenizer: "Tokenizer", request: EngineCoreRequest, skip_special: bool):
++    ids = request.prompt_token_ids
++    n = _DETOK_PRIME_TOKENS
++    if n <= 0 or ids is None or len(ids) <= n:
++        return ids
++    tail = list(ids[-n:])
++    try:
++        if tokenizer.decode(tail, skip_special_tokens=skip_special):
++            return tail
++    except Exception:
++        pass
++    return ids
++
++
+ class FastIncrementalDetokenizer(BaseIncrementalDetokenizer):
+     def __init__(self, tokenizer: TokenizersBackend, request: EngineCoreRequest):
+         super().__init__(request)
+@@ -195,7 +221,7 @@ class FastIncrementalDetokenizer(BaseIncrementalDetokenizer):
+         # fastokens shim that replaces ``tokenizers.decoders.DecodeStream``)
+         # are honored regardless of import order.
+         self.stream = tokenizers.decoders.DecodeStream(
+-            ids=request.prompt_token_ids,
++            ids=_prime_ids(self.tokenizer, request, self.skip_special_tokens),
+             skip_special_tokens=self.skip_special_tokens,
+         )
+ 
+diff --git a/vllm/v1/worker/gpu/async_utils.py b/vllm/v1/worker/gpu/async_utils.py
+index 1ee3d5ab3748446426d31237e72a191c8c57a4f7..2fde39de5b7150366a9ad6c863522525642228d7 100644
+--- a/vllm/v1/worker/gpu/async_utils.py
++++ b/vllm/v1/worker/gpu/async_utils.py
+@@ -9,6 +9,7 @@ import numpy as np
+ import torch
+ 
+ import vllm.envs as envs
++from vllm import rtprof
+ from vllm.model_executor.layers.fused_moe.all2all_utils import get_ep_all2all_manager
+ from vllm.platforms import current_platform
+ from vllm.v1.outputs import (
+@@ -190,7 +191,9 @@ class AsyncOutput(AsyncModelRunnerOutput):
+             self.copy_event.record(copy_stream)
+ 
+     def get_output(self) -> ModelRunnerOutput:
+-        self.copy_event.synchronize()
++        with rtprof.span("worker.wait_gpu_output"):
++            self.copy_event.synchronize()
++        rtprof.resolve_gpu()
+ 
+         # NOTE(woosuk): The following code is to ensure compatibility with
+         # the existing model runner.
+@@ -201,6 +204,10 @@ class AsyncOutput(AsyncModelRunnerOutput):
+         for token_ids, num_tokens in zip(sampled_token_ids, num_sampled_tokens):
+             del token_ids[num_tokens:]
+         self.model_runner_output.sampled_token_ids = sampled_token_ids
++        if rtprof.ENABLED and sampled_token_ids:
++            # Tokens emitted this step (1 + accepted drafts) for the first request.
++            rtprof.mark("worker.step_tokens", n=num_sampled_tokens[0],
++                        ids=sampled_token_ids[0])
+         if self.num_drafted_tokens_per_req_np is not None:
+             assert self.num_verified_tokens_per_req_np is not None
+             num_drafted = self.num_drafted_tokens_per_req_np.tolist()
+diff --git a/vllm/v1/worker/gpu/mm/encoder_runner.py b/vllm/v1/worker/gpu/mm/encoder_runner.py
+index 3a27e72355910b438734c69964223c2c0fafb5ad..28033d5e4cabcc22fa588109457de3f700eba249 100644
+--- a/vllm/v1/worker/gpu/mm/encoder_runner.py
++++ b/vllm/v1/worker/gpu/mm/encoder_runner.py
+@@ -9,6 +9,7 @@ from typing import TYPE_CHECKING
+ import numpy as np
+ import torch
+ 
++from vllm import rtprof
+ from vllm.logger import init_logger
+ from vllm.model_executor.models.interfaces import SupportsMultiModal, supports_realtime
+ from vllm.multimodal.encoder_budget import MultiModalBudget
+@@ -168,6 +169,11 @@ class EncoderRunner:
+         # batches as possible. The returned outputs are restored to input order.
+         order = sorted(range(len(mm_kwargs)), key=lambda i: mm_kwargs[i][0])
+         encoder_outputs: list[torch.Tensor] = []
++        _rt = (
++            rtprof.gpu_span("gpu.vision_encoder", nitems=len(mm_kwargs)).begin()
++            if mm_kwargs
++            else None
++        )
+         for modality, num_items, mm_kwargs_batch in group_and_batch_mm_kwargs(
+             [mm_kwargs[i] for i in order], device=self.device, pin_memory=PIN_MEMORY
+         ):
+@@ -186,6 +192,9 @@ class EncoderRunner:
+             )
+             sanity_check_mm_encoder_outputs(batch_outputs, expected_num_items=num_items)
+             encoder_outputs.extend(batch_outputs)
++        if _rt is not None:
++            _rt.meta["ntok"] = int(sum(o.shape[0] for o in encoder_outputs))
++            _rt.end()
+         return [encoder_outputs[i] for i in np.argsort(order)]
+ 
+     @contextmanager
+diff --git a/vllm/v1/worker/gpu/model_runner.py b/vllm/v1/worker/gpu/model_runner.py
+index b9f94590eaddd562b21365fcd2c13bc0ddfbef4b..25bcfa86cf8028539fb45907ad18422f4f1a3294 100644
+--- a/vllm/v1/worker/gpu/model_runner.py
++++ b/vllm/v1/worker/gpu/model_runner.py
+@@ -17,6 +17,7 @@ instead of embedding feature-specific logic directly.
+ """
+ 
+ import functools
++import os
+ import gc
+ import time
+ from collections.abc import Iterable, Iterator
+@@ -52,6 +53,7 @@ from vllm.distributed.parallel_state import (
+     single_pp_stage,
+ )
+ from vllm.forward_context import BatchDescriptor, set_forward_context
++from vllm import rtprof
+ from vllm.logger import init_logger
+ from vllm.model_executor.layers.fused_moe.all2all_utils import get_ep_all2all_manager
+ from vllm.model_executor.layers.mamba.ops.ssu_dispatch import (
+@@ -203,6 +205,7 @@ from vllm.v1.worker.utils import (
+ from vllm.v1.worker.workspace import lock_workspace, use_workspace_lane
+ 
+ logger = init_logger(__name__)
++_RT_DUMP_TOP2 = os.environ.get("VLLM_RT_DUMP_TOP2", "0") == "1"
+ 
+ 
+ class GPUModelRunner(LoRAModelRunnerMixin):
+@@ -1733,6 +1736,12 @@ class GPUModelRunner(LoRAModelRunnerMixin):
+             sample_hidden_states = hidden_states[input_batch.logits_indices]
+             logits = self.model_state.compute_sample_logits(sample_hidden_states)
+ 
++        if _RT_DUMP_TOP2 and logits.shape[0] > 0:
++            # Debug only (forces a GPU sync): top-2 target logits per row, to
++            # measure how far a multi-token verification forward drifts from
++            # single-token decoding.
++            _v, _i = logits.float().topk(2, dim=-1)
++            rtprof.mark("dbg.top2", ids=_i.tolist(), vals=_v.tolist())
+         # A diffusion prefill has no logit rows even when a bitmask row
+         # arrived for it.
+         if grammar_output is not None and logits.shape[0] > 0:
+@@ -1838,6 +1847,13 @@ class GPUModelRunner(LoRAModelRunnerMixin):
+         valid_dummy_state_slots: bool = False,
+         randomize_inputs: bool = False,
+     ) -> ModelRunnerOutput | IntermediateTensors | None:
++        _rt = rtprof.ENABLED and not dummy_run
++        _rt_t0 = rtprof.now() if _rt else 0
++        _rt_cp = (
++            rtprof.cprofile("worker_state_update").__enter__()
++            if _rt and scheduler_output.scheduled_new_reqs
++            else None
++        )
+         if not dummy_run:
+             self.draft_tokens_handler.begin_step(scheduler_output)
+             # Update the request states.
+@@ -1863,6 +1879,11 @@ class GPUModelRunner(LoRAModelRunnerMixin):
+                     scheduler_output, empty_output
+                 )
+ 
++        if _rt:
++            if _rt_cp is not None:
++                _rt_cp.__exit__()
++            _rt_t1 = rtprof.now()
++            rtprof.record("worker.state_update", _rt_t0, _rt_t1)
+         # Get batch descriptor and sync across DP ranks.
+         num_reqs = len(scheduler_output.num_scheduled_tokens)
+         num_toks = scheduler_output.total_num_scheduled_tokens
+@@ -1925,10 +1946,16 @@ class GPUModelRunner(LoRAModelRunnerMixin):
+             if self.observability_config.cudagraph_metrics:
+                 cudagraph_stats = make_cudagraph_stats(batch_desc, num_toks)
+             assert batch_req_state is not None
++            if _rt:
++                _rt_t2 = rtprof.now()
++                rtprof.record("worker.dispatch", _rt_t1, _rt_t2)
+             input_batch = self.prepare_inputs(
+                 scheduler_output, batch_req_state, batch_desc, num_active_loras
+             )
+             block_tables, slot_mappings = self.prepare_attn(input_batch)
++            if _rt:
++                _rt_t3 = rtprof.now()
++                rtprof.record("worker.prepare_inputs", _rt_t2, _rt_t3)
+             # Mamba prefix-cache pre-copy: migrate recurrent state across block
+             # boundaries before the forward. Runs only on real batches, and
+             # before model_state.prepare_attn gathers num_accepted_tokens so the
+@@ -2055,6 +2082,10 @@ class GPUModelRunner(LoRAModelRunnerMixin):
+                 for_capture=dummy_run and batch_desc.cg_mode == CUDAGraphMode.FULL,
+             )
+ 
++        if _rt:
++            _rt_t4 = rtprof.now()
++            rtprof.record("worker.attn_metadata", _rt_t3, _rt_t4)
++            _rt_embed = rtprof.gpu_span("gpu.embed_merge").begin()
+         input_ids = input_batch.input_ids
+         inputs_embeds = None
+         ec_connector_output = None
+@@ -2128,6 +2159,15 @@ class GPUModelRunner(LoRAModelRunnerMixin):
+             input_batch, batch_desc.cg_mode == CUDAGraphMode.FULL
+         )
+         self.step_timing.forward_start()
++        if _rt:
++            _rt_embed.end()
++            _rt_fwd = rtprof.gpu_span(
++                "gpu.llm_forward",
++                ntok=int(input_batch.num_tokens),
++                npad=int(input_batch.num_tokens_after_padding),
++                nreq=int(input_batch.num_reqs),
++                cg=batch_desc.cg_mode.name,
++            ).begin()
+ 
+         # Run model.
+         if batch_desc.cg_mode == CUDAGraphMode.FULL:
+@@ -2180,6 +2220,8 @@ class GPUModelRunner(LoRAModelRunnerMixin):
+                     model_output = self.model(**model_inputs)
+ 
+         self.kv_connector.finish_forward()
++        if _rt:
++            _rt_fwd.end()
+ 
+         if self.is_last_pp_rank:
+             if self.use_aux_hidden_state_outputs:
+@@ -2285,9 +2327,10 @@ class GPUModelRunner(LoRAModelRunnerMixin):
+                 self.pcp_manager.restore_for_sampling(hidden_states, aux_hidden_states)
+             )
+ 
+-        sampler_output, num_sampled, num_rejected = self.sample(
+-            hidden_states, input_batch, grammar_output
+-        )
++        with rtprof.gpu_span("gpu.logits_sample"):
++            sampler_output, num_sampled, num_rejected = self.sample(
++                hidden_states, input_batch, grammar_output
++            )
+ 
+         if self.pp_handler is not None:
+             # Broadcast to non-last PP ranks (handles spec decode multi-token).
+@@ -2390,7 +2433,7 @@ class GPUModelRunner(LoRAModelRunnerMixin):
+             spec_hidden_states = get_drafter_hidden_states(
+                 self.model, draft_hidden_states
+             )
+-            with self.draft_context():
++            with self.draft_context(), rtprof.gpu_span("gpu.drafter"):
+                 draft_tokens = self.speculator.propose(
+                     input_batch,
+                     attn_metadata,

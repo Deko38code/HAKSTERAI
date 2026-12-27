@@ -1,0 +1,16 @@
+<!doctype html><meta charset=utf-8><title>Click test</title>
+<style>body{font-family:system-ui,sans-serif;margin:30px;background:#fff} #g{position:relative;width:900px;height:520px;border:1px solid #ccc}
+#g b{position:absolute;width:18px;height:18px;font:9px system-ui;display:flex;align-items:center;justify-content:center;background:#e4e8f0;border:1px solid #8892a6;border-radius:3px;cursor:pointer}</style>
+<h3>Small numbered buttons</h3><div id=g></div>
+<script>
+// 60 small numbered buttons at random places. Every click goes to the log: which one, and how far from its middle.
+const g = document.getElementById('g'), placed = [];
+for (let n = 1; n <= 60; n++) {
+  let x, y; do { x = 10 + Math.random() * 860; y = 10 + Math.random() * 490 } while (placed.some(p => Math.abs(p[0] - x) < 30 && Math.abs(p[1] - y) < 30)); placed.push([x, y]);
+  const b = document.createElement('b'); b.textContent = n; b.style.left = x + 'px'; b.style.top = y + 'px'; g.appendChild(b);
+}
+g.addEventListener('pointerdown', e => {
+  const b = e.target.closest('b'), r = b ? b.getBoundingClientRect() : null;
+  fetch('/log', {method: 'POST', body: JSON.stringify({kind: 'pick', t: Date.now(), hit: b ? +b.textContent : null, dx: r ? e.clientX - (r.left + r.width / 2) : null, dy: r ? e.clientY - (r.top + r.height / 2) : null})});
+});
+</script>

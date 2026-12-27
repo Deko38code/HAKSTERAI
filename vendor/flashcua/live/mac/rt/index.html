@@ -1,0 +1,27 @@
+<!doctype html><meta charset=utf-8><title>Reaction clock</title>
+<style>body{margin:0;font:20px system-ui,sans-serif;background:#fff}#bar{position:fixed;left:0;top:0;display:flex}#bar i{width:20px;height:20px;display:block}
+#box{margin:80px auto 0;width:70vw;height:55vh;display:flex;align-items:center;justify-content:center;font-size:48px;color:#fff;border-radius:12px;cursor:pointer;user-select:none}
+#res{text-align:center;margin-top:16px}</style>
+<div id=bar></div><div id=box></div><div id=res>Click the box when it turns green.</div>
+<script>
+// The time every frame is drawn at, as a barcode in the corner: magenta, 24 bits of the wall clock in ms (mod 2^24, black = 1), magenta.
+const bar = document.getElementById('bar'), box = document.getElementById('box'), res = document.getElementById('res'), cells = [];
+for (let k = 0; k < 26; k++) { const c = document.createElement('i'); if (k == 0 || k == 25) c.style.background = '#f0f'; bar.appendChild(c); cells.push(c) }
+const log = o => fetch('/log', {method: 'POST', body: JSON.stringify(Object.assign({wall: Date.now()}, o))});
+let state = 'wait', greenAt = 0, until = 0, trial = 0;
+function red() { state = 'wait'; box.style.background = '#c33'; box.textContent = 'wait for green'; until = performance.now() + 1500 + Math.random() * 2500 }
+red();
+function frame(ts) {
+  const t = Math.floor(performance.timeOrigin + ts) % (1 << 24);
+  for (let k = 0; k < 24; k++) cells[k + 1].style.background = (t >> (23 - k)) & 1 ? '#000' : '#fff';
+  if (state == 'wait' && ts >= until) { state = 'green'; box.style.background = '#2a2'; box.textContent = 'NOW!'; greenAt = performance.timeOrigin + ts; log({kind: 'green', t: greenAt, trial: ++trial}) }
+  requestAnimationFrame(frame);
+}
+requestAnimationFrame(frame);
+box.addEventListener('pointerdown', e => {
+  const t = performance.timeOrigin + e.timeStamp;
+  if (state == 'green') { const ms = t - greenAt; res.textContent = `trial ${trial}: ${ms.toFixed(0)} ms`; log({kind: 'click', t, ms, trial}); state = 'shown'; box.style.background = '#357'; box.textContent = `${ms.toFixed(0)} ms — click to go on` }
+  else if (state == 'shown') { log({kind: 'next', t}); red() }
+  else { res.textContent = 'too soon'; log({kind: 'early', t}); red() }
+});
+</script>

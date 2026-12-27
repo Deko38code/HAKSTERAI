@@ -1,0 +1,19 @@
+# Overrides of the training environment's resolution (uv's UV_OVERRIDE), next to constraints.in: each replaces what
+# another package requires.
+
+# TransferQueue at the commit PEAR runs with, in place of the release verl's requirements.txt names.
+transferqueue @ git+https://github.com/Ascend/TransferQueue.git@fc33c979db6bd661802f6af458e75e850055fb20
+
+# OpenTelemetry at what vLLM requires (>=1.45.1, wandb >=1.43), in place of the <=1.40.0 LMCache caps it at;
+# constraints.in pins the versions.
+opentelemetry-api>=1.45.1
+opentelemetry-exporter-otlp>=1.45.1
+opentelemetry-exporter-otlp-proto-common>=1.45.1
+opentelemetry-exporter-otlp-proto-grpc>=1.45.1
+opentelemetry-exporter-otlp-proto-http>=1.45.1
+opentelemetry-proto>=1.45.1
+opentelemetry-sdk>=1.45.1
+
+# packaging at what vcs-versioning, a tool of the LMCache build, requires (>=26.2), in place of the <26 of pyvers,
+# which tensordict requires.
+packaging==26.3

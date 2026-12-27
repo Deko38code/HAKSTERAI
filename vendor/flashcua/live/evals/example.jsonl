@@ -1,0 +1,3 @@
+{"id": "eiffel-height", "task": "How tall is the Eiffel Tower, according to Wikipedia?", "setup": "./chrome.sh https://en.wikipedia.org/wiki/Main_Page", "check": "echo \"$LIVE_TEXT\" | grep -Eq '3[0-3][0-9]'", "timeout": 180}
+{"id": "cmu-article", "task": "Open the Wikipedia article about Carnegie Mellon University.", "setup": "./chrome.sh https://en.wikipedia.org/wiki/Main_Page", "check": "python3 page.py --url-has wiki/Carnegie_Mellon_University", "timeout": 180}
+{"id": "python-tutorial", "task": "Open the Python tutorial in the official Python 3 documentation.", "setup": "./chrome.sh https://docs.python.org/3/", "check": "python3 page.py --url-has /tutorial", "timeout": 180}

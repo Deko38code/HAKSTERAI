@@ -1,0 +1,17 @@
+[package]
+name = "livenet"
+version = "0.1.0"
+edition = "2021"
+license = "Apache-2.0"
+[lib]
+crate-type = ["rlib", "cdylib", "staticlib"]
+[dependencies]
+quinn = { version = "0.11", default-features = false, features = ["runtime-tokio", "rustls-ring"] }
+rustls = { version = "0.23", default-features = false, features = ["ring", "std"] }
+rcgen = { version = "0.13", default-features = false, features = ["ring", "pem"] }
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "time", "sync", "net"] }
+reed-solomon-simd = "3"
+bytes = "1"
+libc = "0.2"
+[profile.release]
+opt-level = 3

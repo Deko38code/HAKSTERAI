@@ -1,0 +1,386 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Real-time vLLM profile</title>
+<style>
+:root {
+  color-scheme: light;
+  --bg: #f4f3f0; --surface: #fcfcfb; --border: #e3e2dd; --grid: #ebeae6;
+  --text: #0b0b0b; --text2: #52514e; --muted: #85837d;
+  --g-net: #2a78d6; --g-parse: #eb6834; --g-image: #1baf7a; --g-text: #eda100;
+  --g-engine: #e87ba4; --g-vision: #008300; --g-llm: #6250d6; --g-out: #e34948;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    color-scheme: dark;
+    --bg: #121211; --surface: #1a1a19; --border: #30302d; --grid: #262624;
+    --text: #f0efec; --text2: #c3c2b7; --muted: #8d8c84;
+    --g-net: #3987e5; --g-parse: #d95926; --g-image: #199e70; --g-text: #c98500;
+    --g-engine: #d55181; --g-vision: #008300; --g-llm: #9085e9; --g-out: #e66767;
+  }
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--text);
+  font: 14px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif; }
+main { max-width: 1280px; margin: 0 auto; padding: 24px 16px 64px; }
+h1 { font-size: 22px; margin: 0 0 4px; }
+h2 { font-size: 16px; margin: 0 0 2px; }
+.sub { color: var(--text2); margin: 0 0 14px; font-size: 13px; }
+.card { background: var(--surface); border: 1px solid var(--border); border-radius: 10px;
+  padding: 18px 20px; margin-top: 16px; }
+.tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 12px; margin-top: 16px; }
+.tile { background: var(--surface); border: 1px solid var(--border); border-radius: 10px; padding: 14px 16px; }
+.tile .k { color: var(--text2); font-size: 12px; }
+.tile .v { font-size: 28px; font-weight: 650; font-variant-numeric: tabular-nums; margin-top: 2px; }
+.tile .v small { font-size: 14px; font-weight: 500; color: var(--text2); margin-left: 3px; }
+.tile .d { color: var(--muted); font-size: 12px; }
+.legend { display: flex; flex-wrap: wrap; gap: 6px 16px; margin: 10px 0 4px; font-size: 12.5px; color: var(--text2); }
+.legend i, td i.sw { display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-right: 6px; vertical-align: -1px; }
+svg { display: block; width: 100%; }
+svg text { fill: var(--text2); font-size: 11.5px; font-variant-numeric: tabular-nums; }
+svg .grid { stroke: var(--grid); stroke-width: 1; }
+table { border-collapse: collapse; width: 100%; font-size: 13px; }
+th, td { text-align: left; padding: 5px 10px 5px 0; border-bottom: 1px solid var(--grid); }
+th { color: var(--text2); font-weight: 600; font-size: 12px; white-space: nowrap; }
+td.n, th.n { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+td.bar { width: 28%; }
+td.bar div { height: 8px; border-radius: 0 4px 4px 0; min-width: 1px; }
+.scroll { overflow-x: auto; }
+.row { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; margin: 8px 0; font-size: 13px; color: var(--text2); }
+select, button { font: inherit; color: var(--text); background: var(--surface); border: 1px solid var(--border);
+  border-radius: 6px; padding: 4px 10px; }
+button { cursor: pointer; }
+button.on { border-color: var(--text2); font-weight: 600; }
+#tip { position: fixed; pointer-events: none; background: var(--surface); color: var(--text); border: 1px solid var(--border);
+  border-radius: 8px; padding: 8px 10px; font-size: 12.5px; box-shadow: 0 4px 16px rgba(0,0,0,.18); display: none; max-width: 360px; z-index: 9; }
+#tip b { font-weight: 650; }
+#tip .m { color: var(--text2); }
+.note { color: var(--muted); font-size: 12px; margin-top: 8px; }
+code { font-family: ui-monospace, Menlo, monospace; font-size: 12px; }
+#timeline { cursor: grab; user-select: none; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Real-time vLLM profile</h1>
+  <p class="sub" id="runinfo"></p>
+  <div class="tiles" id="tiles"></div>
+
+  <div class="card">
+    <h2>Where time-to-first-token goes</h2>
+    <p class="sub">Each segment shows the median for one stage. Their sum can differ from the median time to first token shown above. The remainder includes any unmeasured work.</p>
+    <div class="row">Turns:
+      <button data-sel="all" class="on">All</button>
+      <button data-sel="first">First third (short history)</button>
+      <button data-sel="last">Last third (long history)</button>
+    </div>
+    <svg id="waterfall" height="64"></svg>
+    <div class="legend" id="legend"></div>
+    <div class="scroll"><table id="stagetable"></table></div>
+  </div>
+
+  <div class="card">
+    <h2>Time-to-first-token by turn</h2>
+    <p class="sub">One bar per turn, stacked by stage group. Shows what grows as the conversation gets longer.</p>
+    <svg id="byturn" height="300"></svg>
+    <div class="scroll" style="margin-top:10px"><table id="turntable"></table></div>
+  </div>
+
+  <div class="card">
+    <h2>One decode step</h2>
+    <p class="sub">The bar adds the median times for the recorded stages. The period below uses the token stream and the number of recorded forward passes. With no forward events it uses the median token interval.</p>
+    <svg id="decode" height="64"></svg>
+    <div class="scroll"><table id="decodetable"></table></div>
+  </div>
+
+  <div class="card">
+    <h2>Timeline of one request</h2>
+    <p class="sub">Every recorded span, by thread, on one clock. GPU spans are measured with CUDA timing events, so they show when the GPU ran the work, not when Python launched it. Scroll to zoom, drag to pan, double-click to reset.</p>
+    <div class="row">Turn: <select id="reqsel"></select>
+      <button id="zttft">Until first token</button><button id="zfull">Whole request</button>
+      <span id="tlinfo"></span></div>
+    <svg id="timeline" height="200"></svg>
+  </div>
+
+  <div class="card">
+    <h2>Every instrumented span</h2>
+    <p class="sub">Median per request. Spans nest and overlap across threads, so this column does not add up to the request time; use it to find which named piece of code is expensive.</p>
+    <div class="scroll"><table id="spantable"></table></div>
+  </div>
+  <p class="note" id="foot"></p>
+</main>
+<div id="tip"></div>
+<script>
+const D = /*__DATA__*/null;
+const $ = (s) => document.querySelector(s);
+const NS = "http://www.w3.org/2000/svg";
+const el = (tag, attrs = {}, text) => {
+  const e = document.createElementNS(NS, tag);
+  for (const k in attrs) e.setAttribute(k, attrs[k]);
+  if (text != null) e.textContent = text;
+  return e;
+};
+const col = (g) => `var(--g-${g})`;
+const med = (a) => { a = a.filter((x) => x != null).sort((x, y) => x - y); if (!a.length) return null;
+  const m = a.length >> 1; return a.length % 2 ? a[m] : (a[m - 1] + a[m]) / 2; };
+const pct = (a, q) => { a = a.filter((x) => x != null).sort((x, y) => x - y); if (!a.length) return null;
+  const k = (a.length - 1) * q, lo = Math.floor(k), hi = Math.min(lo + 1, a.length - 1); return a[lo] + (a[hi] - a[lo]) * (k - lo); };
+const ms = (v) => v == null ? "–" : v >= 100 ? v.toFixed(0) : v >= 10 ? v.toFixed(1) : v >= 1 ? v.toFixed(2) : v.toFixed(3);
+const esc = (s) => String(s).replace(/[&<>]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;" }[c]));
+
+const tip = $("#tip");
+function showTip(ev, html) {
+  tip.innerHTML = html; tip.style.display = "block";
+  const w = tip.offsetWidth, h = tip.offsetHeight;
+  let x = ev.clientX + 14, y = ev.clientY + 14;
+  if (x + w > innerWidth - 8) x = ev.clientX - w - 14;
+  if (y + h > innerHeight - 8) y = ev.clientY - h - 14;
+  tip.style.left = Math.max(8, x) + "px"; tip.style.top = Math.max(8, y) + "px";
+}
+const hideTip = () => (tip.style.display = "none");
+function hover(node, html) {
+  node.addEventListener("mousemove", (ev) => showTip(ev, typeof html === "function" ? html() : html));
+  node.addEventListener("mouseleave", hideTip);
+}
+
+const R = D.requests;
+let sel = "all";
+function selected() {
+  const n = R.length, k = Math.max(1, Math.round(n / 3));
+  return sel === "first" ? R.slice(0, k) : sel === "last" ? R.slice(n - k) : R;
+}
+
+// ---------------------------------------------------------------- header
+(function header() {
+  const a = D.args || {};
+  const hist = a.history < 0 ? "growing history" : a.history === 0 ? "no history" : `sliding window of ${a.history} turns`;
+  const when = D.wall_time ? new Date(D.wall_time * 1000).toLocaleString() : "";
+  $("#runinfo").textContent = `Run ${D.run} · ${a.model || ""} · ${R.length} turns, ${hist} · ` +
+    `${a.images ? "frames from " + a.images : a.width + "×" + a.height + " synthetic JPEG frames"} · ` +
+    `images sent ${a.image_ref || "inline"} · max ${a.max_tokens} output tokens` + (when ? " · " + when : "") + (a.label ? ` · ${a.label}` : "");
+  $("#foot").textContent = `${D.n_events.toLocaleString()} profiler events. Client and server share CLOCK_MONOTONIC; ` +
+    `events are attributed to a request by its send-to-last-byte window.`;
+})();
+
+function tiles() {
+  const S = selected();
+  const ttft = S.map((r) => r.ttft), tps = S.map((r) => r.decode.tps), itl = S.map((r) => r.decode.period);
+  const last = S[S.length - 1];
+  const T = [
+    ["Time to first token", ms(med(ttft)), "ms", `p90 ${ms(pct(ttft, 0.9))} ms · min ${ms(Math.min(...ttft))} · max ${ms(Math.max(...ttft))}`],
+    ["Decode speed", med(tps) == null ? "–" : med(tps).toFixed(1), "tok/s", `${ms(med(itl))} ms per engine step · ${(med(S.map((r) => r.decode.tok_per_step)) ?? 1).toFixed(2)} tokens per step`],
+    ["Whole turn", ms(med(S.map((r) => r.total))), "ms", `median ${med(S.map((r) => r.completion_tokens))} output tokens`],
+    ["Tokens prefilled per turn", med(S.map((r) => r.prefill_tokens)), "", `of ${med(S.map((r) => r.prompt_tokens)) ?? "?"} prompt tokens (median)`],
+    ["Images in last request", last.n_images, "", `${last.payload_mb.toFixed(2)} MB request body`],
+  ];
+  $("#tiles").innerHTML = T.map(([k, v, u, d]) =>
+    `<div class="tile"><div class="k">${k}</div><div class="v">${v}<small>${u}</small></div><div class="d">${d}</div></div>`).join("");
+}
+
+// ---------------------------------------------------------------- stacked single bar
+function stackedBar(svg, parts, total, unit) {
+  svg.innerHTML = "";
+  const W = svg.clientWidth || 1000, x0 = 0, bw = W - 70, y = 14, h = 24;
+  let x = x0;
+  const live = parts.filter((p) => p.v > 0);
+  live.forEach((p, i) => {
+    const w = (p.v / total) * bw;
+    const r = el("rect", { x: x + (i ? 1 : 0), y, width: Math.max(0.5, w - (i ? 2 : 1)), height: h, fill: col(p.group), rx: 2 });
+    hover(r, `<b>${esc(p.label)}</b><br>${ms(p.v)} ${unit} · ${(total ? 100 * p.v / total : 0).toFixed(1)}%`);
+    svg.appendChild(r);
+    if (w > 46) svg.appendChild(el("text", { x: x + w / 2, y: y + h + 15, "text-anchor": "middle" }, ms(p.v)));
+    x += w;
+  });
+  const t = el("text", { x: x + 8, y: y + 16, style: "font-weight:650;fill:var(--text)" }, `${ms(total)} ${unit}`);
+  svg.appendChild(t);
+}
+
+function waterfall() {
+  const S = selected();
+  const parts = D.ttft_stages.map((s) => ({ ...s, v: med(S.map((r) => r.seg[s.key])) || 0, p90: pct(S.map((r) => r.seg[s.key]), 0.9) || 0 }));
+  const total = parts.reduce((a, p) => a + p.v, 0);
+  stackedBar($("#waterfall"), parts, total, "ms");
+  const used = [...new Set(parts.map((p) => p.group))];
+  $("#legend").innerHTML = used.map((g) => `<span><i style="background:${col(g)}"></i>${D.groups[g]}</span>`).join("");
+  const mx = Math.max(...parts.map((p) => p.v), 1e-9);
+  $("#stagetable").innerHTML = `<tr><th>Stage, in path order</th><th class="n">Median ms</th><th class="n">p90 ms</th><th class="n">Share</th><th></th></tr>` +
+    parts.map((p) => `<tr><td><i class="sw" style="background:${col(p.group)}"></i>${p.label}</td><td class="n">${ms(p.v)}</td>` +
+      `<td class="n">${ms(p.p90)}</td><td class="n">${(total ? 100 * p.v / total : 0).toFixed(1)}%</td>` +
+      `<td class="bar"><div style="width:${(100 * p.v / mx).toFixed(1)}%;background:${col(p.group)}"></div></td></tr>`).join("") +
+    `<tr><td><b>Sum of stage medians</b></td><td class="n"><b>${ms(total)}</b></td><td></td><td></td><td></td></tr>`;
+}
+
+// ---------------------------------------------------------------- by turn
+function niceMax(v) { const p = Math.pow(10, Math.floor(Math.log10(v || 1))); const f = v / p; return (f <= 1 ? 1 : f <= 2 ? 2 : f <= 5 ? 5 : 10) * p; }
+function byTurn() {
+  const svg = $("#byturn"); svg.innerHTML = "";
+  const W = svg.clientWidth || 1000, H = 300, L = 48, B = 34, T = 10, Rr = 8;
+  const groups = Object.keys(D.groups);
+  const rows = R.map((r) => { const g = {}; groups.forEach((k) => (g[k] = 0)); D.ttft_stages.forEach((s) => (g[s.group] += r.seg[s.key] || 0)); return g; });
+  const ymax = niceMax(Math.max(...R.map((r) => r.ttft)));
+  const yv = (v) => T + (H - T - B) * (1 - v / ymax);
+  for (let i = 0; i <= 4; i++) {
+    const v = (ymax * i) / 4;
+    svg.appendChild(el("line", { class: "grid", x1: L, x2: W - Rr, y1: yv(v), y2: yv(v) }));
+    svg.appendChild(el("text", { x: L - 6, y: yv(v) + 4, "text-anchor": "end" }, v >= 10 ? v.toFixed(0) : v.toFixed(1)));
+  }
+  svg.appendChild(el("text", { x: 4, y: H - B + 16, style: "font-size:11px" }, "ms"));
+  const slot = (W - L - Rr) / R.length, bw = Math.min(24, slot - 2);
+  const step = Math.ceil(R.length / 24);
+  R.forEach((r, i) => {
+    const cx = L + slot * (i + 0.5);
+    let acc = 0;
+    const g = el("g");
+    groups.forEach((k) => {
+      const v = rows[i][k]; if (v <= 0) return;
+      const y1 = yv(acc + v), y0 = yv(acc);
+      g.appendChild(el("rect", { x: cx - bw / 2, y: y1, width: bw, height: Math.max(0.5, y0 - y1 - 1), fill: col(k) }));
+      acc += v;
+    });
+    const hit = el("rect", { x: cx - slot / 2, y: T, width: slot, height: H - T - B, fill: "transparent" });
+    hover(hit, () => `<b>Turn ${r.turn}</b> · ${ms(r.ttft)} ms to first token<br><span class="m">${r.n_images} images, ${r.prompt_tokens ?? "?"} prompt tokens, ${r.prefill_tokens} prefilled</span><br>` +
+      groups.filter((k) => rows[i][k] > 0).map((k) => `<i class="sw" style="display:inline-block;width:9px;height:9px;border-radius:2px;margin-right:5px;background:${col(k)}"></i>${D.groups[k]}: ${ms(rows[i][k])} ms`).join("<br>"));
+    g.appendChild(hit);
+    svg.appendChild(g);
+    if (i % step === 0) svg.appendChild(el("text", { x: cx, y: H - B + 16, "text-anchor": "middle" }, r.turn));
+  });
+  svg.appendChild(el("text", { x: (W + L) / 2, y: H - 2, "text-anchor": "middle" }, "turn"));
+  $("#turntable").innerHTML = `<tr><th class="n">Turn</th><th class="n">Images in request</th><th class="n">Body MB</th><th class="n">Prompt tokens</th>` +
+    `<th class="n">Tokens prefilled</th><th class="n">Prefill steps</th><th>Prefill graph mode</th><th class="n">Images encoded</th><th class="n">First token ms</th>` +
+    `<th class="n">Tok/s</th><th class="n">Out tokens</th><th>Reply</th></tr>` +
+    R.map((r) => `<tr><td class="n">${r.turn}</td><td class="n">${r.n_images}</td><td class="n">${r.payload_mb.toFixed(2)}</td><td class="n">${r.prompt_tokens ?? "–"}</td>` +
+      `<td class="n">${r.prefill_tokens}</td><td class="n">${r.prefill_steps}</td><td>${esc(r.prefill_modes.join(", "))}</td><td class="n">${r.images_encoded}</td>` +
+      `<td class="n">${ms(r.ttft)}</td><td class="n">${r.decode.tps == null ? "–" : r.decode.tps.toFixed(1)}</td><td class="n">${r.completion_tokens}</td>` +
+      `<td style="max-width:260px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(r.reply)}</td></tr>`).join("");
+}
+
+// ---------------------------------------------------------------- decode
+function decode() {
+  const S = selected().filter((r) => r.decode.period != null);
+  if (!S.length) { $("#decode").replaceChildren(); $("#decodetable").innerHTML = "<tr><td>No decode steps recorded.</td></tr>"; return; }
+  const parts = D.decode_stages.map((s) => ({ ...s, v: med(S.map((r) => r.decode[s.key])) || 0 }));
+  const total = parts.reduce((a, p) => a + p.v, 0);
+  const period = med(S.map((r) => r.decode.period));
+  stackedBar($("#decode"), parts, total, "ms");
+  $("#decodetable").innerHTML = `<tr><th>Part of one step</th><th class="n">Median ms</th><th class="n">Share</th></tr>` +
+    parts.map((p) => `<tr><td><i class="sw" style="background:${col(p.group)}"></i>${p.label}</td><td class="n">${ms(p.v)}</td><td class="n">${(total ? 100 * p.v / total : 0).toFixed(1)}%</td></tr>`).join("") +
+    `<tr><td>Sum of stage medians</td><td class="n">${ms(total)}</td><td></td></tr>` +
+    `<tr><td><b>Median period</b></td><td class="n"><b>${ms(period)}</b></td><td></td></tr>` +
+    (function () {
+      const tp = med(S.map((r) => r.decode.tok_per_step)), vl = med(S.map((r) => r.decode.verify_len));
+      return tp == null ? "" : `<tr><td>Output tokens per step (1 without speculative decoding)</td><td class="n">${tp.toFixed(2)}</td><td></td></tr>` +
+        `<tr><td>Tokens verified per forward (1 + draft length)</td><td class="n">${vl}</td><td></td></tr>`;
+    })();
+}
+
+// ---------------------------------------------------------------- timeline
+let view = null, cur = 0;
+function layoutLanes(r) {
+  const lanes = D.lanes.map((name) => ({ name, rows: [], evs: [] }));
+  const idx = Object.fromEntries(D.lanes.map((n, i) => [n, i]));
+  const evs = r.events.slice().sort((a, b) => a[2] - b[2] || b[3] - a[3]);
+  for (const e of evs) {
+    const ln = lanes[idx[e[1]]]; if (!ln) continue;
+    let d = 0;
+    while (d < ln.rows.length && ln.rows[d] > e[2] + 1e-6) d++;
+    // nest: a span sits one row below any span still open at its start
+    ln.rows[d] = e[2] + Math.max(e[3], 0);
+    ln.evs.push([e, d]);
+  }
+  return lanes.filter((l) => l.evs.length);
+}
+function timeline() {
+  const r = R[cur], svg = $("#timeline"); svg.innerHTML = "";
+  const W = svg.clientWidth || 1000, L = 250, Rr = 10, rowH = 15, top = 40;
+  if (!view) view = [Math.min(0, -0.02 * r.ttft), r.ttft * 1.05];
+  const [a, b] = view, X = (t) => L + ((t - a) / (b - a)) * (W - L - Rr);
+  const lanes = layoutLanes(r);
+  let y = top;
+  const span = b - a, tick = niceMax(span / 8);
+  for (let t = Math.ceil(a / tick) * tick; t <= b; t += tick) {
+    svg.appendChild(el("line", { class: "grid", x1: X(t), x2: X(t), y1: top - 4, y2: 4000 }));
+    svg.appendChild(el("text", { x: X(t), y: 12, "text-anchor": "middle" }, (tick < 1 ? t.toFixed(2) : t.toFixed(0)) + " ms"));
+  }
+  const clip = el("clipPath", { id: "tlclip" }); clip.appendChild(el("rect", { x: L, y: 0, width: W - L - Rr, height: 4000 }));
+  svg.appendChild(clip);
+  const body = el("g", { "clip-path": "url(#tlclip)" });
+  for (const ln of lanes) {
+    const depth = Math.max(...ln.evs.map((x) => x[1])) + 1;
+    svg.appendChild(el("text", { x: 0, y: y + 11, style: "fill:var(--text)" }, ln.name));
+    svg.appendChild(el("line", { class: "grid", x1: 0, x2: W, y1: y - 4, y2: y - 4 }));
+    for (const [e, d] of ln.evs) {
+      const x1 = X(e[2]), x2 = X(e[2] + e[3]);
+      if (x2 < L || x1 > W) continue;
+      const w = Math.max(1.2, x2 - x1 - 0.5);
+      const g = (function (n) {
+        if (n.startsWith("client.")) return "net";
+        return D.spans.find((s) => s.name === n)?.group || "engine";
+      })(e[0]);
+      const rect = el("rect", { x: x1, y: y + d * rowH, width: w, height: rowH - 3, fill: col(g), rx: 2,
+        opacity: e[0].endsWith(".launch") ? 0.55 : 1 });
+      hover(rect, `<b>${esc(e[0])}</b><br>${ms(e[3])} ms · starts at ${ms(e[2])} ms<br><span class="m">${esc(e[1])}` +
+        (Object.keys(e[4] || {}).length ? "<br>" + esc(JSON.stringify(e[4])) : "") + "</span>");
+      body.appendChild(rect);
+      if (w > 70) body.appendChild(el("text", { x: x1 + 4, y: y + d * rowH + 10, style: "fill:#fff;font-size:10.5px;pointer-events:none" },
+        e[0].replace(/^(api|engine|worker|gpu|client|mm)\./, "")));
+    }
+    y += depth * rowH + 10;
+  }
+  const ft = X(r.t_first_ms);
+  if (ft >= L && ft <= W) {
+    body.appendChild(el("line", { x1: ft, x2: ft, y1: top - 4, y2: y, stroke: "var(--text)", "stroke-width": 1.5 }));
+    const alignLeft = ft - L < 75;
+    body.appendChild(el("text", { x: ft + (alignLeft ? 5 : -5), y: top - 10,
+      "text-anchor": alignLeft ? "start" : "end", style: "fill:var(--text);font-weight:650" }, "first token"));
+  }
+  svg.appendChild(body);
+  svg.setAttribute("height", y + 6);
+  $("#tlinfo").textContent = `showing ${ms(a)} to ${ms(b)} ms · first token at ${ms(r.ttft)} ms · whole request ${ms(r.total)} ms`;
+}
+(function timelineControls() {
+  const s = $("#reqsel");
+  s.innerHTML = R.map((r, i) => `<option value="${i}">${r.turn} (${ms(r.ttft)} ms to first token, ${r.n_images} ${r.n_images === 1 ? "image" : "images"})</option>`).join("");
+  cur = R.length - 1; s.value = cur;
+  s.onchange = () => { cur = +s.value; view = null; timeline(); };
+  $("#zttft").onclick = () => { view = null; timeline(); };
+  $("#zfull").onclick = () => { view = [-0.02 * R[cur].total, R[cur].total * 1.02]; timeline(); };
+  const svg = $("#timeline");
+  svg.addEventListener("wheel", (ev) => {
+    ev.preventDefault();
+    const rect = svg.getBoundingClientRect(), L = 250, f = Math.exp(ev.deltaY * 0.0015);
+    const t = view[0] + ((ev.clientX - rect.left - L) / (rect.width - L - 10)) * (view[1] - view[0]);
+    view = [t - (t - view[0]) * f, t + (view[1] - t) * f]; hideTip(); timeline();
+  }, { passive: false });
+  let drag = null;
+  svg.addEventListener("mousedown", (ev) => (drag = { x: ev.clientX, v: view.slice() }));
+  addEventListener("mouseup", () => (drag = null));
+  addEventListener("mousemove", (ev) => {
+    if (!drag) return;
+    const dt = ((ev.clientX - drag.x) / (svg.clientWidth - 260)) * (drag.v[1] - drag.v[0]);
+    view = [drag.v[0] - dt, drag.v[1] - dt]; timeline();
+  });
+  svg.addEventListener("dblclick", () => { view = null; timeline(); });
+})();
+
+// ---------------------------------------------------------------- span table
+function spanTable() {
+  const mx = Math.max(...D.spans.map((s) => s.total || 0), 1e-9);
+  $("#spantable").innerHTML = `<tr><th>Span</th><th>Where</th><th class="n">Calls / request</th><th class="n">Median ms / call</th><th class="n">p90 ms / call</th>` +
+    `<th class="n">Total ms / request</th><th class="n">p90 total</th><th></th></tr>` +
+    D.spans.map((s) => `<tr><td><i class="sw" style="background:${col(s.group)}"></i><code>${esc(s.name)}</code></td><td>${s.lane}</td>` +
+      `<td class="n">${s.calls}</td><td class="n">${ms(s.per_call)}</td><td class="n">${ms(s.per_call_p90)}</td><td class="n">${ms(s.total)}</td>` +
+      `<td class="n">${ms(s.total_p90)}</td><td class="bar"><div style="width:${(100 * (s.total || 0) / mx).toFixed(1)}%;background:${col(s.group)}"></div></td></tr>`).join("");
+}
+
+function renderSel() { tiles(); waterfall(); decode(); }
+document.querySelectorAll("button[data-sel]").forEach((b) => (b.onclick = () => {
+  sel = b.dataset.sel; document.querySelectorAll("button[data-sel]").forEach((x) => x.classList.toggle("on", x === b)); renderSel();
+}));
+function renderAll() { renderSel(); byTurn(); timeline(); spanTable(); }
+renderAll();
+let rz; addEventListener("resize", () => { clearTimeout(rz); rz = setTimeout(renderAll, 120); });
+</script>
+</body>
+</html>

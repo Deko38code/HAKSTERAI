@@ -1,0 +1,68 @@
+{
+  "live": {
+    "base": "live/VLLM_BASE",
+    "patches": [
+      "live/vllm.patch"
+    ],
+    "revision": "d9229f8a3953a27f7bb3deb98adfd6c85f834785",
+    "base_sha256": "c40d000663722cf876ec4a7a4e2c40cd11670136e386974a75866130294f8752",
+    "sha256": "ff1732e61b88887f8b203f97be307de2d58e94ae39cb8a21edb633ad304a3bde"
+  },
+  "deepseek": {
+    "base": "live/VLLM_BASE",
+    "patches": [
+      "live/vllm.patch",
+      "deepseek/live_vllm.patch"
+    ],
+    "revision": "39582209ee0c7cd4e3181be28813f49ea57dcc51",
+    "base_sha256": "c40d000663722cf876ec4a7a4e2c40cd11670136e386974a75866130294f8752",
+    "sha256": "e35f553d3f5e60608b51539b8b559c91af4a25098999325f7e0045f181b55fa5",
+    "include_all": true
+  },
+  "glimmer": {
+    "base": "glimmer/VLLM_BASE",
+    "patches": [
+      "glimmer/vllm.patch"
+    ],
+    "revision": "13cd53779c27d351bfa53ea30c7aabaed465c600",
+    "base_sha256": "5700781d35a35540fdc3a8b7ba880816973daedfdda9d39bf0cbd83b93c053a2",
+    "sha256": "1932c3d9030a4b269ada25ac3f224802358366f44685fbd2d498288612c7cb5d"
+  },
+  "v1": {
+    "base": "v1/VLLM_BASE",
+    "patches": [
+      "v1/vllm.patch"
+    ],
+    "revision": "b4dd3857739f32a4580a1a01180b4d901cad3174",
+    "base_sha256": "c40d000663722cf876ec4a7a4e2c40cd11670136e386974a75866130294f8752",
+    "sha256": "b1fde0404727049347f19f086c271afaf0ac1dc25383afe51d11c6cfb42cbc00"
+  },
+  "kit": {
+    "base": "kit/VLLM_BASE",
+    "patches": [
+      "kit/vllm.patch"
+    ],
+    "revision": "9595499c92a7b41366c6699f9cc90236d6b22305",
+    "base_sha256": "826912e42b0b0c0879ca5fa0c762577dee164cb5dfd5b28a664c5dc1d7bb78f0",
+    "sha256": "18effcb682f72644d7f82cf2e0808e59d9d0200b0c2546d6063ca58d8aabf674"
+  },
+  "reference": {
+    "base": "kit/VLLM_BASE",
+    "patches": [
+      "kit/reference.patch"
+    ],
+    "revision": "93fbdcc816c9e6a17cef1a0f1d7f32e7469f57af",
+    "base_sha256": "2034082dcd237d00c285cca234ab032f44bbc792d39f011be2ac5e2d2403bfc2",
+    "sha256": "969b9a13b550f69733e88781a7625cd6fc15ea5a70e0d34c07ddf84eb8a2d089"
+  },
+  "v0": {
+    "base": "kit/VLLM_BASE",
+    "patches": [
+      "kit/vllm.patch",
+      "v0/vllm.patch"
+    ],
+    "revision": "4fb5eaf06689c4a4077de2d1de89a3491353af9d",
+    "base_sha256": "64eba16d0826a0e483f16a513807ddf2d7f9d53c593a1b89d22d7a2184ea68ee",
+    "sha256": "a93851b37027e29849b5d62d8e988719d02c1ec2d88ddcf904a4b568a69f4ca8"
+  }
+}

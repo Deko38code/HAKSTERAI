@@ -1489,7 +1489,7 @@ const haksterBuildId = typeof __HAKSTER_BUILD_ID__ !== 'undefined' ? __HAKSTER_B
             live: 'haksterai.com is up to date',
             restored: 'haksterai.com is answering again',
             ready: 'Update ready',
-            queued: queuedHeld ? 'Held — CLI attached' : 'Update queued on the server',
+            queued: queuedHeld ? 'Held — waiting for idle' : 'Update queued on the server',
             applying: 'Update applying on the server',
             offline: 'haksterai.com is not answering',
             building: 'Build running',
@@ -1655,8 +1655,8 @@ const haksterBuildId = typeof __HAKSTER_BUILD_ID__ !== 'undefined' ? __HAKSTER_B
           if (detailEl) detailEl.textContent = serverHold
             ? 'Update queued on the server — '
               + (count ? count + ' file' + (count === 1 ? '' : 's') : 'server changes')
-              + ' waiting. Held while a CLI session is attached (' + serverHold.reason
-              + ') — it applies as soon as that session ends.'
+              + ' waiting. Held until the box is idle (' + serverHold.reason
+              + ') — it applies by itself as soon as that clears, with or without a CLI open.'
             : 'Update queued on the server — '
               + (count ? count + ' file' + (count === 1 ? '' : 's') : 'server changes')
               + ' waiting to be applied; it applies itself when the server is idle.';
@@ -1680,10 +1680,13 @@ const haksterBuildId = typeof __HAKSTER_BUILD_ID__ !== 'undefined' ? __HAKSTER_B
             firstVersionCheck = false;
             const server = (data && data.server) || {};
             serverApplying = !!server.applying;
-            serverHold = server.cliAttached
+            // What holds an apply is live work — a turn in flight, or a stream
+            // still open — not a CLI being attached (serverBuild.js, 2026-12-27).
+            // The server reports the reason; this only relays it.
+            serverHold = server.holdReason
               ? {
-                  cli: true,
-                  reason: String(server.holdReason || 'CLI session attached'),
+                  cli: !!server.cliAttached,
+                  reason: String(server.holdReason),
                   seenSec: Number(server.secondsSinceCliSeen) || 0,
                 }
               : null;
@@ -3937,13 +3940,26 @@ const haksterBuildId = typeof __HAKSTER_BUILD_ID__ !== 'undefined' ? __HAKSTER_B
           }
           hide();
         };
-        try {
-          var p = evt.prompt();
-          if (p && p.then) p.then(function () {}, function () { if (!answered) { answered = true; manualFallback(); } });
-        } catch (err) { answered = true; manualFallback(); return; }
-        if (evt.userChoice && evt.userChoice.then) evt.userChoice.then(done, function () { if (!answered) { answered = true; manualFallback(); } });
-        // No dialog ever answered: say what to click instead of leaving the click dead.
-        setTimeout(function () { if (!answered) { answered = true; manualFallback(); } }, 2500);
+        // Owner (2026-12-27): on Android the system install sheet stays on screen while the
+        // user decides. The old 2.5 s timer fired regardless, so a slow tap stacked our own
+        // "use the browser menu" card behind an install prompt that was already working, and a
+        // successful install left the instruction card sitting there. Fall back only when no
+        // dialog ever appeared; once prompt() resolves, userChoice (or appinstalled) owns it.
+        var promptShown = false;
+      try {
+        var p = evt.prompt();
+        if (p && p.then) p.then(
+          function () { promptShown = true; hide(); },   // the sheet owns the screen now
+          function () { if (!answered) { answered = true; manualFallback(); } }
+        );
+      } catch (err) { answered = true; manualFallback(); return; }
+      if (evt.userChoice && evt.userChoice.then) evt.userChoice.then(done, function () { if (!answered) { answered = true; manualFallback(); } });
+      // No dialog ever appeared: say what to click instead of leaving the click dead.
+      setTimeout(function () { if (!answered && !promptShown) { answered = true; manualFallback(); } }, 2500);
+      // Dialog shown but never answered (swiped away on Android): close quietly instead of
+      // leaving the card pinned under a sheet the user already dismissed.
+      setTimeout(function () { if (!answered) { answered = true; hide(); } }, 60000);
+
       });
     })();
     </script>

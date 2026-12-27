@@ -1,0 +1,1 @@
+{%- for message in messages -%}{%- for item in message.content -%}{%- if 'image' in item or 'image_url' in item or item.type == 'image' -%}<|image_pad|>{%- elif 'text' in item -%}{{- item.text -}}{%- endif -%}{%- endfor -%}{%- endfor -%}

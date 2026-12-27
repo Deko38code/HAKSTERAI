@@ -1,0 +1,14 @@
+FlashCUA
+Copyright 2026 FlashCUA contributors
+
+vLLM (https://github.com/vllm-project/vllm)
+Copyright contributors to the vLLM project
+FlashCUA includes patches to vLLM, licensed under the Apache License, Version 2.0.
+
+PEAR (https://github.com/mit-han-lab/pear)
+Copyright contributors to the PEAR project
+See pear_run/pear/LICENSE and pear_run/pear/NOTICE for PEAR and its dependencies.
+
+Earlybird (https://github.com/sahilmahendrakar/earlybird)
+The MIT license notices for asr/earlybird.py and Moonshine are in
+asr/earlybird.LICENSE.

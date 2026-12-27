@@ -1,0 +1,123 @@
+diff --git a/vllm/v1/worker/gpu/mm/encoder_runner.py b/vllm/v1/worker/gpu/mm/encoder_runner.py
+index 8f444aa..7cdf0d5 100644
+--- a/vllm/v1/worker/gpu/mm/encoder_runner.py
++++ b/vllm/v1/worker/gpu/mm/encoder_runner.py
+@@ -102,7 +102,7 @@ class EncoderRunner:
+                         torch.cuda.current_stream().wait_event(done)
+                         output.record_stream(torch.cuda.current_stream())
+                     self.encoder_cache.encoder_outputs[mm_feature.identifier] = output
+-                    rtprof.mark("worker.preencode_hit")
++                    rtprof.mark("worker.preencode_hit", ident=mm_feature.identifier)
+                     continue
+                 pre = getattr(self.encoder_cache, "_rt_pre", None)
+                 if pre:
+diff --git a/vllm/v1/worker/gpu/model_runner.py b/vllm/v1/worker/gpu/model_runner.py
+index c9c5020..9a813e4 100644
+--- a/vllm/v1/worker/gpu/model_runner.py
++++ b/vllm/v1/worker/gpu/model_runner.py
+@@ -1420,16 +1420,29 @@ class GPUModelRunner(LoRAModelRunnerMixin):
+             if self.encoder_cache is not None:
+                 self.encoder_cache.add_request(req_id, new_req_data.mm_features)
+                 if getattr(self, "_rt_image_item", None) is None:
+-                    # What an image's processed item looks like, for frames
+-                    # sent ahead of their requests (rt_preencode).
+-                    for feature in new_req_data.mm_features or ():
+-                        if (
+-                            feature.modality == "image"
+-                            and feature.data is not None
+-                            and "pixel_values" in feature.data
+-                            and "image_grid_thw" in feature.data
+-                        ):
+-                            self._rt_image_item = feature.data
++                    # DeepSeek's types and LLM grid depend on BOTH grid axes.
++                    # Remember the metadata by grid, without retaining pixels.
++                    for feature in reversed(new_req_data.mm_features or ()):
++                        item = feature.data
++                        if feature.modality != "image" or item is None:
++                            continue
++                        if "pixel_values" in item and "image_grid_thw" in item:
++                            self._rt_image_item = item
++                            break
++                        if "patches" in item and "vit_grid" in item:
++                            if not hasattr(self, "_rt_ds_items"):
++                                self._rt_ds_items = {}
++                            grid = tuple(item["vit_grid"].data.tolist())
++                            if grid not in self._rt_ds_items:
++                                import dataclasses
++
++                                meta = type(item)(item)
++                                meta["patches"] = dataclasses.replace(
++                                    item["patches"], data=item["patches"].data.new_empty(0)
++                                )
++                                self._rt_ds_items[grid] = meta
++                            # A Live request ends with the newest screenshot.
++                            # A small-only prefill registers its own grid as well.
+                             break
+ 
+             self.model_state.add_request(req_index, new_req_data)
+@@ -1470,32 +1483,45 @@ class GPUModelRunner(LoRAModelRunnerMixin):
+         """
+         import dataclasses
+ 
+-        template = getattr(self, "_rt_image_item", None)
+         if (
+-            template is None
+-            or self.encoder_cache is None
++            self.encoder_cache is None
+             or self.lora_config is not None
+             or not getattr(self.model_state, "supports_mm_inputs", False)
+         ):
+             return
+-        grid_like = template["image_grid_thw"].data
+-        if tuple(template["pixel_values"].data.shape) != tuple(pixel_values.shape):
+-            return
+-        item = type(template)(
+-            {
+-                key: dataclasses.replace(
+-                    elem,
+-                    data=pixel_values
+-                    if key == "pixel_values"
+-                    else torch.as_tensor(grid_thw, dtype=grid_like.dtype).view(
+-                        grid_like.shape
++        template = getattr(self, "_rt_image_item", None)
++        if template is None:
++            # The transport sends one byte row per patch, including for BF16.
++            # Use the same tensor layout and metadata as ordinary image input.
++            template = getattr(self, "_rt_ds_items", {}).get(tuple(grid_thw[1:]))
++            if template is None or not ident:
++                return
++            elem = template["patches"]
++            size = 3 * 14 * 14 * elem.data.element_size()
++            if pixel_values.shape != (grid_thw[1] * grid_thw[2], size):
++                return
++            patches = pixel_values.view(elem.data.dtype).view(-1, 3, 14, 14)
++            item = type(template)(template)
++            item["patches"] = dataclasses.replace(elem, data=patches)
++        else:
++            grid_like = template["image_grid_thw"].data
++            if tuple(template["pixel_values"].data.shape) != tuple(pixel_values.shape):
++                return
++            item = type(template)(
++                {
++                    key: dataclasses.replace(
++                        elem,
++                        data=pixel_values
++                        if key == "pixel_values"
++                        else torch.as_tensor(grid_thw, dtype=grid_like.dtype).view(
++                            grid_like.shape
++                        )
++                        if key == "image_grid_thw"
++                        else elem.data,
+                     )
+-                    if key == "image_grid_thw"
+-                    else elem.data,
+-                )
+-                for key, elem in template.items()
+-            }
+-        )
++                    for key, elem in template.items()
++                }
++            )
+         from vllm import rt_frame_hints
+ 
+         own = bool(ident) and rt_frame_hints.V_STREAM

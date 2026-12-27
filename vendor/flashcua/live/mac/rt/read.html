@@ -1,0 +1,10 @@
+<!doctype html><meta charset=utf-8><title>Reading test</title>
+<style>body{font-family:system-ui,sans-serif;margin:40px 60px;background:#fff;color:#111} p{margin:14px 0}</style>
+<h3>Lines of random words</h3><div id=d></div>
+<script>
+// Each line: random words in its own font size (8 to 14 px). What was shown goes to the log.
+const W = "apple river stone cloud paper window garden silver orange basket candle forest pocket ladder mirror rocket planet violin pencil marble jacket bridge castle dragon falcon guitar hammer island jungle kettle lemon magnet needle oyster parrot quartz rabbit saddle tomato turtle velvet walnut yogurt zipper anchor bottle carpet donkey engine feather ginger helmet insect jigsaw kitten lantern meadow napkin oxygen pepper quiver ribbon spider ticket umbrella valley wizard".split(" ");
+const pick = () => W[Math.floor(Math.random() * W.length)], lines = [];
+for (let k = 1; k <= 7; k++) { const s = 7 + k, words = Array.from({length: 5}, pick).join(" "), p = document.createElement("p"); p.style.fontSize = s + "px"; p.textContent = `${k}) ${words}`; d.appendChild(p); lines.push({k, size: s, words}) }
+fetch('/log', {method: 'POST', body: JSON.stringify({kind: 'read', t: Date.now(), lines})});
+</script>
