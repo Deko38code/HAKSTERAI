@@ -659,6 +659,135 @@ function report() {
   };
 }
 
+/* ── Funnel: what the measured posts actually converted ─────────────────── */
+/**
+ * Rates only exist where the owner recorded them. `dms` and `sales` are
+ * optional per post, so a post with views but no recorded DMs feeds the view
+ * average and NOT the DM rate — a missing field is never a zero dressed up as
+ * a measurement.
+ */
+function funnel() {
+  const s = readState();
+  const measured = s.posts.filter((p) => p.metrics && Number.isFinite(Number(p.metrics.views)));
+  const sum = (rows, k) => rows.reduce((a, r) => a + (Number(r.metrics[k]) || 0), 0);
+  const has = (p, k) => p.metrics[k] !== undefined && p.metrics[k] !== null;
+  const withDms = measured.filter((p) => has(p, 'dms'));
+  const withSales = measured.filter((p) => has(p, 'sales'));
+
+  const views = sum(measured, 'views');
+  const clicks = sum(measured, 'clicks');
+  const dms = sum(withDms, 'dms');
+  const sales = sum(withSales, 'sales');
+  const dmViews = sum(withDms, 'views');
+  const dmPer1kViews = dmViews > 0 ? (dms / dmViews) * 1000 : null;
+  const closeRate = dms > 0 ? sales / dms : null;
+
+  return {
+    measuredPosts: measured.length,
+    postsWithDms: withDms.length,
+    postsWithSales: withSales.length,
+    views, clicks, dms, sales,
+    dmPer1kViews: dmPer1kViews === null ? null : Math.round(dmPer1kViews * 100) / 100,
+    closeRate: closeRate === null ? null : Math.round(closeRate * 1000) / 1000,
+    confidence: measured.length < 5 ? 'insufficient' : (measured.length < 12 ? 'early' : 'usable'),
+    note: 'Rates are computed only from posts where dms/sales were recorded. Missing is not zero.',
+  };
+}
+
+/* ── The "$N/day" back-solve ────────────────────────────────────────────── */
+/**
+ * Back-solves a daily revenue goal into sales, DMs and views.
+ *
+ * The part that needs no assumption is done first and stated as exact:
+ * salesPerDay falls straight out of the goal and the real price. Everything
+ * downstream needs a rate — so the engine will not assert one. It prints the
+ * grid of "what has to be true", and marks the cell the owner's own recorded
+ * data supports once that data reaches `confidence: 'usable'`.
+ */
+const GOAL_GRID = [1, 2, 3, 5, 8, 12];        // DMs per 1,000 views
+const CLOSE_GRID = [0.1, 0.2, 0.3, 0.5, 0.7]; // DM answered -> sale
+
+function parseMoney(v) {
+  if (typeof v === 'number' && Number.isFinite(v)) return v > 0 ? v : null;
+  const m = String(v || '').replace(/,/g, '').match(/\d+(\.\d+)?/);
+  return m && Number(m[0]) > 0 ? Number(m[0]) : null;
+}
+
+function target(opts) {
+  const o = opts && typeof opts === 'object' ? opts : {};
+  const s = readState();
+  if (!s.brief) return { ok: false, error: 'no brief saved — the brief carries the price and the product' };
+
+  const goalPerDay = Number(o.goalPerDay || o.goal) > 0 ? Number(o.goalPerDay || o.goal) : null;
+  if (!goalPerDay) return { ok: false, error: 'goalPerDay is required — the daily revenue number you are aiming at' };
+
+  const price = parseMoney(o.price) || parseMoney(s.brief.price);
+  if (!price) {
+    return {
+      ok: false,
+      error: 'price is required — a revenue goal cannot be back-solved without the real price of one sale',
+      ask: 'Send the actual price of one sale (e.g. 1500, or "$1,500 per build"), then call this again.',
+    };
+  }
+
+  const f = funnel();
+  const salesPerDay = goalPerDay / price;
+  const salesRounded = Math.round(salesPerDay * 100) / 100;
+  const daysPerSale = salesPerDay >= 1 ? null : Math.round((1 / salesPerDay) * 10) / 10;
+
+  const views = s.posts.filter((p) => p.metrics && Number.isFinite(Number(p.metrics.views))).map((p) => Number(p.metrics.views));
+  const reachPerDay = views.length ? Math.round(median(views) * s.brief.postsPerDay) : null;
+
+  const viewsFor = (dmPer1k, close) => Math.ceil(salesPerDay / close / dmPer1k * 1000);
+
+  const rows = CLOSE_GRID.map((close) => ({
+    closeRate: close,
+    cells: GOAL_GRID.map((dmPer1k) => ({
+      dmPer1kViews: dmPer1k,
+      dmsPerDay: Math.ceil(salesPerDay / close),
+      viewsPerDay: viewsFor(dmPer1k, close),
+      reachable: reachPerDay === null ? null : viewsFor(dmPer1k, close) <= reachPerDay,
+    })),
+  }));
+
+  let supported = null;
+  if (f.confidence === 'usable' && f.dmPer1kViews !== null && f.closeRate !== null) {
+    supported = {
+      dmPer1kViews: f.dmPer1kViews,
+      closeRate: f.closeRate,
+      dmsPerDay: Math.ceil(salesPerDay / f.closeRate),
+      viewsPerDay: viewsFor(f.dmPer1kViews, f.closeRate),
+    };
+    if (reachPerDay !== null) supported.reachable = supported.viewsPerDay <= reachPerDay;
+  }
+
+  let verdict, why;
+  if (salesPerDay > 20) {
+    verdict = 'price-too-low';
+    why = `${goalPerDay} a day at ${price} each is ${salesRounded} sales every day. No content loop carries that close volume — the price of one sale is the part that has to move.`;
+  } else if (supported && supported.reachable === false) {
+    verdict = 'reach-gap';
+    why = `At your own measured rates the goal needs ${supported.viewsPerDay.toLocaleString()} views a day against ${reachPerDay.toLocaleString()} a day at current volume. Price up, or reach up.`;
+  } else if (supported) {
+    verdict = 'reachable';
+    why = `At your own measured rates the goal needs about ${supported.viewsPerDay.toLocaleString()} views a day — ${Math.ceil(supported.viewsPerDay / s.brief.postsPerDay).toLocaleString()} a post at ${s.brief.postsPerDay} a day.`;
+  } else {
+    verdict = 'needs-measurement';
+    why = `Sales arithmetic is exact: ${salesRounded} a day${daysPerSale ? ` (one sale every ${daysPerSale} days)` : ''}. The reach feeding it is not measured yet — record dms and sales on 5+ posts and this cell fills itself in.`;
+  }
+
+  ledger({ event: 'target', goalPerDay, price, verdict });
+  return {
+    ok: true,
+    goalPerDay, price, salesPerDay: salesRounded, daysPerSale,
+    verdict, why,
+    reachPerDay,
+    funnel: f, supported,
+    grid: { dmRateAxis: GOAL_GRID, closeRateAxis: CLOSE_GRID, rows },
+    caveat: 'Sales-per-day is exact. Everything after it is a rate, and a rate is a claim — the grid shows what has to be true, not what is.',
+  };
+}
+
 /* ── Status ─────────────────────────────────────────────────────────────── */
 function threadsCreds(env) {
   const e = env || process.env;
@@ -790,9 +919,13 @@ function recordMetrics(id, m) {
   const p = s.posts.find((x) => x.id === id);
   if (!p) return { ok: false, error: `no post '${id}'` };
   const num = (v) => (v === undefined || v === null || v === '' ? 0 : Math.max(0, Number(v) || 0));
+  // Funnel fields stay null when the owner did not record them — an unrecorded
+  // DM count must not read as zero, or every rate computed from it is diluted.
+  const optNum = (v) => (v === undefined || v === null || v === '' ? null : Math.max(0, Number(v) || 0));
   p.metrics = {
     views: num(m.views), likes: num(m.likes), replies: num(m.replies),
     follows: num(m.follows), clicks: num(m.clicks),
+    dms: optNum(m.dms), sales: optNum(m.sales),
     hook: m.hook ? String(m.hook).slice(0, 120) : String(p.text || '').split('\n')[0].slice(0, 120),
     recordedAt: new Date().toISOString(),
   };
@@ -872,6 +1005,17 @@ function mount(app, deps) {
 
   app.get('/api/threads/report', guard, (req, res) => res.json({ ok: true, ...report() }));
 
+  // The goal back-solve. GET for a one-liner from a phone, POST for a body.
+  app.get('/api/threads/target', guard, (req, res) => {
+    const out = target({ goalPerDay: req.query.goal || req.query.goalPerDay, price: req.query.price });
+    res.status(out.ok ? 200 : 400).json(out);
+  });
+
+  app.post('/api/threads/target', guard, (req, res) => {
+    const out = target(req.body || {});
+    res.status(out.ok ? 200 : 400).json(out);
+  });
+
   app.get('/api/threads/replies', guard, (req, res) => {
     const s = readState();
     if (!s.brief) return res.status(400).json({ ok: false, error: 'no brief saved' });
@@ -909,7 +1053,7 @@ function mount(app, deps) {
 
 module.exports = {
   mount,
-  status, saveBrief, plan, approve, publish, recordMetrics, setReplies, report,
+  status, saveBrief, plan, approve, publish, recordMetrics, setReplies, report, target, funnel,
   replyPlan, dmScripts, generatePlan, normalizeBrief, validateText, POST_TYPES,
   // exported for the probe
   _internal: { readState, writeState, emptyState, fit, MAX_TEXT, WEEK_CYCLE, replyTerms },
