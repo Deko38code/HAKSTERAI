@@ -52,7 +52,16 @@ const OBSERVATION_SIMILARITY_THRESHOLD = 0.6;
 const SKILL_RECURRENCE_THRESHOLD = 3;
 const SUMMARY_MAX_TOKENS = 1500;
 const SUMMARY_CHARS_BUDGET = 6000; // ~1500 tokens at 4 chars/token
-const BANK_CAP = 300;              // per-bank storage cap (each bank is its own "room")
+// Per-bank storage cap. Raised 300 -> 1200 (owner, 2026-12-29: "hold 1000
+// without breaking"). The two-box sync union (scripts/memory-bank-union.cjs)
+// is content-keyed and DELIBERATELY uncapped, so a bank legitimately grows
+// past a fixed number; every following write then trimmed it straight back to
+// 300. That is the sawtooth in logs/memory-bank-sync.log: peak 1004 at
+// 05:23:02Z, then "post-write drift local=931 peer=967" at 21:44Z — the peer
+// had the pre-trim copies, so the union restored them and the next write ate
+// them again. 11 sections x 1200 puts the ~1000 working set far below the cap,
+// so an ordinary write evicts nothing at all.
+const BANK_CAP = 1200;             // per-bank storage cap (each bank is its own "room")
 const CODEX_CURATION_MAX_ENTRIES = 30;
 const CODEX_CURATION_TIMEOUT_MS = 90000;
 let codexCurationRunning = false;
@@ -194,11 +203,44 @@ function readBank(cwd, section) {
 }
 
 // Append deduped entries to a bank file, dedup by observation similarity, cap
-// to BANK_CAP (drop oldest). Returns the bank size after write.
+// to BANK_CAP. Nothing is ever destroyed: whatever the cap displaces is moved
+// into the append-only overflow archive first (see archiveOverflow). Returns
+// the bank size after write.
 // opts.replacePrefix drops entries whose observation starts with that prefix
 // BEFORE appending — used by upsertKeyedObservation so an updated keyed memory
 // replaces its own older copy in the bank instead of leaving a stale fact that
 // the next task's recall would repeat (owner, 2026-11-26).
+// Append-only overflow archive for banks. The cap used to just shift() the
+// oldest entries away — silent destruction with no archive — which is how
+// project-facts.json went 347 -> 300 overnight (42 entries gone, all
+// `peer:phantom-ai-news` headlines from 2026-12-27/28). A displaced entry is
+// now filed under memories/banks-overflow/<slug>.json instead. Content-keyed
+// on the observation's first 120 chars, so trimming the same entries twice
+// never duplicates them, and recall still reads only `banks/` — prompt cost
+// stays exactly where it was (pullMemoryBanks is bounded at 3 entries/bank and
+// 1500 chars, buildMemoryFirstBlock at 4+4+5 items, whatever the bank size).
+function archiveOverflow(section, entries) {
+  if (!entries || entries.length === 0) return 0;
+  const dir = path.join(HAKSTER_DIR, 'memories', 'banks-overflow');
+  try {
+    ensureDir(dir);
+    const file = path.join(dir, `${bankSlug(section)}.json`);
+    let kept = readJson(file, []);
+    if (!Array.isArray(kept)) kept = [];
+    const seen = new Set(kept.map((e) => String((e && e.observation) || '').trim().toLowerCase().slice(0, 120)));
+    let added = 0;
+    for (const e of entries) {
+      const key = String((e && e.observation) || '').trim().toLowerCase().slice(0, 120);
+      if (!key || seen.has(key)) continue;
+      seen.add(key);
+      kept.push({ ...e, archivedFrom: section, archivedAt: new Date().toISOString() });
+      added++;
+    }
+    if (added > 0) writeJson(file, kept);
+    return added;
+  } catch { return 0; } // an archive failure must never block the bank write
+}
+
 function persistBank(cwd, section, newEntries, opts = {}) {
   if (!newEntries || newEntries.length === 0) return readBank(cwd, section).length;
   ensureDir(path.join(HAKSTER_DIR, 'memories', 'banks'));
@@ -224,7 +266,11 @@ function persistBank(cwd, section, newEntries, opts = {}) {
       bankedAt: new Date().toISOString()
     });
   }
-  while (all.length > BANK_CAP) all.shift();
+  if (all.length > BANK_CAP) {
+    const overflow = all.length - BANK_CAP;
+    archiveOverflow(section, all.slice(0, overflow));
+    all = all.slice(overflow);
+  }
   writeJson(bankPath(cwd, section), all);
   return all.length;
 }
@@ -1210,6 +1256,8 @@ module.exports = {
   loadLearnedLessons,
   autoInit,
   readBank,
+  persistBank,
+  archiveOverflow,
   pullMemoryBanks,
   searchBanks,
   curateNewMemoriesWithCodex,
