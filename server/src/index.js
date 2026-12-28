@@ -11444,8 +11444,14 @@ app.get('/api/admin/stripe-webhook-log', requireOwner, (req, res) => {
   try {
     const db = getDb();
     ensureStripeEventLogTable(db);
+    // The fix stamp lives on the same row: a decline that was later paid is
+    // resolved in place, and the owner asked for that moment to be dated here
+    // (2026-12-28: "when fixed timestamped in admin") rather than only implied
+    // by the row dropping out of the live decline list. Additive ALTER only.
+    paymentResolution.ensureSchema(db);
     const now = Math.floor(Date.now() / 1000);
-    const events = db.prepare(`SELECT event_id, event_type, outcome, session_id, user_id, plan, amount_cents, message, created_at
+    const events = db.prepare(`SELECT event_id, event_type, outcome, session_id, user_id, plan, amount_cents, message, created_at,
+        resolved_at, resolved_by, archived_at
       FROM stripe_webhook_events ORDER BY created_at DESC, rowid DESC LIMIT ?`).all(limit)
       .map(row => ({ ...row, secondsAgo: Math.max(0, now - Number(row.created_at || now)) }));
     const totals = db.prepare(`SELECT COUNT(*) AS total,

@@ -9,6 +9,10 @@ import Layout from '../layouts/Layout.astro';
   <style is:global>
     .bn-wrap{max-width:640px;margin:0 auto;padding:56px max(20px,env(safe-area-inset-left,0px)) 96px;color:#e2e8f0;}
     .bn-card{background:#111118;border:1px solid #1e1e2e;border-radius:18px;padding:clamp(22px,4vw,32px);}
+    .bn-crumb{display:flex;align-items:center;gap:8px;font:500 12px/1.4 ui-monospace,SFMono-Regular,Menlo,monospace;color:#64748b;margin:0 0 16px;}
+    .bn-crumb a{color:#a78bfa;text-decoration:none;}
+    .bn-crumb a:hover{text-decoration:underline;}
+    .bn-crumb span[aria-current]{color:#e2e8f0;}
     .bn-eyebrow{font:600 10.5px/1 ui-monospace,SFMono-Regular,Menlo,monospace;letter-spacing:.16em;text-transform:uppercase;color:#64748b;margin:0 0 10px;}
     .bn-title{font-size:clamp(24px,5vw,32px);font-weight:800;letter-spacing:-.02em;line-height:1.15;margin:0 0 12px;}
     .bn-copy{color:#94a3b8;font-size:14px;line-height:1.65;margin:0 0 20px;max-width:56ch;}
@@ -33,6 +37,11 @@ import Layout from '../layouts/Layout.astro';
 
   <div class="bn-wrap">
     <div class="bn-card">
+      <nav class="bn-crumb" aria-label="Breadcrumb">
+        <a href="/">🏠 Home</a>
+        <span aria-hidden="true">›</span>
+        <span aria-current="page">Build notes</span>
+      </nav>
       <p class="bn-eyebrow">HaksterAI · release notes</p>
       <h1 class="bn-title">Get the HaksterAI build notes</h1>
       <h2 class="bn-h2">What lands in your inbox</h2>

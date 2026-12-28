@@ -46,12 +46,27 @@ function getAgentRole(agentType) {
   return AGENT_BY_TYPE.get(String(agentType).trim().replace(/^@/, '').toLowerCase()) || null;
 }
 
+// Owner rule (2026-12-28): "each bot needs browser detection, and web tools,
+// search and shell stay sandboxed." Every specialist advertises the same
+// contract, and server/src/agent/bot-sandbox.js enforces it per tool call.
+const BOT_CAPABILITY = Object.freeze({
+  browserDetection: true,
+  sandbox: Object.freeze({ web: true, search: true, shell: true }),
+});
+
 function publicAgentRoster() {
-  return AGENT_ROSTER.map(({ id, handle, name, focus }) => ({ id, handle, name, focus }));
+  return AGENT_ROSTER.map(({ id, handle, name, focus }) => ({
+    id,
+    handle,
+    name,
+    focus,
+    browserDetection: BOT_CAPABILITY.browserDetection,
+    sandbox: { ...BOT_CAPABILITY.sandbox },
+  }));
 }
 
 function delegationGuidance() {
-  return `\n\nSPECIALIST DELEGATION: You can call spawn_agent for one focused specialist, sub_agent for up to three independent specialists in parallel, and followup_agent with a returned session_id to continue a specialist. Available agent_type values: ${AGENT_ROSTER.map(a => `${a.id} (@${a.handle}: ${a.focus})`).join('; ')}. Pick the closest role when a user names one or the task clearly matches. Treat delegated results as reports, verify important claims yourself, then integrate them into one answer. These are role prompts using the configured provider/model; a distinct vendor-specific agent is only available when that provider runner is configured.`;
+  return `\n\nSPECIALIST DELEGATION: You can call spawn_agent for one focused specialist, sub_agent for up to three independent specialists in parallel, and followup_agent with a returned session_id to continue a specialist. Available agent_type values: ${AGENT_ROSTER.map(a => `${a.id} (@${a.handle}: ${a.focus})`).join('; ')}. Pick the closest role when a user names one or the task clearly matches. Treat delegated results as reports, verify important claims yourself, then integrate them into one answer. These are role prompts using the configured provider/model; a distinct vendor-specific agent is only available when that provider runner is configured. Every specialist detects the caller's browser and device, and runs its web, search and shell tools inside the sandbox — a specialist that reports a blocked call was refused by policy, not broken.`;
 }
 
 module.exports = { AGENT_ROSTER, AGENT_TYPES, getAgentRole, publicAgentRoster, delegationGuidance, specialistPersona };

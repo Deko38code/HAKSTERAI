@@ -18,6 +18,15 @@ export default defineConfig({
   // URL Google actually indexes. Without it Astro.url is path-relative and a
   // canonical tag would have to repeat the hostname per page.
   site: 'https://haksterai.com',
+  // Tab clicks (owner, 2026-12-28: "make sure all tabs are smooth clicks etc"):
+  // every internal nav/tab link is prefetched on hover and on touch intent, so a
+  // click renders the next page from cache instead of waiting on a cold request.
+  // `prefetchAll` covers the header, mobile menu, footer and admin menus without
+  // tagging each link; Astro skips external, mailto and same-page links itself.
+  prefetch: {
+    prefetchAll: true,
+    defaultStrategy: 'hover',
+  },
   vite: {
     plugins: [tailwindcss()],
     define: {

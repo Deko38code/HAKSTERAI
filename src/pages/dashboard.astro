@@ -879,9 +879,9 @@ import Layout from '../layouts/Layout.astro';
         <h2 class="text-sm font-semibold text-[#7c3aed] uppercase tracking-wider flex items-center gap-2">
           🧩 Skills, Tools &amp; Models
         </h2>
-        <div class="flex gap-1.5">
-          <button onclick="switchStmTab('browse')" data-tab="browse" class="stm-tab text-xs bg-[#7c3aed]/10 text-[#7c3aed] border border-[#7c3aed]/30 px-3 py-1.5 rounded-lg transition-colors">👀 Browse</button>
-          <button onclick="switchStmTab('create')" data-tab="create" class="stm-tab text-xs bg-[#111118] text-[#64748b] border border-[#1e1e2e] px-3 py-1.5 rounded-lg transition-colors">➕ Create</button>
+        <div class="flex gap-1.5" role="tablist" aria-label="Skills, tools and models">
+          <button onclick="switchStmTab('browse')" data-tab="browse" id="stm-tab-browse" role="tab" aria-selected="true" aria-controls="stm-browse-panel" class="stm-tab text-xs bg-[#7c3aed]/10 text-[#7c3aed] border border-[#7c3aed]/30 px-3 py-1.5 rounded-lg transition-colors">👀 Browse</button>
+          <button onclick="switchStmTab('create')" data-tab="create" id="stm-tab-create" role="tab" aria-selected="false" aria-controls="stm-create-panel" class="stm-tab text-xs bg-[#111118] text-[#64748b] border border-[#1e1e2e] px-3 py-1.5 rounded-lg transition-colors">➕ Create</button>
         </div>
       </div>
 
@@ -3992,8 +3992,20 @@ import Layout from '../layouts/Layout.astro';
       const now = Number(data.now) || Math.floor(Date.now() / 1000);
       const events = Array.isArray(data.events) ? data.events : [];
       const totals = data.totals || {};
+      // Every row is dated twice: how long ago it landed, and the calendar day
+      // in UTC beside the clock time, so a delivery is still datable after the
+      // row is older than "3d 4h ago" can express. A decline that was later
+      // paid carries the moment it was fixed — the timestamp is stamped once on
+      // the row and stays readable here instead of vanishing with the row.
+      const utcDay = (ms) => new Date(ms).toLocaleString('en-US', { month: 'short', day: 'numeric', year: 'numeric', timeZone: 'UTC' });
+      const utcStamp = (sec) => {
+        const n = Number(sec);
+        if (!Number.isFinite(n) || n <= 0) return '';
+        const d = new Date(n * 1000);
+        return utcDay(d.getTime()) + ' · ' + d.toISOString().slice(11, 19) + ' UTC';
+      };
       setText('stripehook-summary', totals.total
-        ? `${totals.total} events · ${totals.activated || 0} activated · ${totals.failures || 0} problems · last ${fmtAgo(now - (totals.lastAt || now))}`
+        ? `${totals.total} events · ${totals.activated || 0} activated · ${totals.failures || 0} problems · last ${fmtAgo(now - (totals.lastAt || now))}${totals.lastAt ? ' on ' + utcDay(Number(totals.lastAt) * 1000) : ''}`
         : 'watching for the first delivery…');
       if (empty) empty.classList.add('hidden');
       if (!events.length) {
@@ -4002,17 +4014,26 @@ import Layout from '../layouts/Layout.astro';
         return;
       }
       const html = events.map((e) => {
-        const at = new Date((Number(e.created_at) || now) * 1000);
+        const createdSec = Number(e.created_at) || 0;
+        const hasAt = createdSec > 0;
+        const at = new Date((hasAt ? createdSec : now) * 1000);
+        const agoSec = Number.isFinite(Number(e.secondsAgo)) && e.secondsAgo != null
+          ? Number(e.secondsAgo)
+          : (hasAt ? now - createdSec : null);
+        const fixedAt = utcStamp(e.resolved_at);
         const tone = stripeOutcomeTone[e.outcome] || '#94a3b8';
         const amount = Number.isFinite(e.amount_cents) && e.amount_cents
           ? '$' + (Number(e.amount_cents) / 100).toFixed(2)
           : '—';
         return '<tr class="border-t border-[#1e1e2e]">'
-          + '<td class="py-1 pr-2 font-mono text-[#94a3b8] whitespace-nowrap" style="font-variant-numeric:tabular-nums" title="' + escHtml(at.toISOString().replace('T', ' ').slice(0, 19) + ' UTC') + '">'
-            + escHtml(fmtAgo(Number(e.secondsAgo) || (now - Number(e.created_at || now))))
-            + '<span class="text-[#475569]"> · ' + escHtml(at.toISOString().slice(11, 19)) + ' UTC</span></td>'
+          + '<td class="py-1 pr-2 font-mono text-[#94a3b8] whitespace-nowrap" style="font-variant-numeric:tabular-nums" title="' + escHtml(hasAt ? at.toISOString().replace('T', ' ').slice(0, 19) + ' UTC' : 'event time not recorded') + '">'
+            + escHtml(agoSec == null ? '—' : fmtAgo(agoSec))
+            + '<span class="text-[#475569]"> · ' + escHtml(hasAt ? utcDay(at.getTime()) : 'date not recorded') + '</span>'
+            + (hasAt ? '<span class="text-[#475569]"> · ' + escHtml(at.toISOString().slice(11, 19)) + ' UTC</span>' : '') + '</td>'
           + '<td class="py-1 pr-2 font-mono text-[#cbd5e1] whitespace-nowrap">' + escHtml(e.event_type || '—') + '</td>'
-          + '<td class="py-1 pr-2 font-semibold whitespace-nowrap" style="color:' + tone + '">' + escHtml(e.outcome || '—') + '</td>'
+          + '<td class="py-1 pr-2 font-semibold whitespace-nowrap" style="color:' + tone + '">' + escHtml(e.outcome || '—')
+            + (fixedAt ? '<span class="block text-[10px] font-normal text-[#00bfff]" title="' + escHtml('fixed' + (e.resolved_by ? ' by ' + e.resolved_by : '') + (e.archived_at ? ' · filed ' + utcStamp(e.archived_at) : '')) + '">fixed ' + escHtml(fixedAt) + '</span>' : '')
+            + '</td>'
           + '<td class="py-1 pr-2 font-mono text-[#94a3b8] whitespace-nowrap" title="' + escHtml(e.user_id || '') + '">' + escHtml(e.user_id || '—') + '</td>'
           + '<td class="py-1 pr-2 text-[#e2e8f0] whitespace-nowrap">' + escHtml(e.plan || '—') + '</td>'
           + '<td class="py-1 pr-2 font-mono text-[#00ff88] whitespace-nowrap" style="font-variant-numeric:tabular-nums">' + escHtml(amount) + '</td>'
@@ -4078,9 +4099,15 @@ import Layout from '../layouts/Layout.astro';
         btn.className = 'stm-tab text-xs px-3 py-1.5 rounded-lg transition-colors border ' + (active
           ? 'bg-[#7c3aed]/10 text-[#7c3aed] border-[#7c3aed]/30'
           : 'bg-[#111118] text-[#64748b] border-[#1e1e2e] hover:bg-[#1e1e2e]');
+        // The active tab is the only feedback that the click registered, so keep it
+        // in the accessibility tree as well as the paint (owner, 2026-12-28: "make
+        // sure all tabs are smooth clicks etc").
+        btn.setAttribute('aria-selected', active ? 'true' : 'false');
       });
-      document.getElementById('stm-browse-panel').classList.toggle('hidden', tab !== 'browse');
-      document.getElementById('stm-create-panel').classList.toggle('hidden', tab !== 'create');
+      const browsePanel = document.getElementById('stm-browse-panel');
+      const createPanel = document.getElementById('stm-create-panel');
+      if (browsePanel) browsePanel.classList.toggle('hidden', tab !== 'browse');
+      if (createPanel) createPanel.classList.toggle('hidden', tab !== 'create');
     }
     window.switchStmTab = switchStmTab;
 

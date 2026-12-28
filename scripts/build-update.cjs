@@ -44,6 +44,7 @@ fs.mkdirSync(path.dirname(logPath), { recursive: true });
 const STAGES = [
   { id: 'capture-git', label: 'Capture Git state' },
   { id: 'build', label: 'Astro build (isolated outDir)' },
+  { id: 'seo', label: 'SEO layout contract (docs/SEO-LAYOUT.md)' },
   { id: 'publish', label: 'Publish to served dist' },
   { id: 'verify', label: 'Verify served build id' },
   { id: 'health', label: 'Server health check' },
@@ -106,6 +107,16 @@ function fail(stageId, message, tail) {
   log(tail.join('\n'));
   if (built.status !== 0) fail('build', 'astro build exited ' + built.status, tail);
   livejob.stage('build', 'done');
+
+  // 2b. The standing SEO layout rule (AGENTS.md) is a gate, not a note: a build
+  //     that drops a breadcrumb, canonical, JSON-LD block or footer link never
+  //     reaches the served dist.
+  livejob.stage('seo', 'running');
+  const seo = spawnSync('node', ['scripts/seo-check.cjs', '--dist', 'dist-next'], { cwd: ROOT, encoding: 'utf8', timeout: 2 * 60 * 1000 });
+  const seoTail = ((seo.stdout || '') + (seo.stderr || '')).split('\n').slice(-40);
+  log(seoTail.join('\n'));
+  if (seo.status !== 0) fail('seo', 'seo-check failed — layout contract broken', seoTail);
+  livejob.stage('seo', 'done', 'all indexable pages pass');
 
   // 3. Publish additively; stale files are never deleted.
   livejob.stage('publish', 'running');

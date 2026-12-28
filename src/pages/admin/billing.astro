@@ -65,8 +65,13 @@ import Layout from '../../layouts/Layout.astro';
     .bl-when em{font-style:normal;color:#64748b;font-size:10.5px;}
     .bl-empty{padding:26px 4px;color:#94a3b8;font-size:13px;line-height:1.6;}
     .bl-empty b{color:#e2e8f0;}
-    .bl-ep{display:grid;grid-template-columns:minmax(0,2.6fr) minmax(0,1fr) minmax(0,1.2fr);gap:6px 14px;background:#0e0e16;border:1px solid #1b1b28;border-radius:10px;padding:11px 13px;min-width:0;}
+    .bl-ep{display:grid;grid-template-columns:minmax(0,2.4fr) minmax(0,1fr) minmax(0,1.15fr) minmax(0,1.2fr);gap:6px 14px;background:#0e0e16;border:1px solid #1b1b28;border-radius:10px;padding:11px 13px;min-width:0;}
     .bl-ep.dup{border-color:#7f1d1d;background:#150b0d;}
+    /* A webhook URL and a `we_…` id are unbreakable tokens; without min-width:0
+       the 1fr track below 860px kept the widest token as its floor and the whole
+       page scrolled sideways on a phone. */
+    .bl-ep > *{min-width:0;}
+    .bl-ep b,.bl-ep .bl-when{overflow-wrap:anywhere;}
     .bl-ep small{display:block;font:500 10.5px/1.45 ui-monospace,monospace;color:#64748b;margin-top:4px;overflow-wrap:anywhere;}
     .bl-foot{margin-top:28px;padding-top:16px;border-top:1px solid #1b1b28;color:#64748b;font:500 11.5px/1.6 ui-monospace,monospace;}
     .bl-foot a{color:#a78bfa;}
@@ -173,6 +178,18 @@ import Layout from '../../layouts/Layout.astro';
       function hostOf(url) {
         try { return new URL(url).hostname; } catch (e) { return String(url || ''); }
       }
+      // How long a destination has existed. Stripe reports `created` for every
+      // endpoint, so the date is read, never inferred from the event list.
+      function agoFrom(iso) {
+        var d = days(iso);
+        if (d == null) return '';
+        var n = Math.abs(d);
+        if (n === 0) return 'today';
+        if (n === 1) return '1 day ago';
+        if (n < 60) return n + ' days ago';
+        if (n < 365) return Math.round(n / 30) + ' months ago';
+        return Math.round(n / 365) + ' years ago';
+      }
 
       function statusChip(local, stripeStatus, inSync) {
         var label = esc(local || '—');
@@ -252,11 +269,21 @@ import Layout from '../../layouts/Layout.astro';
         var html = '';
         eps.forEach(function (e) {
           var dup = byUrl[e.url] > 1;
+          // An endpoint can subscribe to 236 event types; printing them all made
+          // one row 1400px tall. The list keeps the first few, the count stays
+          // honest, and the full list is still there on hover.
+          var evs = e.events || [];
+          var evHead = evs.slice(0, 8).join(', ');
+          var evMore = evs.length > 8 ? ' · +' + (evs.length - 8) + ' more' : '';
           html += '<div class="bl-ep' + (dup ? ' dup' : '') + '">'
             + '<div><b>' + esc(e.url) + '</b><small>' + esc(hostOf(e.url)) + ' · ' + esc(e.id) + '</small></div>'
             + '<div><span class="bl-chip ' + (e.status === 'enabled' ? 'ok' : 'warn') + '">' + esc(e.status) + '</span>'
             + (dup ? '<span class="bl-chip bad">duplicate URL</span>' : '') + '</div>'
-            + '<div class="bl-when"><b>' + num((e.events || []).length) + ' events</b><em>' + esc((e.events || []).join(', ') || '—') + '</em></div>'
+            // When the destination was created — Stripe's own `created` stamp,
+            // with the age beside it so a stale endpoint stands out.
+            + '<div class="bl-when"><b>' + (e.created ? 'since ' + esc(when(e.created)) : 'creation date not reported') + '</b>'
+            + (e.created ? '<em>' + esc(agoFrom(e.created)) + (e.apiVersion ? ' · api ' + esc(e.apiVersion) : '') + '</em>' : '') + '</div>'
+            + '<div class="bl-when" title="' + esc(evs.join(', ')) + '"><b>' + num(evs.length) + ' events</b><em>' + esc(evHead || '—') + esc(evMore) + '</em></div>'
             + '</div>';
         });
         epsEl.innerHTML = html;

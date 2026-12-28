@@ -248,6 +248,61 @@ const haksterBuildId = typeof __HAKSTER_BUILD_ID__ !== 'undefined' ? __HAKSTER_B
       html[data-admin-page="pending"] body > :not(#admin-pin-gate),
       html[data-admin-page="pin"] body > :not(#admin-pin-gate),
       html[data-admin-page="locked"] body > :not(#admin-pin-gate) { visibility: hidden !important; }
+
+      /* ── Tab clicks (owner, 2026-12-28: "make sure all tabs are smooth clicks
+         etc") ────────────────────────────────────────────────────────────
+         Four things made a nav/tab click feel dead: the 300ms touch delay on
+         mobile, no press feedback, no sign of which tab you were already on,
+         and in-page anchors landing under the fixed navbar. Each is fixed here;
+         the matching prefetch lives in astro.config.mjs and the current-page
+         marking in the nav script at the bottom of this file. */
+      html { scroll-behavior: smooth; scroll-padding-top: 84px; }
+      @media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } }
+      .nav-link,
+      .mobile-nav-link,
+      #admin-tools-menu a,
+      #mobile-admin-tools-menu a,
+      #mobile-menu a,
+      .hakterm-admin-link,
+      .tabbar .tab,
+      .stm-tab {
+        touch-action: manipulation;
+        -webkit-tap-highlight-color: transparent;
+        transition: background-color .16s ease, color .16s ease, border-color .16s ease,
+                    box-shadow .16s ease, transform .16s ease;
+      }
+      .nav-link:active,
+      .mobile-nav-link:active,
+      .hakterm-admin-link:active,
+      .tabbar .tab:active,
+      .stm-tab:active { transform: scale(.97); }
+      .nav-link:focus-visible,
+      .mobile-nav-link:focus-visible,
+      .hakterm-admin-link:focus-visible,
+      .tabbar .tab:focus-visible,
+      .stm-tab:focus-visible {
+        outline: 2px solid #a855f7;
+        outline-offset: 2px;
+        border-radius: 9999px;
+      }
+      /* The page you are already on — a click on it is a no-op, so say so. */
+      .nav-link[aria-current="page"],
+      .mobile-nav-link[aria-current="page"] {
+        color: #ffffff;
+        background: rgba(124, 58, 237, .22);
+        box-shadow: inset 0 0 0 1px rgba(168, 85, 247, .45);
+      }
+      footer a[aria-current="page"] { color: #c084fc; font-weight: 600; }
+      #admin-tools-menu a[aria-current="page"],
+      #mobile-admin-tools-menu a[aria-current="page"] {
+        background: rgba(251, 191, 36, .12);
+        color: #fcd34d;
+      }
+      /* Touch targets stay finger-sized in the collapsed mobile menu. */
+      @media (max-width: 767px) {
+        .mobile-nav-link { min-height: 44px; }
+        #mobile-admin-tools-menu a, #mobile-menu a { min-height: 40px; }
+      }
     </style>
   </head>
   <body>
@@ -459,7 +514,14 @@ const haksterBuildId = typeof __HAKSTER_BUILD_ID__ !== 'undefined' ? __HAKSTER_B
             <a href="/hack" data-owner-only="true" class="hidden hover:text-[#00ff88] transition-colors text-[#00ff88] font-semibold">🛡 Security Center</a>
             <a href="/terminal" data-owner-only="true" class="hidden hover:text-[#a855f7] transition-colors">⌨️ Terminal</a>
             <a href="/portal" data-owner-only="true" class="hidden hover:text-[#e2e8f0] transition-colors">🌐 Portal</a>
+            <a href="/" class="hover:text-[#e2e8f0] transition-colors">Home</a>
             <a href="/miniforge/" class="hover:text-[#e2e8f0] transition-colors">💬 Chat</a>
+            <!-- Footer is the two-click guarantee in docs/SEO-LAYOUT.md §4: every
+                 page in src/pages/sitemap.xml.ts is linked here, so adding a
+                 sitemap entry without this link fails `npm run seo:check`. -->
+            <a href="/build-notes/" class="hover:text-[#e2e8f0] transition-colors">Build notes</a>
+            <a href="/tracker/" class="hover:text-[#e2e8f0] transition-colors">Tracker</a>
+            <a href="/marketplace/" class="hover:text-[#e2e8f0] transition-colors">Marketplace</a>
             <a href="/mcp-servers/" class="hover:text-[#e2e8f0] transition-colors">MCP servers</a>
             <a href="/vs-cursor-aider/" class="hover:text-[#e2e8f0] transition-colors">Compare</a>
             <a href="https://github.com" target="_blank" rel="noopener noreferrer" class="hover:text-[#e2e8f0] transition-colors">GitHub</a>
@@ -1704,17 +1766,52 @@ const haksterBuildId = typeof __HAKSTER_BUILD_ID__ !== 'undefined' ? __HAKSTER_B
         }
       });
 
-      // Close mobile menu when a nav link is clicked
-      document.querySelectorAll('.mobile-nav-link').forEach((link) => {
-        link.addEventListener('click', () => {
-          menuOpen = false;
-          mobileMenu.classList.add('hidden');
-          menuBtn.setAttribute('aria-expanded', 'false');
-          bar1.style.transform = '';
-          bar2.style.opacity = '1';
-          bar3.style.transform = '';
-        });
+      // Close mobile menu when a nav link is clicked. Owner, 2026-12-28 ("make sure
+      // all tabs are smooth clicks etc"): this used to listen only to
+      // `.mobile-nav-link`, so the Chat/Plans links closed the menu but the admin
+      // menu, the footer-style links and the HakTerm buttons left it open — with
+      // prefetch on, the page swapped fast enough that the stale open menu was the
+      // first thing seen on back-navigation. Delegate from the panel instead, and
+      // let Escape close it like every other menu on the site.
+      function closeMobileMenu() {
+        menuOpen = false;
+        mobileMenu.classList.add('hidden');
+        menuBtn.setAttribute('aria-expanded', 'false');
+        bar1.style.transform = '';
+        bar2.style.opacity = '1';
+        bar3.style.transform = '';
+      }
+      mobileMenu?.addEventListener('click', (event) => {
+        if (event.target.closest('a')) closeMobileMenu();
       });
+      document.addEventListener('keydown', (event) => {
+        if (event.key === 'Escape' && menuOpen) closeMobileMenu();
+      });
+
+      // ── Mark the tab you are on ─────────────────────────────────
+      // A click on the current page reloads it and looks like nothing happened.
+      // aria-current makes that tab visibly selected on load, so every click has
+      // a visible answer. Matching is path-based, ignoring query and trailing slash,
+      // and only for same-origin internal links.
+      (function markCurrentTab() {
+        const here = (window.location.pathname.replace(/\/+$/, '') || '/').toLowerCase();
+        const norm = (raw) => {
+          try {
+            const u = new URL(raw, window.location.origin);
+            if (u.origin !== window.location.origin) return null;
+            return (u.pathname.replace(/\/+$/, '') || '/').toLowerCase();
+          } catch (_) { return null; }
+        };
+        // `/` must not light up as "current" on every page, so only exact matches
+        // count; a section tab (e.g. /admin/*) is never inherited either.
+        document
+          .querySelectorAll('.nav-link, .mobile-nav-link, #admin-tools-menu a, #mobile-admin-tools-menu a, footer a[href^="/"]')
+          .forEach((link) => {
+            const href = link.getAttribute('href');
+            if (!href || href.startsWith('#')) return;
+            if (norm(href) === here) link.setAttribute('aria-current', 'page');
+          });
+      })();
 
       // ── Scroll shadow on navbar ─────────────────────────────────
       const navbar = document.getElementById('navbar');

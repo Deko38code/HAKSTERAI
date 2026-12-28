@@ -271,6 +271,12 @@ const structuredData = {
       .mf-nav a:hover { color: var(--mf-blue-2); text-decoration: none; }
 
       .mf-main { max-width: 820px; margin: 0 auto; padding: 40px 20px 64px; }
+      /* Breadcrumb — first thing in <main>; the standing SEO layout rule
+         (AGENTS.md) requires it on every indexable page. */
+      .mf-crumb { display: flex; align-items: center; gap: 8px; font: 500 12px/1.4 ui-monospace, SFMono-Regular, Menlo, monospace; color: #64748b; margin: 0 0 16px; }
+      .mf-crumb a { color: #00ff41; text-decoration: none; }
+      .mf-crumb a:hover { text-decoration: underline; }
+      .mf-crumb span[aria-current] { color: #e2e8f0; }
       .mf-kicker {
         font-size: 11px; font-weight: 700; letter-spacing: .22em; text-transform: uppercase;
         color: var(--mf-blue-2); margin-bottom: 10px;
@@ -387,6 +393,11 @@ const structuredData = {
       </header>
 
       <main class="mf-main">
+        <nav class="mf-crumb" aria-label="Breadcrumb">
+          <a href="/">🏠 Home</a>
+          <span aria-hidden="true">›</span>
+          <span aria-current="page">HaksterAI-Bots</span>
+        </nav>
         <p class="mf-kicker">HaksterAI-Bots</p>
         <h1>HaksterAI-Bots — chat with 10,000+ AI bots in one console</h1>
 

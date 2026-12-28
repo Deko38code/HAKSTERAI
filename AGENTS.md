@@ -2301,3 +2301,22 @@ section is the part that binds an agent.
   contains the H1 + canonical + JSON-LD; the live HTTPS URL returns 200 with that H1 in the body; the path
   appears in `/sitemap.xml`. Report the curl result, never an assumption. A 200 that is the SPA fallback
   is a failure, not a pass — check for the page's own H1 text in the body.
+
+# SEO layout — enforcement (added 2026-12-28)
+
+The standing "SEO layout is kept" section above is now machine-checked, not prose only.
+
+- **`npm run seo:check`** reads the page list from `src/pages/sitemap.xml.ts` and fails on: no built HTML for a
+  listed route, anything other than exactly one `<h1>` or one canonical, a missing site JSON-LD graph, a
+  description outside 120–160 characters, a missing breadcrumb, fewer than two internal links, a sitemap
+  entry that is not built, a public page not linked from `/`, or an owner/`noindex` path inside the sitemap.
+- **`npm run build:update` runs it as the `seo` stage** against `dist-next` before the rsync, so a build that
+  breaks the layout never reaches the served dist. A page change is not done until the gate is green.
+- **Amendment to the JSON-LD line above.** The site graph (Organization + WebSite + SoftwareApplication) stays
+  in `Layout.astro`; a content page may add exactly one page-scoped graph (BreadcrumbList + Article + FAQPage).
+  At most two blocks, never two top-level Organization nodes. `docs/SEO-LAYOUT.md` §2 carries the enforced
+  wording.
+- **Backfill, 2026-12-28.** `/miniforge/`, `/build-notes/` and `/marketplace/` had no breadcrumb and the
+  footer did not link build-notes, tracker or marketplace. All fixed, gate green on all 9 indexable pages,
+  published through `build:update`, and verified live: HTTP 200 with the page's own 🏠 Home on all four and
+  the three footer links present on `/`.

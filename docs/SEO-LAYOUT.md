@@ -52,9 +52,14 @@ Order matters — a crawler and a first-time visitor both read top to bottom.
 - `<link rel="canonical" href={absoluteUrl} />` — absolute, `https://haksterai.com/...`, with the trailing
   slash the route actually serves.
 - OG: `og:title`, `og:description`, `og:url` at minimum; `og:image` when the page has one.
-- **One** `<script type="application/ld+json">` with a single `@graph`:
-  `Organization` + `WebSite` (always), plus `SoftwareApplication` or `Article`, plus `BreadcrumbList`,
-  plus `FAQPage` when the page shows a visible FAQ.
+- **At most two** `<script type="application/ld+json">` blocks, each a single `@graph`:
+  1. the site graph every page inherits from `src/layouts/Layout.astro` — `Organization` + `WebSite` +
+     `SoftwareApplication`;
+  2. **optionally** one page-scoped graph — `BreadcrumbList` + `Article` (or `Product`/`SoftwareApplication`)
+     + `FAQPage` when the page shows a visible FAQ.
+  The page graph never repeats a top-level `Organization` or `WebSite` node — referencing `Organization`
+  as an `author`/`publisher` inside `Article` is fine. Three blocks, or two site graphs, fail
+  `npm run seo:check`.
 - **Nothing asserted that the site cannot back up.** No price, rating, review count or company
   registration that is not printed elsewhere on the site. Live prices come from the plans catalog.
 
@@ -102,8 +107,14 @@ Do not delete these to make a layout look tidier.
 
 ## 7. Publish check (run it, then report the output)
 
+`npm run seo:check` enforces everything above against `dist/` — it reads the page list from
+`src/pages/sitemap.xml.ts` and fails on a missing/duplicate `h1`, canonical, JSON-LD, a bad description
+length, a missing breadcrumb, a page not linked from `/`, or a sitemap entry that is not built. Run it
+after every build; a green run is the machine-checkable half of this contract.
+
 ```bash
 npm run build
+npm run seo:check
 grep -c '<h1' dist/<route>/index.html                    # exactly 1
 grep -c 'rel="canonical"' dist/<route>/index.html        # 1
 grep -c 'application/ld+json' dist/<route>/index.html    # 1
@@ -123,3 +134,29 @@ A 200 is not a pass on its own — an unknown path returns the SPA fallback with
 - Do not ship a page whose only copy is an iframe.
 - Do not add analytics or third-party scripts to a page without checking the CSP (`lib/csp.js` on the
   CineVault stack, the Astro build's own headers here).
+
+## 9. Tab and nav clicks (owner rule, 2026-12-28)
+
+Owner: *"make sure all tabs are smooth clicks etc."* Every navigation affordance on the site —
+header tabs, the collapsed mobile menu, the admin dropdown, footer links, and in-page tab strips —
+has to answer a click instantly, and the tab you are already on has to say so.
+
+- **Prefetch is on and must stay on.** `astro.config.mjs` sets
+  `prefetch: { prefetchAll: true, defaultStrategy: 'hover' }`. Astro tags every internal link, so a
+  hover or touch-intent warms the next page. Removing it makes every tab a cold request again.
+- **`aria-current="page"` marks the current tab.** `Layout.astro` matches the current
+  `location.pathname` (trailing slash and query ignored, same-origin only) and marks the matching
+  header, mobile-menu, admin-menu and footer link. Do not "fix" a tab by hard-coding the attribute —
+  it is path-derived and must stay that way.
+- **The mobile menu closes on any link inside it, and on Escape.** Previously only
+  `.mobile-nav-link` closed it, so admin-menu and HakTerm links left it open across a fast
+  prefetched navigation.
+- **Touch:** `touch-action: manipulation` and `-webkit-tap-highlight-color: transparent` on nav/tab
+  controls (no 300ms tap delay), `:active` scale for press feedback, `:focus-visible` ring for
+  keyboard, and 44px targets in the collapsed mobile menu.
+- **Anchors:** `html { scroll-behavior: smooth; scroll-padding-top: 84px; }` so `/#pricing` and other
+  in-page targets land below the fixed navbar; disabled under `prefers-reduced-motion`.
+- **In-page tab strips** (`/labs` lab views, `/dashboard` Skills·Tools·Models) carry
+  `role="tab"` / `role="tabpanel"` and flip `aria-selected` and `aria-hidden` on every switch. Add
+  the same pair if another strip is introduced; do not add `tabindex="-1"` without arrow-key
+  handling, or the other tabs become unreachable by keyboard.

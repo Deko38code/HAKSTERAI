@@ -1746,12 +1746,12 @@ const haksterBuildId = typeof __HAKSTER_BUILD_ID__ !== 'undefined' ? __HAKSTER_B
             (PRO.solved[lab.id] ? '<span class="chip" style="color:var(--green);border-color:#134e2e">✓ solved</span>' : '') +
             '</div></div></div>' +
           '<p class="lab-summary">' + esc(lab.summary) + '</p>' +
-          '<div class="tabbar" id="pro-tabs">' +
-            '<button class="tab on" data-tab="target" type="button">🎯 Target</button>' +
-            '<button class="tab" data-tab="lesson" type="button">📚 Lesson</button>' +
-            '<button class="tab" data-tab="tutor" type="button">💬 Tutor</button>' +
+          '<div class="tabbar" id="pro-tabs" role="tablist" aria-label="Lab views">' +
+            '<button class="tab on" data-tab="target" type="button" role="tab" aria-selected="true" aria-controls="pro-pane-target">🎯 Target</button>' +
+            '<button class="tab" data-tab="lesson" type="button" role="tab" aria-selected="false" aria-controls="pro-pane-lesson">📚 Lesson</button>' +
+            '<button class="tab" data-tab="tutor" type="button" role="tab" aria-selected="false" aria-controls="pro-pane-tutor">💬 Tutor</button>' +
           '</div>' +
-          '<div class="tabpane on" data-pane="target">' +
+          '<div class="tabpane on" data-pane="target" id="pro-pane-target" role="tabpanel">' +
             '<div class="scenario">🧪 ' + (lab.scenario || '') + '</div>' +
             '<div class="objbox"><b>Objective</b>' + esc(lab.objective || '') + '</div>' +
             '<div class="console">' +
@@ -1777,7 +1777,7 @@ const haksterBuildId = typeof __HAKSTER_BUILD_ID__ !== 'undefined' ? __HAKSTER_B
             '</div>' +
             '<div class="flagbox" id="pro-flagbox"><div class="ft">🚩 Flag</div><div id="pro-flag-inner"></div></div>' +
           '</div>' +
-          '<div class="tabpane" data-pane="lesson">' +
+          '<div class="tabpane" data-pane="lesson" id="pro-pane-lesson" role="tabpanel">' +
             '<div class="teach">' +
               '<h4>📚 How this bug works</h4>' +
               '<div class="tgrid">' +
@@ -1794,7 +1794,7 @@ const haksterBuildId = typeof __HAKSTER_BUILD_ID__ !== 'undefined' ? __HAKSTER_B
               '<span style="font-size:10.5px;color:var(--muted)">private to your account</span></div>' +
               '<div class="cbody" id="pro-note-body"></div></div>' +
           '</div>' +
-          '<div class="tabpane" data-pane="tutor">' +
+          '<div class="tabpane" data-pane="tutor" id="pro-pane-tutor" role="tabpanel">' +
             '<div class="chatwrap"><div class="chatlog" id="pro-chat-log"></div>' +
               '<div class="chatin">' +
                 '<textarea id="pro-chat-in" placeholder="Ask the tutor about this target — why the payload worked, how to spot it, how to fix it…"></textarea>' +
@@ -1830,10 +1830,17 @@ const haksterBuildId = typeof __HAKSTER_BUILD_ID__ !== 'undefined' ? __HAKSTER_B
           (function (t) {
             t.addEventListener('click', function () {
               var name = t.getAttribute('data-tab');
-              for (var k = 0; k < tabs.length; k++) tabs[k].classList.toggle('on', tabs[k] === t);
+              for (var k = 0; k < tabs.length; k++) {
+                tabs[k].classList.toggle('on', tabs[k] === t);
+                // role=tab without aria-selected is a lie to screen readers, and the
+                // active tab is the only thing telling a sighted user the click landed.
+                tabs[k].setAttribute('aria-selected', tabs[k] === t ? 'true' : 'false');
+              }
               var panes = main.querySelectorAll('.tabpane');
               for (var p = 0; p < panes.length; p++) {
-                panes[p].classList.toggle('on', panes[p].getAttribute('data-pane') === name);
+                var on = panes[p].getAttribute('data-pane') === name;
+                panes[p].classList.toggle('on', on);
+                panes[p].setAttribute('aria-hidden', on ? 'false' : 'true');
               }
               if (name === 'tutor') {
                 var ci = main.querySelector('#pro-chat-in');

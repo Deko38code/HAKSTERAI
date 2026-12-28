@@ -7,6 +7,7 @@
 const { OpenAI } = require('openai');
 const { PROVIDERS, AGENT_TOOLS, AGENT_SYSTEM_PROMPT, executeAgentTool } = require('./providers');
 const { getAgentRole } = require('./agent/agent-roster');
+const botSandbox = require('./agent/bot-sandbox');
 const os = require('os');
 const fs = require('fs');
 const path = require('path');
@@ -34,7 +35,13 @@ async function runSubAgent(session, userMessage) {
     for (const tc of assistantMsg.tool_calls) {
       let toolArgs;
       try { toolArgs = JSON.parse(tc.function.arguments); } catch { toolArgs = {}; }
-      const result = await executeAgentTool(tc.function.name, toolArgs, session.cwd);
+      // Every bot runs sandboxed: web tools stay on public http(s), search and
+      // writes stay inside its root, shell refuses frozen config and lifecycle
+      // commands. A refusal is handed back as the tool result so the bot adapts.
+      const verdict = botSandbox.guardToolCall(tc.function.name, toolArgs, { root: session.cwd, cwd: session.cwd });
+      const result = verdict.allowed
+        ? await executeAgentTool(tc.function.name, toolArgs, session.cwd)
+        : `⛔ ${verdict.reason}`;
       session.messages.push({ role: 'tool', tool_call_id: tc.id, content: result.length > 4000 ? result.slice(0, 4000) + '\n...(truncated)' : result });
     }
   }
@@ -70,7 +77,12 @@ async function spawnSubAgent(task, cwd, provider = null, model = null, options =
 
   const role = getAgentRole(options.agentType);
   const roleBrief = role ? `\n\nSPECIALIST ROLE: ${role.name} (@${role.handle}) — ${role.focus}.\n${role.prompt}` : '';
-  const subSystemPrompt = `${AGENT_SYSTEM_PROMPT}${roleBrief}
+  // Browser detection + tool sandbox are per-bot, not per-call: they are part
+  // of the bot's brief, and the same browser record is reused on follow-ups.
+  const browserContext = botSandbox.normalizeBrowserContext(options.browserContext)
+    || botSandbox.latestBrowserContext();
+  const botPolicyBlocks = `${botSandbox.browserDetectionBlock(browserContext)}${botSandbox.sandboxBlock(cwd)}`;
+  const subSystemPrompt = `${AGENT_SYSTEM_PROMPT}${roleBrief}${botPolicyBlocks}
 
 You are a SUB-AGENT handling a focused sub-task. Be concise and direct. Complete the task and report results.
 
@@ -87,7 +99,7 @@ ${dirListing}
 
   try {
     const sessionId = require('crypto').randomUUID();
-    const session = { client, model: subModel, cwd, messages, role: role?.id || null, updatedAt: Date.now() };
+    const session = { client, model: subModel, cwd, messages, role: role?.id || null, browser: browserContext || null, updatedAt: Date.now() };
     const result = await runSubAgent(session, task);
     SUBAGENT_SESSIONS.set(sessionId, session);
     while (SUBAGENT_SESSIONS.size > MAX_SUBAGENT_SESSIONS) SUBAGENT_SESSIONS.delete(SUBAGENT_SESSIONS.keys().next().value);
@@ -100,6 +112,9 @@ ${dirListing}
 async function followupSubAgent(sessionId, message) {
   const session = SUBAGENT_SESSIONS.get(String(sessionId || ''));
   if (!session) return 'Error: sub-agent session not found or expired (sessions are in-memory and expire when the server restarts).';
+  if (session.browser) {
+    session.messages.push({ role: 'system', content: botSandbox.browserDetectionBlock(session.browser) });
+  }
   try {
     const result = await runSubAgent(session, String(message || ''));
     session.updatedAt = Date.now();

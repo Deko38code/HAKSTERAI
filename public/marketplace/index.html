@@ -127,9 +127,17 @@
   html::-webkit-scrollbar-thumb, *::-webkit-scrollbar-thumb { background: #4c1d95; border: 2px solid #14141d; border-radius: 999px; }
   html::-webkit-scrollbar-thumb:hover, *::-webkit-scrollbar-thumb:hover { background: #7c3aed; }
   html::-webkit-scrollbar-corner, *::-webkit-scrollbar-corner { background: #14141d; }
+/* Breadcrumb — first element on the page, per docs/SEO-LAYOUT.md. */
+.crumb{display:flex;align-items:center;gap:8px;max-width:1080px;margin:0 auto;padding:14px 20px 0;font:500 12px/1.4 ui-monospace,SFMono-Regular,Menlo,monospace;color:#64748b;}
+.crumb a{color:#a78bfa;text-decoration:none;}
+.crumb a:hover{text-decoration:underline;}
+.crumb span[aria-current]{color:#e2e8f0;}
 </style>
 </head>
 <body>
+<nav class="crumb" aria-label="Breadcrumb">
+  <a href="/">🏠 Home</a><span aria-hidden="true">›</span><span aria-current="page">Marketplace</span>
+</nav>
 <header class="hero">
   <div class="logo">H</div>
   <div>
@@ -180,8 +188,8 @@ included — for one payment.</p>
 
 <h2>More from HaksterAI</h2>
 <section class="grid2">
-  <a class="btn ghost" href="https://haksterai.com/plans" target="_blank" rel="noopener">All plans</a>
-  <a class="btn ghost" href="https://haksterai.com/chat" target="_blank" rel="noopener">Open HaksterAI</a>
+  <a class="btn ghost" href="/plans/">All plans</a>
+  <a class="btn ghost" href="/miniforge/">Open HaksterAI</a>
 </section>
 
 <footer>
