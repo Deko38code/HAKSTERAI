@@ -103,3 +103,6 @@ outputs/winner-watch-*.md
 # Vendored FlashCUA: python venv and the screenshots each CUA run writes.
 /vendor/flashcua/.venv/
 /outputs/cua-runs/
+
+# Playwright MCP session artifacts
+.playwright-mcp/

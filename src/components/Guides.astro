@@ -1,0 +1,58 @@
+---
+/**
+ * Guides band — sits above the footer on the landing page.
+ *
+ * Purpose (2026-12-28): the two long-form guides (/vs-cursor-aider/ and
+ * /mcp-servers/) were only reachable from the footer nav. Internal links in
+ * body copy carry more weight than a footer link and give a crawler real
+ * anchor text, so this section links both from the homepage in prose, plus a
+ * descriptive anchor to /plans/.
+ *
+ * Keep this section text-light: it exists to pass link equity and answer the
+ * "which tool / what are MCP servers" questions before a visitor bounces.
+ */
+---
+<section id="guides" class="mx-auto max-w-6xl px-6 pt-16">
+  <div class="mb-6">
+    <div class="flex items-center gap-2 mb-3">
+      <span class="rounded-full border border-[#00ff41]/30 bg-[#00ff41]/10 px-3 py-1 text-xs font-semibold text-[#00ff41]">📚 GUIDES</span>
+    </div>
+    <h2 class="text-2xl md:text-3xl font-bold text-[#e2e8f0] leading-tight tracking-tight">Which AI coding tool, and what the MCP servers actually do</h2>
+    <p class="mt-3 text-sm md:text-base text-[#94a3b8] leading-relaxed max-w-2xl">
+      Two long reads answer the questions people ask before they pay for anything: which tool fits
+      the way you already work, and whether a large tool surface is worth the context it costs.
+      Both are written from the running product, not from a feature matrix.
+    </p>
+  </div>
+
+  <div class="grid gap-4 md:grid-cols-2">
+    <article class="rounded-2xl border border-[#1e1e2e] bg-[#111118] p-5">
+      <h3 class="text-base font-bold text-[#e2e8f0]">HaksterAI vs Cursor vs Aider</h3>
+      <p class="mt-2 text-sm text-[#94a3b8] leading-relaxed">
+        Cursor is an editor, Aider is a terminal pair-programmer, and HaksterAI is a terminal agent
+        with a browser console, a hosted bot platform and 20+ MCP servers behind one key. The
+        comparison goes through price per seat, what runs locally versus in the cloud, and the
+        workflow each one is actually better at.
+      </p>
+      <a href="/vs-cursor-aider/" class="mt-3 inline-flex min-h-11 items-center text-sm font-semibold text-[#00ff41] hover:underline">
+        Compare HaksterAI, Cursor and Aider →
+      </a>
+    </article>
+
+    <article class="rounded-2xl border border-[#1e1e2e] bg-[#111118] p-5">
+      <h3 class="text-base font-bold text-[#e2e8f0]">What 20+ MCP servers actually buy you</h3>
+      <p class="mt-2 text-sm text-[#94a3b8] leading-relaxed">
+        An MCP server is a tool endpoint the model can call. The guide walks through what each class
+        adds — filesystem, browser, database, scanners, search — what it costs in context window,
+        and how to stop an agent from burning tokens on tools it never needed in the first place.
+      </p>
+      <a href="/mcp-servers/" class="mt-3 inline-flex min-h-11 items-center text-sm font-semibold text-[#00ff41] hover:underline">
+        Read the MCP server guide →
+      </a>
+    </article>
+  </div>
+
+  <p class="mt-5 text-sm text-[#94a3b8] leading-relaxed max-w-3xl">
+    Deciding what to pay for? <a href="/plans/" class="font-semibold text-[#00ff41] hover:underline">HaksterAI plans and pricing</a> lists seats, credits and the free tier — prices are read live from Stripe, so the number on that page is the number checkout charges.
+  </p>
+</section>

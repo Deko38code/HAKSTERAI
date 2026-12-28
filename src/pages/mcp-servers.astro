@@ -1,0 +1,265 @@
+---
+import Layout from '../layouts/Layout.astro';
+
+// MCP explainer page.
+//
+// The server list below is the real set configured in the install's
+// .hakster/mcp.json (21 entries as of 2026-12-28) — not a marketing list. Each
+// row states the purpose the server is configured for; the authoritative
+// definition always lives in that file, which is why the page says so.
+const DESCRIPTION =
+  'MCP turns an AI agent from a text box into something that can act. Here is what the 21 servers bundled with HaksterAI change about a normal working day.';
+
+const TITLE = 'What 20+ MCP Servers Actually Buy You | HaksterAI';
+
+const GROUPS = [
+  {
+    name: 'Files and code',
+    blurb: 'The basics an agent needs before it can do anything useful: read the repo, follow the symbols.',
+    servers: [
+      { name: 'filesystem', what: 'Read, write, move and search files inside a scoped workspace.' },
+      { name: 'serena', what: 'Semantic code navigation — find a symbol and everything that references it, instead of grepping strings.' },
+    ],
+  },
+  {
+    name: 'Reasoning and memory',
+    blurb: 'The difference between an agent that reacts and one that finishes. One server slows the model down into steps; the other gives it somewhere to keep what it learned.',
+    servers: [
+      { name: 'sequential-thinking', what: 'Structured, revisable multi-step reasoning before an action is taken.' },
+      { name: 'memory', what: 'A persistent knowledge graph the agent reads at the start of a job and writes to as it goes.' },
+    ],
+  },
+  {
+    name: 'Systems and data',
+    blurb: 'Real state, not a guess about real state.',
+    servers: [
+      { name: 'sqlite', what: 'List tables, read rows, and write queries against a SQLite database.' },
+      { name: 'playwright', what: 'A headless browser — navigate, click, type, screenshot and read what actually rendered.' },
+      { name: 'hermes', what: 'Host and service health: processes, ports, logs.' },
+      { name: 'phantom', what: 'Bridge into a Phantom IDE project.' },
+    ],
+  },
+  {
+    name: 'Security work',
+    blurb: 'Authorized assessment is a tool problem as much as a knowledge problem. These are the tools.',
+    servers: [
+      { name: 'nmap', what: 'Port and service scanning against targets you are authorized to test.' },
+      { name: 'bounty-platforms', what: 'Look up programme scope and details from bug bounty platforms.' },
+      { name: 'writeup-search', what: 'Search public writeups for prior art on a bug class before spending a day on it.' },
+      { name: 'stealth-bot', what: 'A paced task runner for jobs that need to look deliberate rather than bursty.' },
+    ],
+  },
+  {
+    name: 'Agent orchestration',
+    blurb: 'One agent is a worker. Several, coordinated, are a team — and the coordination is the hard part.',
+    servers: [
+      { name: 'subagents', what: 'Fan independent work out to parallel specialist agents and collect the results.' },
+      { name: 'squad', what: 'Coordinate several agents against one goal.' },
+      { name: 'hivemind', what: 'Shared state between agents working on the same problem.' },
+      { name: 'hakster', what: 'The HaksterAI agent exposed as a tool, so a run can call back into itself with a narrower brief.' },
+    ],
+  },
+  {
+    name: 'Other coding CLIs',
+    blurb: 'Sometimes the right move is to hand a well-scoped job to a different agent with a different strength.',
+    servers: [
+      { name: 'claude-code', what: 'Delegate to the Claude Code CLI.' },
+      { name: 'codex', what: 'Delegate to the Codex CLI.' },
+      { name: 'kiro', what: 'Delegate to the Kiro spec-driven CLI.' },
+    ],
+  },
+  {
+    name: 'Product surfaces',
+    blurb: 'Where the agent meets the thing a customer actually sees.',
+    servers: [
+      { name: 'miniforge-bridge', what: 'Bridge into the HaksterAI bot console.' },
+      { name: 'email', what: 'Send mail from a run — receipts, summaries, notifications.' },
+    ],
+  },
+];
+
+const TOTAL = GROUPS.reduce((n, g) => n + g.servers.length, 0);
+
+const FAQ = [
+  {
+    q: 'Do I have to configure any of this?',
+    a: 'No. The servers ship configured with the install. There is no key to paste and no per-server setup step before the agent can use them.',
+  },
+  {
+    q: 'Are all the servers running all the time?',
+    a: 'No. They are started on demand and connect with a timeout, so a slow or missing one degrades that capability rather than taking the whole run down. The agent works with the tools that are up.',
+  },
+  {
+    q: 'Can I add my own MCP server?',
+    a: 'Yes. MCP is an open standard — any server that speaks it can be added to the configuration and the agent will see its tools on the next start.',
+  },
+  {
+    q: 'Is it safe to give an agent a browser and a port scanner?',
+    a: 'The tools act where you point them, and the security servers belong in authorized work — your own systems, a bug bounty scope, or an assessment you have written permission for. That is a boundary on the operator, not a feature of the server.',
+  },
+  {
+    q: 'Does MCP make the model smarter?',
+    a: 'No. It makes the model able to do things. The reasoning is still the model; MCP removes the excuses for guessing — it can read the file, run the query, or load the page instead of describing what it imagines is there.',
+  },
+];
+
+const structuredData = {
+  '@context': 'https://schema.org',
+  '@graph': [
+    {
+      '@type': 'BreadcrumbList',
+      itemListElement: [
+        { '@type': 'ListItem', position: 1, name: 'Home', item: 'https://haksterai.com/' },
+        { '@type': 'ListItem', position: 2, name: 'What 20+ MCP servers buy you', item: 'https://haksterai.com/mcp-servers/' },
+      ],
+    },
+    {
+      '@type': 'Article',
+      headline: 'What 20+ MCP servers actually buy you',
+      description: DESCRIPTION,
+      author: { '@type': 'Organization', name: 'HaksterAI', url: 'https://haksterai.com/' },
+      publisher: { '@type': 'Organization', name: 'HaksterAI', url: 'https://haksterai.com/' },
+      mainEntityOfPage: 'https://haksterai.com/mcp-servers/',
+    },
+    {
+      '@type': 'FAQPage',
+      mainEntity: FAQ.map((f) => ({
+        '@type': 'Question',
+        name: f.q,
+        acceptedAnswer: { '@type': 'Answer', text: f.a },
+      })),
+    },
+  ],
+};
+---
+
+<Layout title={TITLE} description={DESCRIPTION}>
+  <script type="application/ld+json" is:inline set:html={JSON.stringify(structuredData)} />
+
+  <main class="min-h-screen bg-[#0a0a0f] px-5 pt-[72px] pb-24 text-[#e2e8f0]">
+    <div class="mx-auto max-w-3xl">
+
+      <nav class="mb-6 flex items-center gap-2 text-xs text-[#64748b]">
+        <a href="/" class="transition-colors hover:text-[#00ff41]">🏠 Home</a>
+        <span>›</span>
+        <span class="font-medium text-[#00ff41]">MCP servers</span>
+      </nav>
+
+      <p class="mb-2 text-xs font-semibold uppercase tracking-[.22em] text-[#00ff41]">How it works</p>
+
+      <h1 class="mb-4 text-3xl font-extrabold leading-tight tracking-tight sm:text-4xl">
+        What 20+ MCP servers actually buy you
+      </h1>
+
+      <p class="mb-8 text-base leading-8 text-[#94a3b8]">
+        &ldquo;20+ MCP servers&rdquo; is the kind of line that sounds like a spec sheet and means
+        nothing until you use it. The honest version: on its own, a model can only talk. It cannot
+        read your file, run your query, load your page, or check whether the thing it just wrote
+        actually works. Every tool you give it removes one guess. That is all MCP is — and it is the
+        difference between an assistant that describes what it would do and an agent that does it.
+      </p>
+
+      <h2 class="mt-12 mb-4 text-xl font-bold tracking-tight">What MCP is, in one paragraph</h2>
+      <p class="mb-8 text-base leading-8 text-[#94a3b8]">
+        The Model Context Protocol is an open standard for connecting an AI application to external
+        tools and data. A <em>server</em> exposes a set of named operations — read a file, run a
+        query, take a screenshot — and the AI application is the client. Because it is a standard,
+        the tool layer is not welded to one model or one vendor: the same server works with any
+        client that speaks MCP, and you can add or drop servers without touching the agent.
+      </p>
+
+      <h2 class="mt-12 mb-4 text-xl font-bold tracking-tight">The {TOTAL} servers HaksterAI ships with</h2>
+      <p class="mb-6 text-base leading-8 text-[#94a3b8]">
+        This is the real configured set, grouped by what it is for. The authoritative definition is
+        always the <code class="rounded bg-[#111118] px-1.5 py-0.5 text-xs text-[#c7d2fe]">mcp.json</code>
+        in the install; this page says what each one exists to do.
+      </p>
+
+      <div class="mb-8 space-y-8">
+        {GROUPS.map((g) => (
+          <section>
+            <h3 class="mb-1 text-base font-bold text-[#e2e8f0]">{g.name}</h3>
+            <p class="mb-3 text-sm leading-7 text-[#64748b]">{g.blurb}</p>
+            <div class="overflow-hidden rounded-xl border border-[#1e1e2e]">
+              {g.servers.map((s) => (
+                <div class="flex flex-col gap-1 border-b border-[#1e1e2e] px-4 py-3 last:border-b-0 sm:flex-row sm:gap-4">
+                  <code class="w-full shrink-0 font-mono text-xs font-semibold text-[#00ff41] sm:w-44 sm:pt-0.5">{s.name}</code>
+                  <span class="text-sm leading-7 text-[#94a3b8]">{s.what}</span>
+                </div>
+              ))}
+            </div>
+          </section>
+        ))}
+      </div>
+
+      <h2 class="mt-12 mb-4 text-xl font-bold tracking-tight">What changes on a normal working day</h2>
+      <p class="mb-6 text-base leading-8 text-[#94a3b8]">
+        Concretely, three things stop happening:
+      </p>
+      <ul class="mb-8 list-disc space-y-2 pl-6 text-base leading-8 text-[#94a3b8]">
+        <li><span class="text-[#e2e8f0] font-semibold">You stop pasting context.</span> The agent reads the repo, the table or the page itself, so you are not the transport layer between your own files and the model.</li>
+        <li><span class="text-[#e2e8f0] font-semibold">You stop being the verifier.</span> It can re-run the failing test, reload the page and look at the console, or re-query the row it just wrote. Claims get checked in the same run that made them.</li>
+        <li><span class="text-[#e2e8f0] font-semibold">Long jobs stop needing you present.</span> Read, decide, act, observe, repeat — with memory across sessions, a job that takes two days is two days of work rather than two days of you re-explaining.</li>
+      </ul>
+      <p class="mb-8 text-base leading-8 text-[#94a3b8]">
+        The clearest example is the loop itself: plan a change, edit the file, run the build, read the
+        error, fix it, verify in a browser. Without tools that is four round trips through you. With
+        them it is one instruction.
+      </p>
+
+      <h2 class="mt-12 mb-4 text-xl font-bold tracking-tight">What MCP does not do</h2>
+      <p class="mb-6 text-base leading-8 text-[#94a3b8]">
+        It does not make a model smarter, and it does not remove the need to check work. A tool-using
+        agent can be confidently wrong slightly faster than one without tools. What MCP changes is
+        that being wrong is now detectable cheaply — the test runs, the page loads, the query returns
+        — instead of only being caught by you later.
+      </p>
+      <p class="mb-8 text-base leading-8 text-[#94a3b8]">
+        It also is not free of operational reality: more servers means more moving parts. That is why
+        they connect on demand with a timeout rather than all being required at boot — a missing one
+        costs you that capability for the run, not the run.
+      </p>
+
+      <h2 class="mt-12 mb-4 text-xl font-bold tracking-tight">Is it worth the setup cost?</h2>
+      <p class="mb-8 text-base leading-8 text-[#94a3b8]">
+        There is no setup cost — that is the point of shipping them configured. The real question is
+        whether you have work worth delegating. If your tasks are one-file edits and quick questions,
+        a plain chat window is fine. If your tasks are &ldquo;find out why this fails in production,
+        fix it, and prove it is fixed&rdquo;, no amount of prompting without tools will get you there.
+      </p>
+
+      <h2 class="mt-12 mb-4 text-xl font-bold tracking-tight">Where to start</h2>
+      <p class="mb-8 text-base leading-8 text-[#94a3b8]">
+        Open the <a href="/miniforge/" class="text-[#00ff41] hover:underline">browser console</a> and
+        give the agent one job that touches a tool — read a repo, run the tests, load a page. Then
+        read <a href="/vs-cursor-aider/" class="text-[#00ff41] hover:underline">how HaksterAI compares
+        to Cursor and Aider</a> if you are deciding between tools, or go straight to
+        <a href="/plans/" class="text-[#00ff41] hover:underline">HaksterAI plans and pricing</a> —
+        the CLI and API are included on every plan over $20/month. Recent changes are in the
+        <a href="/build-notes/" class="text-[#00ff41] hover:underline">build notes</a>.
+      </p>
+
+      <h2 class="mt-12 mb-4 text-xl font-bold tracking-tight">Questions</h2>
+      <div class="mb-8 space-y-4">
+        {FAQ.map((f) => (
+          <details class="rounded-xl border border-[#1e1e2e] bg-[#111118] p-5">
+            <summary class="cursor-pointer text-sm font-semibold text-[#e2e8f0]">{f.q}</summary>
+            <p class="mt-3 text-sm leading-7 text-[#94a3b8]">{f.a}</p>
+          </details>
+        ))}
+      </div>
+
+      <div class="mt-12 flex flex-wrap gap-3">
+        <a href="/plans/" class="inline-flex min-h-11 items-center justify-center rounded-lg bg-[#00ff41] px-5 py-2.5 text-sm font-bold text-[#04140a] transition-colors hover:bg-[#4dff7d]">
+          See HaksterAI plans &amp; pricing
+        </a>
+        <a href="/vs-cursor-aider/" class="inline-flex min-h-11 items-center justify-center rounded-lg border border-[#7c3aed]/60 px-5 py-2.5 text-sm font-semibold text-[#e2e8f0] transition-colors hover:bg-[#7c3aed]/15">
+          HaksterAI vs Cursor vs Aider
+        </a>
+        <a href="/miniforge/" class="inline-flex min-h-11 items-center justify-center rounded-lg border border-[#2a2a3d] px-5 py-2.5 text-sm font-semibold text-[#e2e8f0] transition-colors hover:bg-[#1e1e2e]">
+          Open the console
+        </a>
+      </div>
+    </div>
+  </main>
+</Layout>

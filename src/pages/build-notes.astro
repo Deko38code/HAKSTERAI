@@ -3,8 +3,8 @@ import Layout from '../layouts/Layout.astro';
 ---
 
 <Layout
-  title="Free build notes | haksterAi"
-  description="Get free HaksterAI build notes by email — what shipped, what changed, and what is next. No spam, unsubscribe anytime."
+  title="Free Build Notes by Email — What Shipped | HaksterAI"
+  description="Get HaksterAI build notes by email — what shipped, what changed and what's next, written for people building with the agent. Free, no spam, unsubscribe anytime."
 >
   <style is:global>
     .bn-wrap{max-width:640px;margin:0 auto;padding:56px max(20px,env(safe-area-inset-left,0px)) 96px;color:#e2e8f0;}
@@ -22,6 +22,9 @@ import Layout from '../layouts/Layout.astro';
     .bn-form button{min-height:48px;padding:13px 16px;border-radius:11px;border:1px solid #00ff41;background:#00ff41;color:#04140a;font:800 14px/1 ui-monospace,SFMono-Regular,Menlo,monospace;letter-spacing:.02em;cursor:pointer;}
     .bn-form button:hover{background:#4dff7d;border-color:#4dff7d;}
     .bn-form button:focus-visible{outline:2px solid #e2e8f0;outline-offset:3px;}
+    .bn-h2{margin:22px 0 8px;font-size:14px;font-weight:800;letter-spacing:-.01em;color:#e2e8f0;}
+    .bn-list{margin:0 0 16px;padding-left:18px;color:#94a3b8;font-size:13.5px;line-height:1.7;}
+    .bn-list li{margin:0 0 6px;}
     .bn-note{margin:18px 0 0;color:#64748b;font:500 11.5px/1.6 ui-monospace,monospace;}
     .bn-back{display:inline-block;margin-top:22px;color:#a78bfa;font:600 12px/1.5 ui-monospace,monospace;text-decoration:none;}
     .bn-back:hover{text-decoration:underline;}
@@ -32,9 +35,14 @@ import Layout from '../layouts/Layout.astro';
     <div class="bn-card">
       <p class="bn-eyebrow">HaksterAI · release notes</p>
       <h1 class="bn-title">Get the HaksterAI build notes</h1>
+      <h2 class="bn-h2">What lands in your inbox</h2>
+      <ul class="bn-list">
+        <li>What shipped in the last release, in plain language — no changelog dump.</li>
+        <li>Firmware checks, console modding workflows and miniapp build recipes.</li>
+        <li>What is being built next, and anything the agent got wrong that got fixed.</li>
+      </ul>
       <p class="bn-copy">
-        Firmware checks, console modding workflows and miniapp build recipes — one email per release.
-        No noise, no resale; unsubscribe from any message.
+        One email per release. No noise, no resale; unsubscribe from any message.
       </p>
 
       <div class="bn-msg ok" id="bn-ok" hidden>You're on the list. Check your inbox.</div>

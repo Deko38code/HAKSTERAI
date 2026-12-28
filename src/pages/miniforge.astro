@@ -1,235 +1,726 @@
 ---
 import UpdateWidget from '../components/UpdateWidget.astro';
 import LiveTicker from '../components/LiveTicker.astro';
-// Chat is a full-screen mount; Miniforge owns the visible application header.
-// This page is outside Layout.astro, so it stamps the same build id itself
-// (astro.config.mjs injects one id per `astro build`) — that is what lets the
-// shared update widget compare this tab with /api/version.
+// /miniforge/ is TWO views of one URL (2026-12-28):
+//
+//   · landing  — the default, server-rendered HTML: a real page with an H1,
+//                section copy, an FAQ and internal links, so Google has
+//                something to index and a buyer has something to read. Before
+//                this the URL was a noindex iframe mount with ~41 words of
+//                body, which could never rank and failed every on-page check.
+//   · app      — exactly the old full-screen mount (live ticker + the
+//                /miniforge/app/ frame + the nav dressing), chosen client-side
+//                when the visitor is signed in or arrives on an app URL
+//                (?app=1, an SSO ticket, a bot deep link, an owner view).
+//
+// The app entry point stays one click ("Open HaksterAI-Bots") and every
+// signed-in visitor still lands straight in the console, so nothing about the
+// chat flow changes. The static HTML a crawler reads is the landing, always.
+//
+// This page sits outside Layout.astro on purpose: the app view owns the whole
+// window and must not inherit the site header/footer, and the landing is kept
+// lean (no Layout bundle) because it is the page the SEO scan weighs. It stamps
+// the same build id Layout does, which is what lets the shared update widget
+// compare this tab with /api/version.
 const haksterBuildId = typeof __HAKSTER_BUILD_ID__ !== 'undefined' ? __HAKSTER_BUILD_ID__ : '';
+
+const SITE_URL = 'https://haksterai.com';
+const canonicalUrl = SITE_URL + '/miniforge/';
+const TITLE = 'HaksterAI-Bots — Chat With 10,000+ AI Bots in One Console';
+// 155 chars — inside the 120-160 window search engines render without
+// truncation. The previous copy was 187 and got cut mid-sentence in results.
+const DESCRIPTION =
+  'HaksterAI-Bots puts 10,000+ AI chat bots in one console — ChatGPT, Claude, Gemini, Grok, DeepSeek. Google sign-in, no API key. EIN verified, free to try.';
+
+// One JSON-LD graph for the whole page: the organization, the app itself with a
+// real (free) offer, and the FAQ that is visibly answered below. No paid price
+// and no rating are asserted here — the plans page prints live prices from the
+// server catalog, and inventing a number would go stale the day it changed.
+const structuredData = {
+  '@context': 'https://schema.org',
+  '@graph': [
+    {
+      '@type': 'Organization',
+      '@id': SITE_URL + '/#organization',
+      name: 'HaksterAI',
+      url: SITE_URL + '/',
+      logo: { '@type': 'ImageObject', url: SITE_URL + '/haksterai-logo-icon.png', width: 256, height: 256 },
+    },
+    {
+      '@type': 'WebSite',
+      '@id': SITE_URL + '/#website',
+      url: SITE_URL + '/',
+      name: 'HaksterAI',
+      description: DESCRIPTION,
+      inLanguage: 'en',
+      publisher: { '@id': SITE_URL + '/#organization' },
+    },
+    {
+      '@type': 'SoftwareApplication',
+      '@id': canonicalUrl + '#app',
+      name: 'HaksterAI-Bots',
+      applicationCategory: 'BusinessApplication',
+      applicationSubCategory: 'AI chat',
+      operatingSystem: 'Web',
+      url: canonicalUrl,
+      description:
+        'A web console with more than 10,000 AI chat bots — ChatGPT, Claude, Gemini, Grok and DeepSeek among them — behind one Google sign-in.',
+      publisher: { '@id': SITE_URL + '/#organization' },
+      isAccessibleForFree: true,
+      featureList: [
+        'More than 10,000 chat bots in one catalog',
+        'Google sign-in, no API key',
+        'Threads kept with the account across devices',
+        'Create your own bot',
+        'Image generation in the same thread',
+      ],
+      offers: [
+        {
+          '@type': 'Offer',
+          name: 'Free tier',
+          price: '0',
+          priceCurrency: 'USD',
+          description: 'Open the catalog and chat without a card or an API key.',
+          availability: 'https://schema.org/InStock',
+          url: canonicalUrl,
+        },
+      ],
+    },
+    {
+      '@type': 'FAQPage',
+      '@id': canonicalUrl + '#faq',
+      mainEntity: [
+        {
+          '@type': 'Question',
+          name: 'Do I need an API key to use HaksterAI-Bots?',
+          acceptedAnswer: {
+            '@type': 'Answer',
+            text: 'No. Signing in with Google is the only step. Provider keys and billing stay on our side.',
+          },
+        },
+        {
+          '@type': 'Question',
+          name: 'Is HaksterAI-Bots free?',
+          acceptedAnswer: {
+            '@type': 'Answer',
+            text: 'There is a free tier and you can open the catalog without paying. Paid plans add allowance plus the agentic CLI and API; the plans page prints the live prices.',
+          },
+        },
+        {
+          '@type': 'Question',
+          name: 'Can I create my own bot?',
+          acceptedAnswer: {
+            '@type': 'Answer',
+            text: 'Yes. “Create a bot” sits in the console nav next to Discover, and the bots you make appear under My Apps.',
+          },
+        },
+        {
+          '@type': 'Question',
+          name: 'Does it work on a phone?',
+          acceptedAnswer: {
+            '@type': 'Answer',
+            text: 'Yes. The console is a full-screen web app with no install step, and it opens on a phone the same way it does on a desktop.',
+          },
+        },
+        {
+          '@type': 'Question',
+          name: 'What powers the bot catalog?',
+          acceptedAnswer: {
+            '@type': 'Answer',
+            text: 'The catalog runs on Miniforge, part of the same Phantom-IDE stack as the rest of HaksterAI. The console itself is served at /miniforge/app/.',
+          },
+        },
+      ],
+    },
+  ],
+};
 ---
+
 <!doctype html>
 <html lang="en" data-hakster-build={haksterBuildId}>
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <meta name="theme-color" content="#10131c" />
-    <meta name="description" content="HaksterAI-Bots — Chat, powered by Miniforge." />
-    <meta name="robots" content="index, follow, max-image-preview:large" />
+    <!-- Brand blue, sampled from the logo mark. Layout.astro uses the green
+         accent here for the same reason: the toolbar should carry the colour
+         the page actually leads with. -->
+    <meta name="theme-color" content="#148dfd" />
+    <meta name="description" content={DESCRIPTION} />
+    <meta name="robots" content="index, follow, max-image-preview:large, max-snippet:-1, max-video-preview:-1" />
+    <meta name="googlebot" content="index, follow, max-image-preview:large, max-snippet:-1, max-video-preview:-1" />
     <meta name="haksterai-build" content={haksterBuildId} />
-    <title>HaksterAI-Bots · Chat</title>
-    <!-- HaksterAI's own logo on this page, as every other page gets from
-         Layout.astro. The mount is a full-screen iframe that owns its own
-         header/hero, so this page only supplies the browser chrome: icon,
-         share card, canonical. The in-app hero logo is untouched. -->
+    <title>{TITLE}</title>
     <link rel="icon" type="image/png" sizes="32x32" href="/haksterai-logo.png" />
     <link rel="apple-touch-icon" href="/haksterai-logo.png" />
-    <link rel="canonical" href="https://haksterai.com/miniforge/" />
+    <link rel="canonical" href={canonicalUrl} />
+    <!-- Page builds its own head (no Layout), so the shared chrome stylesheet that
+         Layout now links must be linked here too — the live ticker CSS lives in it. -->
+    <link rel="stylesheet" href={`/css/hakster-ui.css?v=${haksterBuildId}`} />
     <meta property="og:site_name" content="HaksterAI" />
     <meta property="og:type" content="website" />
     <meta property="og:locale" content="en_US" />
-    <meta property="og:url" content="https://haksterai.com/miniforge/" />
-    <meta property="og:title" content="HaksterAI-Bots · Chat" />
-    <meta property="og:description" content="HaksterAI-Bots — chat with 10,000+ bots, powered by Miniforge." />
-    <meta property="og:image" content="https://haksterai.com/og-haksterai.png" />
+    <meta property="og:url" content={canonicalUrl} />
+    <meta property="og:title" content={TITLE} />
+    <meta property="og:description" content={DESCRIPTION} />
+    <meta property="og:image" content={SITE_URL + '/og-haksterai.png'} />
     <meta property="og:image:width" content="1200" />
     <meta property="og:image:height" content="630" />
     <meta name="twitter:card" content="summary_large_image" />
-    <meta name="twitter:title" content="HaksterAI-Bots · Chat" />
-    <meta name="twitter:description" content="HaksterAI-Bots — chat with 10,000+ bots, powered by Miniforge." />
-    <meta name="twitter:image" content="https://haksterai.com/og-haksterai.png" />
+    <meta name="twitter:title" content={TITLE} />
+    <meta name="twitter:description" content={DESCRIPTION} />
+    <meta name="twitter:image" content={SITE_URL + '/og-haksterai.png'} />
+    <script type="application/ld+json" is:inline set:html={JSON.stringify(structuredData)} />
+
+    <!-- App mode is decided before the first paint: a signed-in visitor, an
+         SSO ticket, a bot deep link or an owner view goes straight to the
+         console with no landing flash. Everyone else — including crawlers,
+         which have no localStorage — reads the landing. -->
+    <script is:inline data-cfasync="false">
+      (function () {
+        try {
+          var p = new URLSearchParams(location.search);
+          var force = p.get('app') === '1' || p.has('hakster_sso') || p.has('google_error')
+            || p.has('ompBot') || p.has('view');
+          // Any stored account key means this browser is already signed in, so
+          // it goes straight to the console the way it always did. Only the
+          // hkai_ form is handed to the frame as a session; a Google token is
+          // still a real sign-in, just not one the frame can accept.
+          var key = localStorage.getItem('hakster_google_token') || localStorage.getItem('hakster_api_key') || '';
+          if (force || key) {
+            document.documentElement.setAttribute('data-mf-mode', 'app');
+          }
+        } catch (e) { /* private mode: the landing stays up */ }
+      })();
+    </script>
+
     <style>
-      /* The chat app owns the whole window: its own nav (logo, name, Discover,
-         Create a bot, theme, Google) is the one header. The brand lockup lives
-         inside that nav top-left, injected from this page's script, so there is
-         no second bar above the frame (owner, 2026-11-22: "where discover
-         create app etc is the logo and name should go … left top of it"). */
       * { margin: 0; padding: 0; box-sizing: border-box; }
-      html, body { width: 100%; height: 100%; margin: 0; overflow: hidden; background: #10131c; }
-      /* Live activity ticker (2026-12-15, owner: users must see it live, not only on
-         the main page). The page is a flex column so the ticker keeps its own height
-         and the chat frame takes exactly the rest — no overflow, nothing covered (§18). */
-      body { display: flex; flex-direction: column; }
-      body > iframe { display: block; width: 100%; height: auto; flex: 1 1 auto; min-height: 0; border: 0; background: #fff; }
-      #hk-ticker { flex: none; }
+      /* Brand palette (owner, 2026-12-28: "add our blue theme color").
+         Green #00ff41 stays the action colour — it is the site's CTA and the
+         PhantomIDE ghost. Blue #148dfd is the colour the mark in
+         /haksterai-logo-icon.png actually carries (sampled, not invented), so
+         it becomes the second accent: navigation, headings, card edges. Two
+         accents with one job each, instead of a third colour with none. */
+      :root {
+        color-scheme: dark;
+        --mf-blue: #148dfd;
+        --mf-blue-2: #5cb0ff;
+        --mf-blue-glow: rgba(20, 141, 253, .30);
+        --mf-blue-soft: rgba(20, 141, 253, .10);
+        --mf-green: #00ff41;
+      }
+      html, body { background: #0a0a0f; }
+      ::selection { background: rgba(20, 141, 253, .34); color: #f8fafc; }
+      body {
+        color: #e2e8f0;
+        background-image:
+          radial-gradient(900px 420px at 50% -180px, rgba(20, 141, 253, .16), transparent 72%),
+          radial-gradient(700px 340px at 92% 8%, rgba(0, 255, 65, .05), transparent 70%);
+        background-repeat: no-repeat;
+        font: 16px/1.7 -apple-system, BlinkMacSystemFont, 'Segoe UI', Inter, system-ui, sans-serif;
+        -webkit-font-smoothing: antialiased;
+      }
+      a { color: var(--mf-blue-2); text-decoration: none; }
+      a:hover { color: #8ecbff; text-decoration: underline; text-decoration-color: rgba(92, 176, 255, .45); }
+      /* The one place a link must stay green: the PhantomIDE mark. */
+      .mf-sub a, .mf-foot a[href*="phantomide"] { color: var(--mf-green); }
+
+      /* ── landing ─────────────────────────────────────────────────────── */
+      .mf-head {
+        border-bottom: 1px solid #1e1e2e;
+        background: rgba(10, 10, 15, .92);
+        position: sticky; top: 0; z-index: 10;
+        backdrop-filter: blur(8px);
+      }
+      .mf-head-in {
+        max-width: 820px; margin: 0 auto; padding: 12px 20px;
+        display: flex; align-items: center; gap: 14px; flex-wrap: wrap;
+      }
+      .mf-brand {
+        display: inline-flex; align-items: center; gap: 8px;
+        font-weight: 800; letter-spacing: -.01em; color: #f8fafc; font-size: 15px;
+      }
+      .mf-brand img {
+        width: 24px; height: 24px; border-radius: 6px;
+        box-shadow: 0 0 0 1px rgba(20, 141, 253, .55), 0 0 16px rgba(20, 141, 253, .30);
+      }
+      /* The same "a part of PhantomIDE 👻" line the site header carries
+         (Layout.astro) and the app frame gets injected (dressFrameNav). This
+         landing sits outside Layout, so it has to carry the mark itself or the
+         page Google indexes is the one page with no PhantomIDE line on it. */
+      .mf-namewrap { display: inline-flex; flex-direction: column; align-items: flex-start; line-height: 1.05; }
+      .mf-sub {
+        display: block; margin-top: 3px; font-size: 10px; font-weight: 700;
+        letter-spacing: .14em; text-transform: uppercase; color: #64748b;
+      }
+      .mf-sub b { font-weight: 800; color: #00ff41; }
+      .mf-ghost {
+        display: inline-block; line-height: 1; vertical-align: -1px; margin-left: 2px;
+        color: #00ff41;
+        filter: drop-shadow(0 0 6px rgba(0, 255, 65, .8)) drop-shadow(0 0 14px rgba(0, 255, 65, .4));
+      }
+      @media (max-width: 420px) {
+        .mf-sub { font-size: 9px; letter-spacing: .1em; margin-top: 2px; }
+        h2 { padding-left: 9px; border-left-width: 2px; }
+      }
+      @media (prefers-reduced-motion: reduce) {
+        .mf-card { transition: none; }
+      }
+      .mf-nav { display: flex; gap: 14px; flex-wrap: wrap; margin-left: auto; font-size: 13px; }
+      .mf-nav a { color: #94a3b8; }
+      .mf-nav a:hover { color: var(--mf-blue-2); text-decoration: none; }
+
+      .mf-main { max-width: 820px; margin: 0 auto; padding: 40px 20px 64px; }
+      .mf-kicker {
+        font-size: 11px; font-weight: 700; letter-spacing: .22em; text-transform: uppercase;
+        color: var(--mf-blue-2); margin-bottom: 10px;
+        text-shadow: 0 0 14px var(--mf-blue-glow);
+      }
+      h1 { font-size: clamp(1.6rem, 4.2vw, 2.4rem); line-height: 1.2; color: #f8fafc; letter-spacing: -.02em; }
+      h1 {
+        /* "HaksterAI-Bots" reads in the brand pair: blue into green. */
+        background: linear-gradient(92deg, #f8fafc 0%, #cfe4ff 42%, #8ecbff 62%, #00ff41 100%);
+        -webkit-background-clip: text; background-clip: text;
+        -webkit-text-fill-color: transparent; color: #f8fafc;
+      }
+      h2 {
+        font-size: clamp(1.15rem, 2.6vw, 1.45rem); line-height: 1.3;
+        color: #f8fafc; margin: 44px 0 10px;
+        padding-left: 12px; border-left: 3px solid var(--mf-blue);
+        border-image: linear-gradient(180deg, var(--mf-blue), var(--mf-green)) 1;
+      }
+      p { color: #94a3b8; margin-top: 12px; }
+      strong { color: #e2e8f0; }
+      ul, ol { color: #94a3b8; margin: 12px 0 0 20px; }
+      li { margin-top: 6px; }
+      li b { color: #e2e8f0; font-weight: 600; }
+
+      .mf-cta-row { display: flex; flex-wrap: wrap; gap: 12px; margin-top: 26px; align-items: center; }
+      .mf-cta {
+        display: inline-flex; align-items: center; justify-content: center; gap: 8px;
+        min-height: 46px; padding: 0 22px; border-radius: 12px; border: 0;
+        background: #00ff41; color: #0a0a0f; font: inherit; font-weight: 800; font-size: 15px;
+        cursor: pointer;
+      }
+      .mf-cta:hover { background: #22ff5e; text-decoration: none; }
+      .mf-cta-2 {
+        display: inline-flex; align-items: center; min-height: 46px; padding: 0 18px;
+        border: 1px solid #1e1e2e; border-radius: 12px; color: #e2e8f0; font-weight: 600; font-size: 14px;
+      }
+      .mf-cta-2:hover {
+        border-color: var(--mf-blue); background: var(--mf-blue-soft);
+        color: #dbeafe; text-decoration: none;
+      }
+      .mf-note { font-size: 12px; color: #64748b; }
+
+      .mf-cards { display: grid; gap: 10px; margin-top: 14px; }
+      @media (min-width: 620px) { .mf-cards { grid-template-columns: 1fr 1fr; } }
+      .mf-card {
+        border: 1px solid #1e1e2e; background: #111118; border-radius: 14px; padding: 14px 16px;
+        transition: border-color .16s, box-shadow .16s, background .16s;
+      }
+      .mf-card:hover {
+        border-color: rgba(20, 141, 253, .55); background: #0f1522;
+        box-shadow: 0 0 0 1px rgba(20, 141, 253, .16), 0 8px 26px rgba(20, 141, 253, .10);
+      }
+      .mf-card h3 {
+        font-size: 14px; color: #f8fafc; font-weight: 700;
+        display: flex; align-items: center; gap: 8px;
+      }
+      .mf-card h3::before {
+        content: ""; flex: none; width: 6px; height: 6px; border-radius: 50%;
+        background: var(--mf-blue); box-shadow: 0 0 10px var(--mf-blue-glow);
+      }
+      .mf-card p { font-size: 13px; line-height: 1.55; margin-top: 4px; color: #94a3b8; }
+
+      details {
+        border: 1px solid #1e1e2e; background: #111118; border-radius: 14px;
+        padding: 12px 16px; margin-top: 10px;
+      }
+      summary { cursor: pointer; font-size: 14px; font-weight: 600; color: #e2e8f0; }
+      summary:hover { color: #cfe4ff; }
+      details[open] { border-color: rgba(20, 141, 253, .45); }
+      details[open] summary { color: var(--mf-blue-2); }
+      details p { font-size: 14px; }
+      .mf-foot {
+        border-top: 1px solid #1e1e2e; margin-top: 56px; padding-top: 20px;
+        border-image: linear-gradient(90deg, var(--mf-blue), rgba(0, 255, 65, .5), transparent 72%) 1;
+        font-size: 13px; color: #64748b;
+      }
+      .mf-foot nav { display: flex; gap: 16px; flex-wrap: wrap; margin-bottom: 10px; }
+      .mf-foot a { color: #94a3b8; }
+
+      /* ── app mode (identical to the old mount) ────────────────────────── */
+      #mf-app { display: none; }
+      html[data-mf-mode="app"], html[data-mf-mode="app"] body { height: 100%; overflow: hidden; }
+      html[data-mf-mode="app"] body { display: flex; flex-direction: column; }
+      html[data-mf-mode="app"] #mf-landing,
+      html[data-mf-mode="app"] .mf-head { display: none; }
+      html[data-mf-mode="app"] #mf-app { display: flex; flex-direction: column; flex: 1 1 auto; min-height: 0; width: 100%; }
+      /* Live activity ticker keeps its own height and the chat frame takes the
+         rest — no overflow, nothing covered. */
+      #mf-app #hk-ticker { flex: none; }
+      #mf-app > iframe {
+        display: block; width: 100%; height: auto; flex: 1 1 auto; min-height: 0;
+        border: 0; background: #fff;
+      }
     </style>
   </head>
   <body>
-    <LiveTicker />
-    <iframe title="HaksterAI-Bots Chat 2" src="/miniforge/app/" loading="eager" allow="clipboard-read; clipboard-write" referrerpolicy="same-origin"></iframe>
-    <UpdateWidget />
-    <script>
-      const params = new URLSearchParams(location.search);
-      const forwarded = new URLSearchParams();
-      const ticket = params.get('hakster_sso');
-      const googleError = params.get('google_error');
-      if (ticket && /^[A-Za-z0-9_-]{32,100}$/.test(ticket)) forwarded.set('hakster_sso', ticket);
-      if (googleError) forwarded.set('google_error', googleError.slice(0, 80));
-      const botFrame = document.querySelector('iframe');
-      const frameUrl = new URL('/miniforge/app/', location.origin);
-      forwarded.forEach((value, key) => frameUrl.searchParams.set(key, value));
-      // The /miniforge/app frame has its own origin storage. Hand off the
-      // signed-in account key from this same-origin page before loading it.
-      const apiKey = localStorage.getItem('hakster_google_token') || localStorage.getItem('hakster_api_key');
-      const loadBots = (sessionKey) => {
-        if (sessionKey && /^hkai_[A-Za-z0-9]+$/.test(sessionKey)) {
-          frameUrl.searchParams.set('hakster_session', sessionKey);
-          try {
-            const user = JSON.parse(localStorage.getItem('hakster_google_user') || localStorage.getItem('hakster_user') || '{}');
-            frameUrl.searchParams.set('hakster_user', JSON.stringify(user));
-          } catch {}
-        }
-        botFrame.src = frameUrl.pathname + frameUrl.search;
-      };
-      if (apiKey) {
-        loadBots(apiKey);
-      } else {
-        // If the account key was not saved by the current HaksterAI page,
-        // render the regular signed-out Bots page and keep OAuth available.
-        loadBots('');
-      }
-      if (forwarded.size) history.replaceState({}, '', location.pathname);
+    <div id="mf-landing">
+      <header class="mf-head">
+        <div class="mf-head-in">
+          <a class="mf-brand" href="/" aria-label="HaksterAI home — a part of PhantomIDE">
+            <img src="/haksterai-logo.png" alt="HaksterAI logo" width="24" height="24" />
+            <span class="mf-namewrap">
+              <span>HaksterAI</span>
+              <span class="mf-sub">a part of <b>PhantomIDE</b><span class="mf-ghost" aria-hidden="true">&#128123;</span></span>
+            </span>
+          </a>
+          <nav class="mf-nav">
+            <a href="/">Home</a>
+            <a href="/bots/">Bot catalog</a>
+            <a href="/plans/">Plans &amp; pricing</a>
+            <a href="/build-notes/">Build notes</a>
+          </nav>
+        </div>
+      </header>
 
-      // One header, not two (owner 2026-11-22: the extra bar above the frame is
-      // "a split top tab you can remove"; and "where discover create app etc is
-      // the logo and name should go … left top of it"). So the app's own nav is
-      // the page's only header: its logo + HaksterAI-Bots name stay exactly
-      // where they are, at the left of the Discover row, and gain the "a part of
-      // Phantom-IDE" line underneath. Same-origin frame, so this is a DOM dress,
-      // not an app change; every nav action stays where it was.
-      //
-      // The frame's own Phantom applet is hidden on this mount: it reports
-      // miniforge's build, never the haksterai.com build this page serves from,
-      // and a second green widget in the same corner is a dupe. This page's
-      // update widget (above) is the one widget here.
-      const dressFrameNav = () => {
-        try {
-          const doc = botFrame.contentDocument;
-          if (!doc) return;
-          // Plans tab added (2026-12-04): the app's own nav row gains one link,
-          // same as the brand line below — additive, target=_top so it leaves
-          // the frame for the site's plans page. Idempotent, so an app re-render
-          // cannot drop it, and it sits directly after "Discover" (owner,
-          // 2026-12-04: "add next to discover") so the row reads
-          // Discover · Plans · Create a bot · My Apps.
-          if (!doc.getElementById('mf-nav-plans-link')) {
+      <main class="mf-main">
+        <p class="mf-kicker">HaksterAI-Bots</p>
+        <h1>HaksterAI-Bots — chat with 10,000+ AI bots in one console</h1>
+
+        <p>
+          HaksterAI-Bots is the browser console where more than ten thousand chat bots live in
+          one list. Sign in with Google, pick a bot and keep the thread: ChatGPT, Claude,
+          Gemini, Grok and DeepSeek sit beside purpose-built bots for security work, image
+          generation and editing. There is no API key to paste, no per-model subscription and
+          no credit card at the door.
+        </p>
+
+        <div class="mf-cta-row">
+          <a class="mf-cta" id="mf-launch" href="/miniforge/app/">Open HaksterAI-Bots →</a>
+          <a class="mf-cta-2" href="/plans/">See &ldquo;HaksterAI plans &amp; pricing&rdquo;</a>
+          <span class="mf-note">No install. Free tier, no card.</span>
+        </div>
+
+        <h2>What you get in the console</h2>
+        <p>
+          One window replaces a dozen browser tabs and a drawer full of API keys. The console is
+          the part people keep open all day:
+        </p>
+        <div class="mf-cards">
+          <div class="mf-card">
+            <h3>One sign-in, every bot</h3>
+            <p>Google is the only credential. Provider keys and provider billing stay on our side.</p>
+          </div>
+          <div class="mf-card">
+            <h3>Threads that follow you</h3>
+            <p>Conversations stay attached to the account, so switching from phone to desktop does not lose them.</p>
+          </div>
+          <div class="mf-card">
+            <h3>Cheap by default</h3>
+            <p>Most bots run on open models through our own endpoint — DeepSeek above all — so long chats cost cents, not dollars.</p>
+          </div>
+          <div class="mf-card">
+            <h3>Build your own</h3>
+            <p>&ldquo;Create a bot&rdquo; sits in the nav next to Discover; the bots you make appear under My Apps.</p>
+          </div>
+          <div class="mf-card">
+            <h3>Images in the same thread</h3>
+            <p>Image bots such as Flux Schnell are in the same list, so a prompt does not need a second tool.</p>
+          </div>
+          <div class="mf-card">
+            <h3>Upgrade without leaving</h3>
+            <p>A Plans tab sits inside the console (and links here), so a bigger allowance is one click away.</p>
+          </div>
+        </div>
+
+        <h2>Which AI bots are in the catalog</h2>
+        <p>
+          The list is browsable inside the app under Discover, and a short tour of the ones people
+          open most — ChatGPT, Claude 3.5 Sonnet, Gemini 2.5, Grok 4, DeepSeek R1, Pentest Forge,
+          Flux Schnell and Finisher — is on the
+          <a href="/bots/">HaksterAI bot catalog page</a>. Beyond those there are translation
+          bots, code reviewers, summarisers, roleplay bots and image generators, and you can
+          <a href="/miniforge/app/">create your own bot</a> if the catalog does not have the one
+          you want.
+        </p>
+
+        <h2>How much HaksterAI-Bots costs</h2>
+        <p>
+          There is a free tier and you can open the catalog without paying a cent — no card is
+          asked for at sign-in. Paid plans add allowance, and they are also what unlocks the
+          <strong>agentic CLI and the API</strong> for developers. Every price is printed live from
+          our own catalog on the <a href="/plans/">HaksterAI plans and pricing page</a>, so nothing
+          here goes stale; the free tier never requires a card.
+        </p>
+
+        <h2>How to start in three steps</h2>
+        <ol>
+          <li><b>Open the console</b> — it runs in the browser, so there is nothing to install.</li>
+          <li><b>Sign in with Google</b> — that is the whole account setup.</li>
+          <li><b>Pick a bot in Discover</b> and type; the thread is saved from the first message.</li>
+        </ol>
+        <div class="mf-cta-row">
+          <a class="mf-cta" href="/miniforge/app/">Start chatting free →</a>
+          <span class="mf-note">Signed in already? This page opens the console directly.</span>
+        </div>
+
+        <h2>This page is a part of PhantomIDE</h2>
+        <p>
+          HaksterAI-Bots is not a standalone product — it is one piece of the
+          <a href="https://phantomide.com/" target="_blank" rel="noopener noreferrer">PhantomIDE</a>
+          stack, and the console proves it: the green
+          <strong>👻 PhantomIDE</strong> panel sits in the corner of the window, reads this
+          app&rsquo;s live build, the bot count and the server uptime, and offers the update the
+          moment a new one is pushed. PhantomIDE is the server and IDE behind it; HaksterAI is
+          what you chat with.
+        </p>
+        <div class="mf-cards">
+          <div class="mf-card">
+            <h3>The PhantomIDE panel</h3>
+            <p>Bottom-left of the console. It re-checks this app&rsquo;s build every 30 seconds and reloads the app in place when a new build lands.</p>
+          </div>
+          <div class="mf-card">
+            <h3>The rest of the stack</h3>
+            <p>The agentic CLI, the API and the IDE itself are PhantomIDE too — see <a href="https://phantomide.com/" target="_blank" rel="noopener noreferrer">phantomide.com ↗</a>.</p>
+          </div>
+        </div>
+
+        <h2>Frequently asked questions</h2>
+        <details>
+          <summary>Do I need an API key to use HaksterAI-Bots?</summary>
+          <p>No. Signing in with Google is the only step. Provider keys and billing stay on our side.</p>
+        </details>
+        <details>
+          <summary>Is HaksterAI-Bots free?</summary>
+          <p>
+            There is a free tier and you can open the catalog without paying. Paid plans add
+            allowance plus the agentic CLI and API — see
+            <a href="/plans/">HaksterAI plans and pricing</a> for the live prices.
+          </p>
+        </details>
+        <details>
+          <summary>Can I create my own bot?</summary>
+          <p>Yes. &ldquo;Create a bot&rdquo; sits in the console nav next to Discover, and the bots you make appear under My Apps.</p>
+        </details>
+        <details>
+          <summary>Does it work on a phone?</summary>
+          <p>Yes. The console is a full-screen web app with no install step, and it opens on a phone the same way it does on a desktop.</p>
+        </details>
+        <details>
+          <summary>What powers the bot catalog?</summary>
+          <p>
+            The catalog runs on Miniforge, part of the same Phantom-IDE stack as the rest of
+            HaksterAI. The console itself is served at
+            <a href="/miniforge/app/">/miniforge/app/</a>.
+          </p>
+        </details>
+
+        <div class="mf-foot">
+          <nav>
+            <a href="/">HaksterAI home</a>
+            <a href="/bots/">Bot catalog</a>
+            <a href="/plans/">Plans &amp; pricing</a>
+            <a href="/build/">Chat with the agent</a>
+            <a href="/marketplace/">Marketplace</a>
+            <a href="/build-notes/">Build notes</a>
+          </nav>
+          <p>HaksterAI — an agentic AI CLI, API and bot console, built as a part of
+            <a href="https://phantomide.com/" target="_blank" rel="noopener noreferrer">PhantomIDE &#8599;</a>.
+            Free tier, no card required to start.</p>
+        </div>
+      </main>
+    </div>
+
+    <div id="mf-app">
+      <LiveTicker />
+      <iframe title="HaksterAI-Bots Chat 2" src="about:blank" loading="eager" allow="clipboard-read; clipboard-write" referrerpolicy="same-origin"></iframe>
+      <UpdateWidget />
+    </div>
+
+    <script is:inline data-cfasync="false">
+      (function () {
+        var params = new URLSearchParams(location.search);
+        var forwarded = new URLSearchParams();
+        var ticket = params.get('hakster_sso');
+        var googleError = params.get('google_error');
+        if (ticket && /^[A-Za-z0-9_-]{32,100}$/.test(ticket)) forwarded.set('hakster_sso', ticket);
+        if (googleError) forwarded.set('google_error', googleError.slice(0, 80));
+        var botFrame = document.querySelector('#mf-app iframe');
+        var frameLoaded = false;
+
+        var frameUrl = function () {
+          var url = new URL('/miniforge/app/', location.origin);
+          forwarded.forEach(function (value, key) { url.searchParams.set(key, value); });
+          // The /miniforge/app frame has its own origin storage. Hand off the
+          // signed-in account key from this same-origin page before loading it.
+          var apiKey = localStorage.getItem('hakster_google_token') || localStorage.getItem('hakster_api_key');
+          if (apiKey && /^hkai_[A-Za-z0-9]+$/.test(apiKey)) {
+            url.searchParams.set('hakster_session', apiKey);
             try {
-              const links = doc.querySelector('.nav .nav-links');
-              if (links) {
-                const plans = doc.createElement('a');
-                plans.id = 'mf-nav-plans-link';
-                plans.className = 'nav-link';
-                plans.href = '/plans/';
-                plans.target = '_top';
-                plans.rel = 'noopener';
-                plans.title = 'Plans and pricing — pay in place';
-                plans.setAttribute('aria-label', 'Plans and pricing');
-                const ico = doc.createElement('span');
-                ico.className = 'mf-plans-ico';
-                ico.textContent = '\uD83D\uDCB3';
-                const label = doc.createElement('span');
-                label.className = 'mf-plans-label';
-                label.textContent = ' Plans';
-                plans.appendChild(ico);
-                plans.appendChild(label);
-                // Discover has no id — it is the nav-link whose onclick is
-                // showHome(). Fall back to the first nav-link, then to append.
-                let discover = links.querySelector('a.nav-link[onclick*="showHome"]');
-                if (!discover) {
-                  const candidates = links.querySelectorAll('a.nav-link');
-                  for (let i = 0; i < candidates.length; i++) {
-                    if ((candidates[i].textContent || '').trim() === 'Discover') { discover = candidates[i]; break; }
-                  }
-                  if (!discover && candidates.length) discover = candidates[0];
-                }
-                if (discover && discover.parentNode === links) links.insertBefore(plans, discover.nextSibling);
-                else links.appendChild(plans);
-              }
+              var user = JSON.parse(localStorage.getItem('hakster_google_user') || localStorage.getItem('hakster_user') || '{}');
+              url.searchParams.set('hakster_user', JSON.stringify(user));
             } catch (e) {}
           }
-          // One live banner, not two (owner, 2026-12-19: "still have 2 banner
-          // showing haksterai.com/miniforge show dupes bqanners", then "on diff
-          // pages it does"). The app carries its own "Now Live — 10,000+
-          // HaksterAI-Bots" pill that states a different number from this page's
-          // live ticker — the same dupe the ticker was fixed for. The first rule
-          // hid only `.hero .hero-badge`, which covers the Discover home view;
-          // any other app view that renders the pill under a different wrapper
-          // (or a signed-in home) slipped past it, which is what "on diff pages"
-          // describes. The class itself is the app's one live claim, so the rule
-          // is keyed on the class, not on one container. This page's ticker is
-          // the only live banner on this mount; the miniforge project's source is
-          // never touched (§16) and its pill still renders wherever else it is
-          // served. Re-applied on every dress, so a view swap cannot drop it.
-          if (!doc.getElementById('mf-one-live-banner')) {
-            const noDupe = doc.createElement('style');
-            noDupe.id = 'mf-one-live-banner';
-            noDupe.textContent = '.hero-badge{display:none !important}';
-            (doc.head || doc.documentElement).appendChild(noDupe);
-          }
-          // A logo click must leave the frame, not reload the site inside it
-          // (owner, 2026-12-19: "its when u click main logo it dupes … go").
-          // The app's nav brand is `<a href="https://haksterai.com/" class=
-          // "nav-brand">` with no target, so a click navigated the IFRAME to the
-          // site — and haksterai.com answers `x-frame-options: SAMEORIGIN` /
-          // `frame-ancestors 'self'`, which permits exactly this because this
-          // page is same-origin. The result was the site's own header and live
-          // ticker rendering underneath this page's ticker: one logo click, two
-          // banners, and the same thing on any view whose logo was clicked.
-          // target=_top makes it a real top-level navigation (same as the Plans
-          // tab below); the app's own in-frame behaviour is untouched.
-          try {
-            const brandLink = doc.querySelector('.nav .nav-brand');
-            if (brandLink && brandLink.getAttribute('target') !== '_top') {
-              brandLink.setAttribute('target', '_top');
-              brandLink.setAttribute('rel', 'noopener');
-            }
-            const toSite = doc.querySelectorAll('a[href^="https://haksterai.com"]');
-            for (let i = 0; i < toSite.length; i += 1) {
-              if (toSite[i].getAttribute('target') !== '_top') {
-                toSite[i].setAttribute('target', '_top');
-                toSite[i].setAttribute('rel', 'noopener');
-              }
-            }
-          } catch (e) {}
-          if (doc.getElementById('mf-nav-brand-line')) return;
-          const style = doc.createElement('style');
-          style.id = 'mf-nav-brand-line';
-          style.textContent = '#phantom-server-applet{display:none !important}'
-            // Owner 2026-11-22: "better just make text bigger" — the brand name
-            // reads from sofa distance and the Phantom-IDE line is legible, not
-            // microprint. Both scale down before anything can leave the bar.
-            + '.nav .nav-brand,.nav .nav-brand .hk-namewrap>span{font-size:1.6rem}'
-            + '.nav .nav-brand .hk-namewrap{display:inline-flex;flex-direction:column;align-items:flex-start;line-height:1.05}'
-            + '.nav .nav-brand .hk-namewrap>span{display:inline-block}'
-            + '.nav .nav-brand .hk-sub{display:block;margin-top:4px;font:700 12px/1 Inter,system-ui,sans-serif;'
-            + 'letter-spacing:.13em;text-transform:uppercase;color:#64748b;-webkit-text-fill-color:#64748b}'
-            + '.nav .nav-brand .hk-sub b{font-weight:800;color:#00ff41;-webkit-text-fill-color:#00ff41}'
-            + '@media(max-width:700px){.nav .nav-brand,.nav .nav-brand .hk-namewrap>span{font-size:1.15rem}'
-            + '.nav .nav-brand .hk-sub{display:none}}'
-            + '@media(max-width:400px){.nav .nav-brand .hk-namewrap{display:none}}'
-            // Plans tab: it must never push the tier badge or the auth button
-            // off the row on a phone (measured baseline 2026-12-04: without
-            // the tab the tier badge ends at 340px of a 360px viewport).
-            + '.nav .nav-links #mf-nav-plans-link{white-space:nowrap}'
-            + '@media(max-width:430px){.nav .nav-links #mf-nav-plans-link{padding:0 6px}'
-            + '.nav .nav-links #mf-nav-plans-link .mf-plans-label{display:none}}';
-          (doc.head || doc.documentElement).appendChild(style);
+          return url.pathname + url.search;
+        };
 
-          const brand = doc.querySelector('.nav .nav-brand');
-          const name = brand && brand.querySelector(':scope > span');
-          if (brand && name && !brand.querySelector('.hk-sub')) {
-            const wrap = doc.createElement('span');
-            wrap.className = 'hk-namewrap';
-            brand.insertBefore(wrap, name);
-            wrap.appendChild(name);
-            const sub = doc.createElement('small');
-            sub.className = 'hk-sub';
-            sub.innerHTML = 'a part of <b>Phantom-IDE</b> <span aria-hidden="true" style="display:inline-block;line-height:1;vertical-align:-1px;margin-left:3px;color:#00ff41;filter:drop-shadow(0 0 4px rgba(0,255,65,.85)) drop-shadow(0 0 9px rgba(0,255,65,.45))">&#128123;</span>';
-            wrap.appendChild(sub);
-          }
-        } catch (e) { /* frame not ready yet — the load listener retries */ }
-      };
-      botFrame.addEventListener('load', dressFrameNav);
-      dressFrameNav();
+        var loadFrame = function () {
+          if (frameLoaded || !botFrame) return;
+          frameLoaded = true;
+          botFrame.src = frameUrl();
+          if (forwarded.toString()) history.replaceState({}, '', location.pathname);
+        };
+
+        if (document.documentElement.getAttribute('data-mf-mode') === 'app') loadFrame();
+
+        // "Open HaksterAI-Bots" launches the console in place, so the ticker,
+        // the Plans tab and the rest of the dressing below survive the click.
+        // The href still points at /miniforge/app/ for crawlers and no-JS users.
+        var launch = document.getElementById('mf-launch');
+        if (launch) {
+          launch.addEventListener('click', function (event) {
+            if (event.metaKey || event.ctrlKey || event.shiftKey || event.button) return;
+            event.preventDefault();
+            document.documentElement.setAttribute('data-mf-mode', 'app');
+            loadFrame();
+          });
+        }
+
+        // One header, not two (owner 2026-11-22: the extra bar above the frame is
+        // "a split top tab you can remove"; and "where discover create app etc is
+        // the logo and name should go … left top of it"). So the app's own nav is
+        // the page's only header: its logo + HaksterAI-Bots name stay exactly
+        // where they are, at the left of the Discover row, and gain the "a part of
+        // Phantom-IDE" line underneath. Same-origin frame, so this is a DOM dress,
+        // not an app change; every nav action stays where it was.
+        //
+        // The frame's own PhantomIDE applet stays on this mount (owner,
+        // 2026-12-28: the page should "at least have a part of PhantomIDE").
+        // It used to be display:none here because it reports miniforge's build,
+        // not the haksterai.com build this page serves from, and it sat in the
+        // same bottom-right corner as this page's own update widget — a literal
+        // dupe. The fix is placement, not deletion: the applet is docked
+        // bottom-LEFT, so PhantomIDE is present in the console while this page's
+        // widget keeps the bottom-right corner. Both keep working; neither
+        // covers the other. The app already lifts its composer off the applet
+        // (it publishes --phantom-applet-h/lift/side for exactly this case).
+        var dressFrameNav = function () {
+          try {
+            var doc = botFrame.contentDocument;
+            if (!doc) return;
+            // Plans tab (2026-12-04): the app's own nav row gains one link,
+            // target=_top so it leaves the frame for the site's plans page.
+            // Idempotent, so an app re-render cannot drop it, and it sits
+            // directly after "Discover" so the row reads
+            // Discover · Plans · Create a bot · My Apps.
+            if (!doc.getElementById('mf-nav-plans-link')) {
+              try {
+                var links = doc.querySelector('.nav .nav-links');
+                if (links) {
+                  var plans = doc.createElement('a');
+                  plans.id = 'mf-nav-plans-link';
+                  plans.className = 'nav-link';
+                  plans.href = '/plans/';
+                  plans.target = '_top';
+                  plans.rel = 'noopener';
+                  plans.title = 'Plans and pricing — pay in place';
+                  plans.setAttribute('aria-label', 'Plans and pricing');
+                  var ico = doc.createElement('span');
+                  ico.className = 'mf-plans-ico';
+                  ico.textContent = '💳';
+                  var label = doc.createElement('span');
+                  label.className = 'mf-plans-label';
+                  label.textContent = ' Plans';
+                  plans.appendChild(ico);
+                  plans.appendChild(label);
+                  // Discover has no id — it is the nav-link whose onclick is
+                  // showHome(). Fall back to the first nav-link, then to append.
+                  var discover = links.querySelector('a.nav-link[onclick*="showHome"]');
+                  if (!discover) {
+                    var candidates = links.querySelectorAll('a.nav-link');
+                    for (var i = 0; i < candidates.length; i++) {
+                      if ((candidates[i].textContent || '').trim() === 'Discover') { discover = candidates[i]; break; }
+                    }
+                    if (!discover && candidates.length) discover = candidates[0];
+                  }
+                  if (discover && discover.parentNode === links) links.insertBefore(plans, discover.nextSibling);
+                  else links.appendChild(plans);
+                }
+              } catch (e) {}
+            }
+            // One live banner, not two (owner, 2026-12-19). The app carries its
+            // own "Now Live — 10,000+ HaksterAI-Bots" pill that states a
+            // different number from this page's live ticker. The class is the
+            // app's one live claim, so the rule is keyed on the class, not on one
+            // container. Re-applied on every dress, so a view swap cannot drop it.
+            if (!doc.getElementById('mf-one-live-banner')) {
+              var noDupe = doc.createElement('style');
+              noDupe.id = 'mf-one-live-banner';
+              noDupe.textContent = '.hero-badge{display:none !important}';
+              (doc.head || doc.documentElement).appendChild(noDupe);
+            }
+            // A logo click must leave the frame, not reload the site inside it
+            // (owner, 2026-12-19). target=_top makes it a real top-level
+            // navigation; the app's own in-frame behaviour is untouched.
+            try {
+              var brandLink = doc.querySelector('.nav .nav-brand');
+              if (brandLink && brandLink.getAttribute('target') !== '_top') {
+                brandLink.setAttribute('target', '_top');
+                brandLink.setAttribute('rel', 'noopener');
+              }
+              var toSite = doc.querySelectorAll('a[href^="https://haksterai.com"]');
+              for (var j = 0; j < toSite.length; j += 1) {
+                if (toSite[j].getAttribute('target') !== '_top') {
+                  toSite[j].setAttribute('target', '_top');
+                  toSite[j].setAttribute('rel', 'noopener');
+                }
+              }
+            } catch (e) {}
+            if (doc.getElementById('mf-nav-brand-line')) return;
+            var style = doc.createElement('style');
+            style.id = 'mf-nav-brand-line';
+            style.textContent = '/* PhantomIDE stays, docked left. It sits bottom-right by default; this'
+              + ' page\'s own update card owns that corner, so the applet is mirrored. */'
+              + '#phantom-server-applet{left:6px !important;right:auto !important}'
+              + '#phantom-server-applet[data-mode="tab"] .psa-tab{left:10px !important;right:auto !important}'
+              // Owner 2026-11-22: "better just make text bigger" — the brand name
+              // reads from sofa distance and the Phantom-IDE line is legible, not
+              // microprint. Both scale down before anything can leave the bar.
+              + '.nav .nav-brand,.nav .nav-brand .hk-namewrap>span{font-size:1.6rem}'
+              + '.nav .nav-brand .hk-namewrap{display:inline-flex;flex-direction:column;align-items:flex-start;line-height:1.05}'
+              + '.nav .nav-brand .hk-namewrap>span{display:inline-block}'
+              + '.nav .nav-brand .hk-sub{display:block;margin-top:4px;font:700 12px/1 Inter,system-ui,sans-serif;'
+              + 'letter-spacing:.13em;text-transform:uppercase;color:#64748b;-webkit-text-fill-color:#64748b}'
+              + '.nav .nav-brand .hk-sub b{font-weight:800;color:#00ff41;-webkit-text-fill-color:#00ff41}'
+              + '@media(max-width:700px){.nav .nav-brand,.nav .nav-brand .hk-namewrap>span{font-size:1.15rem}'
+              + '.nav .nav-brand .hk-sub{display:none}}'
+              + '@media(max-width:400px){.nav .nav-brand .hk-namewrap{display:none}}'
+              // Plans tab: it must never push the tier badge or the auth button
+              // off the row on a phone.
+              + '.nav .nav-links #mf-nav-plans-link{white-space:nowrap}'
+              + '@media(max-width:430px){.nav .nav-links #mf-nav-plans-link{padding:0 6px}'
+              + '.nav .nav-links #mf-nav-plans-link .mf-plans-label{display:none}}';
+            (doc.head || doc.documentElement).appendChild(style);
+
+            var brand = doc.querySelector('.nav .nav-brand');
+            var name = brand && brand.querySelector(':scope > span');
+            if (brand && name && !brand.querySelector('.hk-sub')) {
+              var wrap = doc.createElement('span');
+              wrap.className = 'hk-namewrap';
+              brand.insertBefore(wrap, name);
+              wrap.appendChild(name);
+              var sub = doc.createElement('small');
+              sub.className = 'hk-sub';
+              sub.innerHTML = 'a part of <b>Phantom-IDE</b> <span aria-hidden="true" style="display:inline-block;line-height:1;vertical-align:-1px;margin-left:3px;color:#00ff41;filter:drop-shadow(0 0 4px rgba(0,255,65,.85)) drop-shadow(0 0 9px rgba(0,255,65,.45))">&#128123;</span>';
+              wrap.appendChild(sub);
+            }
+          } catch (e) { /* frame not ready yet — the load listener retries */ }
+        };
+        botFrame.addEventListener('load', dressFrameNav);
+      })();
     </script>
   </body>
 </html>

@@ -2268,3 +2268,36 @@ from its log once it completes.
   $1,600 billed / $1,400 marked paid across 7 invoices, average ticket $233, none linked to a booking.
 - Take a timestamped, hash-verified backup first and append only — never rewrite, consolidate away, or
   delete a prior entry.
+
+# SEO layout is kept (standing, added 2026-12-28)
+
+Owner, 2026-12-28, on the rebuilt /miniforge/ page: *"always keep seo layout we fixed for easy navigation
+to users etc"*. The on-page layout fixed on 2026-12-27/28 is now a standing contract for every page, not a
+one-off build. The full checklist with the exact markup and file anchors is `docs/SEO-LAYOUT.md`; this
+section is the part that binds an agent.
+
+- **Every indexable page keeps the same skeleton**: a breadcrumb `<nav>` (🏠 Home › current page) as the
+  first element inside `<main>`, exactly one `<h1>`, one `<h2>` per section, `<h3>` inside cards and FAQ
+  items, a `<details>` FAQ, and internal links out (home, `/plans/`, the app entry, plus at least two
+  sibling content pages).
+- **The head is never trimmed for speed**: title, a 120–160-character description, an absolute
+  `<link rel="canonical">`, OG title/description/url, and one JSON-LD `@graph` (Organization + WebSite +
+  SoftwareApplication or Article + BreadcrumbList + FAQPage) whose answers match the visible copy. No
+  price, rating or registration claim that the site does not already state.
+- **The registry is `src/pages/sitemap.xml.ts`.** A public, indexable page gets its entry in the same
+  change that makes it public. A URL carrying `noindex`, an owner surface (`/admin`, `/dashboard`,
+  `/hakterm`, `/terminal`, `/hack`), or the `/api` tree never gets one.
+- **Navigation stays two clicks deep.** Every public page is reachable from the header or the footer nav
+  in `src/layouts/Layout.astro`; a new content page adds its footer link in the same change as the page.
+- **The crawlable HTML is always the real page.** `/miniforge/` renders the landing server-side and only
+  swaps to the full-screen app client-side (`?app=1`, an SSO ticket, a bot deep link, a signed-in
+  visitor). The H1, section copy, FAQ and links must survive in the static build — that is what the scan
+  reads. Never reintroduce a `noindex` iframe mount over indexable copy.
+- **The PhantomIDE line stays on every page.** The header "a part of PhantomIDE 👻" mark, the footer
+  phantomide.com credit, and — on a page that describes the stack — a real "This page is a part of
+  PhantomIDE" section naming what the panel does. Do not delete these to make a layout look tidier; they
+  are part of the navigation the owner asked for.
+- **Publish check before calling a page done**: `npm run build` succeeds; `dist/<route>/index.html`
+  contains the H1 + canonical + JSON-LD; the live HTTPS URL returns 200 with that H1 in the body; the path
+  appears in `/sitemap.xml`. Report the curl result, never an assumption. A 200 that is the SPA fallback
+  is a failure, not a pass — check for the page's own H1 text in the body.

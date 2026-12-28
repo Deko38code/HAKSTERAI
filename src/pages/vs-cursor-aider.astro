@@ -1,0 +1,255 @@
+---
+import Layout from '../layouts/Layout.astro';
+
+// Comparison page: HaksterAI vs Cursor vs Aider.
+//
+// Rules this page follows, because a comparison page is the easiest place on a
+// site to lose trust:
+//   * Every HaksterAI claim here is already stated elsewhere on the site.
+//   * Competitor claims are limited to what each product publicly is (an AI
+//     code editor; an open-source terminal pair programmer) and are not priced,
+//     because their prices change and we are not going to publish a stale one.
+//   * No "better than" claims. The page says which tool suits which workflow
+//     and leaves the reader to decide.
+const DESCRIPTION =
+  'Cursor is an AI code editor, Aider a bring-your-own-key pair programmer, HaksterAI an agentic CLI with 20+ MCP tools. How to choose, and what each costs.';
+
+const TITLE = 'HaksterAI vs Cursor vs Aider — AI coding tools compared';
+
+const ROWS = [
+  { k: 'What it is', c: 'AI-first code editor (VS Code fork)', a: 'Open-source terminal pair programmer', h: 'Agentic AI CLI + API, and a web console' },
+  { k: 'Where you work', c: 'Inside the editor window', a: 'In a terminal, in a git repo', h: 'In a terminal or the browser console' },
+  { k: 'Model access', c: 'Bundled with the subscription', a: 'Bring your own API key', h: 'Bundled — no key to manage' },
+  { k: 'Tool layer', c: 'Editor actions and codebase context', a: 'Edits files, runs commands, commits', h: '20+ MCP servers: files, browser, SQL, security, agents' },
+  { k: 'Memory across sessions', c: 'Project rules and index', a: 'Chat history and git history', h: 'Persistent memory plus a 5-layer memory bank' },
+  { k: 'Billing shape', c: 'Per seat, per month', a: 'Per token, billed by your model provider', h: 'Per plan; CLI + API on plans over $20/month' },
+  { k: 'Best for', c: 'Staying in one editor all day', a: 'Cheap, transparent, scriptable edits', h: 'Long multi-step jobs that touch tools and systems' },
+];
+
+const FAQ = [
+  {
+    q: 'Can I use HaksterAI and Cursor at the same time?',
+    a: 'Yes. They do not conflict — Cursor lives in the editor, HaksterAI runs from the terminal or the browser console. Most people keep an editor for typing and hand the long, multi-step jobs to the agent.',
+  },
+  {
+    q: 'Is Aider cheaper than HaksterAI?',
+    a: 'It depends on the model you point Aider at. Aider itself is open source and you pay your model provider per token, so a light session on a small model is very cheap and a heavy session on a frontier model is not. HaksterAI bills a flat plan instead, so the cost does not move with how much you use it in a month.',
+  },
+  {
+    q: 'Do I need an API key for HaksterAI?',
+    a: 'No. Keys are managed on our side, which is the main practical difference from Aider. You sign in with Google and the agent is ready.',
+  },
+  {
+    q: 'Does HaksterAI replace my editor?',
+    a: 'No. It is a CLI and an API, not an editor. You still type code where you type code today; the agent takes the jobs that are too long to hold in your head — read this repo, run the tests, fix what broke, commit.',
+  },
+  {
+    q: 'Which one should a beginner start with?',
+    a: 'Whichever has the shortest path to a working result. If you already have an editor you like, keep it and try the agent for one real task. All three have a free or low-cost way in; start there before paying for a year.',
+  },
+];
+
+const structuredData = {
+  '@context': 'https://schema.org',
+  '@graph': [
+    {
+      '@type': 'BreadcrumbList',
+      itemListElement: [
+        { '@type': 'ListItem', position: 1, name: 'Home', item: 'https://haksterai.com/' },
+        { '@type': 'ListItem', position: 2, name: 'HaksterAI vs Cursor vs Aider', item: 'https://haksterai.com/vs-cursor-aider/' },
+      ],
+    },
+    {
+      '@type': 'Article',
+      headline: 'HaksterAI vs Cursor vs Aider: which AI coding tool fits your workflow',
+      description: DESCRIPTION,
+      author: { '@type': 'Organization', name: 'HaksterAI', url: 'https://haksterai.com/' },
+      publisher: { '@type': 'Organization', name: 'HaksterAI', url: 'https://haksterai.com/' },
+      mainEntityOfPage: 'https://haksterai.com/vs-cursor-aider/',
+    },
+    {
+      '@type': 'FAQPage',
+      mainEntity: FAQ.map((f) => ({
+        '@type': 'Question',
+        name: f.q,
+        acceptedAnswer: { '@type': 'Answer', text: f.a },
+      })),
+    },
+  ],
+};
+---
+
+<Layout title={TITLE} description={DESCRIPTION}>
+  <script type="application/ld+json" is:inline set:html={JSON.stringify(structuredData)} />
+
+  <main class="min-h-screen bg-[#0a0a0f] px-5 pt-[72px] pb-24 text-[#e2e8f0]">
+    <div class="mx-auto max-w-3xl">
+
+      <nav class="mb-6 flex items-center gap-2 text-xs text-[#64748b]">
+        <a href="/" class="transition-colors hover:text-[#00ff41]">🏠 Home</a>
+        <span>›</span>
+        <span class="font-medium text-[#00ff41]">HaksterAI vs Cursor vs Aider</span>
+      </nav>
+
+      <p class="mb-2 text-xs font-semibold uppercase tracking-[.22em] text-[#00ff41]">Comparison</p>
+
+      <h1 class="mb-4 text-3xl font-extrabold leading-tight tracking-tight sm:text-4xl">
+        HaksterAI vs Cursor vs Aider: which AI coding tool fits your workflow
+      </h1>
+
+      <p class="mb-8 text-base leading-8 text-[#94a3b8]">
+        These three tools get compared constantly, and the comparison usually goes wrong in the
+        same way: they are not the same kind of product. Cursor is an editor. Aider is a terminal
+        pair programmer. HaksterAI is an agent loop with a tool layer behind it. Once you see that,
+        the choice stops being about which is &ldquo;best&rdquo; and becomes about which one matches
+        the job in front of you.
+      </p>
+
+      <h2 class="mt-12 mb-4 text-xl font-bold tracking-tight">The three tools in one table</h2>
+
+      <div class="mb-8 overflow-x-auto rounded-xl border border-[#1e1e2e]">
+        <table class="w-full min-w-[640px] border-collapse text-left text-sm">
+          <thead>
+            <tr class="bg-[#111118] text-xs uppercase tracking-wider text-[#64748b]">
+              <th class="px-4 py-3 font-semibold"></th>
+              <th class="px-4 py-3 font-semibold">Cursor</th>
+              <th class="px-4 py-3 font-semibold">Aider</th>
+              <th class="px-4 py-3 font-semibold text-[#00ff41]">HaksterAI</th>
+            </tr>
+          </thead>
+          <tbody>
+            {ROWS.map((r) => (
+              <tr class="border-t border-[#1e1e2e]">
+                <th class="px-4 py-3 font-semibold text-[#e2e8f0]">{r.k}</th>
+                <td class="px-4 py-3 text-[#94a3b8]">{r.c}</td>
+                <td class="px-4 py-3 text-[#94a3b8]">{r.a}</td>
+                <td class="px-4 py-3 text-[#c7d2fe]">{r.h}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+
+      <h2 class="mt-12 mb-4 text-xl font-bold tracking-tight">Cursor: the strongest editor, priced per seat</h2>
+      <p class="mb-6 text-base leading-8 text-[#94a3b8]">
+        Cursor took the VS Code experience and rebuilt the parts that matter for AI: inline edits,
+        a codebase index, and an agent mode that can work across several files. If your day is one
+        window, and that window is an editor, Cursor is the least disruptive improvement you can
+        make — you keep your extensions, your keybindings and your habits, and the AI sits where
+        your cursor already is.
+      </p>
+      <p class="mb-6 text-base leading-8 text-[#94a3b8]">
+        The trade-off is scope. Cursor is excellent at editing code and weaker at everything that is
+        not code: it is not going to drive a browser, query your database, or run a scan and read the
+        output. It is also billed per seat per month, which is fine for one developer and starts to
+        sting when you are paying for people who only open it occasionally.
+      </p>
+
+      <h2 class="mt-12 mb-4 text-xl font-bold tracking-tight">Aider: transparent, bring-your-own-key</h2>
+      <p class="mb-6 text-base leading-8 text-[#94a3b8]">
+        Aider is open source, runs in a terminal, and works inside a git repository. It reads the
+        files you name, makes the edit, runs your tests if you ask, and commits with a sensible
+        message. Because you bring your own model API key, nothing is hidden: you see exactly which
+        model answered and what it cost.
+      </p>
+      <p class="mb-6 text-base leading-8 text-[#94a3b8]">
+        That transparency is the point, and it is also the catch. Per-token billing means a long
+        session on a frontier model is not cheap, and you are responsible for the key, the provider
+        account and the spend. Aider is also deliberately narrow — a pair programmer that edits your
+        repo. There is no tool layer underneath it, so the moment a job needs a browser, a database
+        or a network scan, you are back to doing that part yourself.
+      </p>
+
+      <h2 class="mt-12 mb-4 text-xl font-bold tracking-tight">HaksterAI: an agent loop with tools and memory</h2>
+      <p class="mb-6 text-base leading-8 text-[#94a3b8]">
+        HaksterAI is a CLI and an API — plus a browser console if you do not want a terminal — built
+        around a streaming agent loop that plans, calls tools, reads the result and keeps going until
+        the job is finished. The tool layer is MCP: the install ships with 21 configured servers, so
+        the agent can touch the filesystem, drive a headless browser, query SQLite, run a scan, and
+        hand work to another agent. What that actually changes is covered in
+        <a href="/mcp-servers/" class="text-[#00ff41] hover:underline">what 20+ MCP servers buy you</a>.
+      </p>
+      <p class="mb-6 text-base leading-8 text-[#94a3b8]">
+        The second difference is memory. Most AI tools forget the moment the window closes; HaksterAI
+        keeps a layered memory bank so conventions, past decisions and the reason a thing was built a
+        certain way survive between sessions. That is what makes a multi-day job possible instead of
+        one more chat you have to re-explain from scratch.
+      </p>
+      <p class="mb-6 text-base leading-8 text-[#94a3b8]">
+        The trade-off is honest and worth stating: HaksterAI is not an editor. If you want AI
+        autocomplete while you type, keep your editor. HaksterAI earns its place on the jobs you would
+        otherwise do by hand — read the repo, run it, fix what broke, verify, commit — and on the ones
+        that need tools you do not have in a text box.
+      </p>
+
+      <h2 class="mt-12 mb-4 text-xl font-bold tracking-tight">Where each one actually earns its place</h2>
+      <ul class="mb-8 list-disc space-y-2 pl-6 text-base leading-8 text-[#94a3b8]">
+        <li><span class="text-[#e2e8f0] font-semibold">Cursor</span> — you live in one editor, you want AI inline, and your work is mostly reading and writing code.</li>
+        <li><span class="text-[#e2e8f0] font-semibold">Aider</span> — you want open source, a specific model, and full visibility of every token you pay for.</li>
+        <li><span class="text-[#e2e8f0] font-semibold">HaksterAI</span> — the job spans tools and sessions: recon, data, browsers, verification, and something you will come back to next week.</li>
+      </ul>
+      <p class="mb-8 text-base leading-8 text-[#94a3b8]">
+        None of these are exclusive. The most common setup we see is an editor for typing, and an
+        agent for the long jobs that would otherwise eat an afternoon.
+      </p>
+
+      <h2 class="mt-12 mb-4 text-xl font-bold tracking-tight">How the billing differs in practice</h2>
+      <p class="mb-6 text-base leading-8 text-[#94a3b8]">
+        Three different shapes, and the shape matters more than the headline number:
+      </p>
+      <ul class="mb-8 list-disc space-y-2 pl-6 text-base leading-8 text-[#94a3b8]">
+        <li><span class="text-[#e2e8f0] font-semibold">Per seat</span> — Cursor. Predictable, and independent of how hard you work the model. You pay for access.</li>
+        <li><span class="text-[#e2e8f0] font-semibold">Per token</span> — Aider, billed by your provider. Cheap when the session is short, uncapped when it is not. You own the key and the bill.</li>
+        <li><span class="text-[#e2e8f0] font-semibold">Per plan</span> — HaksterAI. The CLI and its API are included on every plan over $20/month, and the model is managed on our side, so there is no key to buy and no per-token surprise.</li>
+      </ul>
+      <p class="mb-8 text-base leading-8 text-[#94a3b8]">
+        Exact prices for every HaksterAI tier — including the free tier — are on the
+        <a href="/plans/" class="text-[#00ff41] hover:underline">HaksterAI plans and pricing page</a>,
+        and they are the only prices this site quotes. Competitor pricing changes often; check their
+        own pages rather than trusting a comparison table, including this one.
+      </p>
+
+      <h2 class="mt-12 mb-4 text-xl font-bold tracking-tight">Questions people ask before switching</h2>
+      <div class="mb-8 space-y-4">
+        {FAQ.map((f) => (
+          <details class="rounded-xl border border-[#1e1e2e] bg-[#111118] p-5">
+            <summary class="cursor-pointer text-sm font-semibold text-[#e2e8f0]">{f.q}</summary>
+            <p class="mt-3 text-sm leading-7 text-[#94a3b8]">{f.a}</p>
+          </details>
+        ))}
+      </div>
+
+      <h2 class="mt-12 mb-4 text-xl font-bold tracking-tight">Try HaksterAI on one real job</h2>
+      <p class="mb-6 text-base leading-8 text-[#94a3b8]">
+        The cheapest way to settle this is to stop reading comparisons and give one real task to each
+        tool. Pick something you have been putting off — a test suite that fails intermittently, a
+        backlog of small fixes, a repo you have inherited — and see which one finishes it.
+      </p>
+      <p class="mb-8 text-base leading-8 text-[#94a3b8]">
+        You can start without installing anything: the
+        <a href="/miniforge/" class="text-[#00ff41] hover:underline">HaksterAI browser console</a>
+        opens with the same agent, and the
+        <a href="/bots/" class="text-[#00ff41] hover:underline">bot catalog</a> is free to browse.
+        When you want it in a terminal, the CLI is on every plan over $20/month. What shipped lately
+        is in the <a href="/build-notes/" class="text-[#00ff41] hover:underline">build notes</a>.
+      </p>
+
+      <div class="mt-12 flex flex-wrap gap-3">
+        <a href="/plans/" class="inline-flex min-h-11 items-center justify-center rounded-lg bg-[#00ff41] px-5 py-2.5 text-sm font-bold text-[#04140a] transition-colors hover:bg-[#4dff7d]">
+          See HaksterAI plans &amp; pricing
+        </a>
+        <a href="/mcp-servers/" class="inline-flex min-h-11 items-center justify-center rounded-lg border border-[#7c3aed]/60 px-5 py-2.5 text-sm font-semibold text-[#e2e8f0] transition-colors hover:bg-[#7c3aed]/15">
+          What 20+ MCP servers buy you
+        </a>
+        <a href="/miniforge/" class="inline-flex min-h-11 items-center justify-center rounded-lg border border-[#2a2a3d] px-5 py-2.5 text-sm font-semibold text-[#e2e8f0] transition-colors hover:bg-[#1e1e2e]">
+          Open the console
+        </a>
+      </div>
+
+      <p class="mt-10 text-xs leading-6 text-[#64748b]">
+        Competitor descriptions reflect what each product is as of December 2026 and are limited to
+        public, non-priced facts. HaksterAI is an EIN-registered business; the number is not published.
+      </p>
+    </div>
+  </main>
+</Layout>

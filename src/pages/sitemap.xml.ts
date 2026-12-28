@@ -15,10 +15,21 @@ const SITE = 'https://haksterai.com';
 const PAGES: Array<{ path: string; changefreq: string; priority: string }> = [
   { path: '/', changefreq: 'weekly', priority: '1.0' },
   { path: '/plans/', changefreq: 'monthly', priority: '0.9' },
-  { path: '/build/', changefreq: 'weekly', priority: '0.8' },
-  { path: '/miniforge/', changefreq: 'weekly', priority: '0.7' },
+  // /miniforge/ is indexable again (2026-12-28): the URL now serves a real
+  // landing page (H1, section copy, FAQ, internal links) and the application
+  // itself lives one click away at /miniforge/app/. The old noindex mount was
+  // the reason this URL was missing from the sitemap, and a scanned page that
+  // is not listed is reported as a site error.
+  { path: '/miniforge/', changefreq: 'weekly', priority: '0.9' },
+  { path: '/bots/', changefreq: 'weekly', priority: '0.8' },
   { path: '/build-notes/', changefreq: 'monthly', priority: '0.7' },
+  { path: '/marketplace/', changefreq: 'weekly', priority: '0.7' },
   { path: '/tracker/', changefreq: 'daily', priority: '0.6' },
+  // Content pages added 2026-12-28 to widen the crawlable surface. Both carry
+  // real copy, internal links and JSON-LD (Article + FAQPage + BreadcrumbList),
+  // and both are linked from the footer nav on every page.
+  { path: '/vs-cursor-aider/', changefreq: 'monthly', priority: '0.7' },
+  { path: '/mcp-servers/', changefreq: 'monthly', priority: '0.7' },
 ];
 
 export const GET: APIRoute = () => {

@@ -18753,10 +18753,14 @@ app.use((req, res, next) => {
     if (fs.existsSync(flatHtml)) {
       return res.sendFile(flatHtml);
     }
-    // Fallback: root index.html for SPA client-side routing
+    // Fallback: root index.html for SPA client-side routing. Delivered with a
+    // 404 status on purpose — a body is still served so a client-side route keeps
+    // working in the browser, but a missing URL no longer tells Google it is a
+    // live page. Before 2026-12-28 every unknown path answered 200 with the
+    // homepage and its index,follow tag, which is a soft 404 on every typo.
     const indexHtml = path.join(distPath, 'index.html');
     if (fs.existsSync(indexHtml)) {
-      res.sendFile(indexHtml);
+      res.status(404).sendFile(indexHtml);
     } else {
       res.status(404).json({ error: 'Not found' });
     }

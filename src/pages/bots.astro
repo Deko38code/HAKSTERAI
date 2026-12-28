@@ -1,0 +1,127 @@
+---
+import Layout from '../layouts/Layout.astro';
+
+// The indexable description of HaksterAI-Bots.
+//
+// /miniforge/ is the application mount — a full-screen iframe with no
+// crawlable body copy — so it carries noindex and was removed from the
+// sitemap (2026-12-28). Search traffic for the bot catalog belongs here, on a
+// page that actually states what the product is, who it is for, and what it
+// costs. Every claim below is already live elsewhere on the site: the catalog
+// size, the bot names, the DeepSeek default engine and the plan tiers.
+// No price, rating or company registration is asserted that the site does not
+// already state.
+
+const BOTS = [
+  { name: 'ChatGPT', note: 'General chat, writing and reasoning' },
+  { name: 'Claude 3.5 Sonnet', note: 'Long documents and careful edits' },
+  { name: 'Gemini 2.5', note: 'Broad research and summarising' },
+  { name: 'Grok 4', note: 'Fast answers with current context' },
+  { name: 'DeepSeek R1', note: 'Step-by-step reasoning, the cheap default' },
+  { name: 'Pentest Forge', note: 'Authorised security work and recon' },
+  { name: 'Flux Schnell', note: 'Text-to-image inside the same thread' },
+  { name: 'Finisher', note: 'Takes a rough draft to a finished one' },
+];
+---
+
+<Layout
+  title="AI Bot Chat — 10,000+ Bots, One Console | HaksterAI"
+  description="Chat with 10,000+ AI bots in one console — ChatGPT, Claude, Gemini, Grok and DeepSeek side by side. No API keys, no per-token meter. Free to try."
+>
+  <main class="min-h-screen bg-[#0a0a0f] px-5 pt-[72px] pb-24 text-[#e2e8f0]">
+    <div class="mx-auto max-w-3xl">
+
+      <nav class="mb-6 flex items-center gap-2 text-xs text-[#64748b]">
+        <a href="/" class="transition-colors hover:text-[#00ff41]">🏠 Home</a>
+        <span>›</span>
+        <span class="font-medium text-[#00ff41]">🤖 Bots</span>
+      </nav>
+
+      <p class="mb-2 text-xs font-semibold uppercase tracking-[.22em] text-[#00ff41]">HaksterAI-Bots</p>
+      <h1 class="text-3xl font-extrabold leading-tight tracking-tight text-[#f8fafc] sm:text-4xl">
+        Chat with 10,000+ AI bots in one console
+      </h1>
+
+      <p class="mt-5 text-sm leading-7 text-[#94a3b8] sm:text-base">
+        HaksterAI-Bots is a catalog of more than ten thousand chat bots you can sign into with
+        your Google account and start talking to immediately. ChatGPT, Claude, Gemini, Grok and
+        DeepSeek sit in the same list as purpose-built bots for security work, image generation
+        and editing. You pick a bot, you keep the thread — there is no API key to paste, no
+        credit card at the door, and no separate subscription for each model.
+      </p>
+
+      <a
+        href="/miniforge/app/"
+        class="mt-7 inline-flex min-h-11 items-center rounded-xl bg-[#00ff41] px-5 text-sm font-bold text-[#0a0a0f] transition-colors hover:bg-[#22ff5e]"
+      >Open the bot catalog →</a>
+
+      <h2 class="mt-14 text-xl font-bold text-[#f8fafc] sm:text-2xl">Every model you already know</h2>
+      <p class="mt-3 text-sm leading-7 text-[#94a3b8]">
+        The point of a catalog is that you stop thinking about which vendor to buy from. A handful
+        of the bots people open most:
+      </p>
+      <ul class="mt-4 grid gap-2 sm:grid-cols-2">
+        {BOTS.map((bot) => (
+          <li class="rounded-xl border border-[#1e1e2e] bg-[#111118] px-4 py-3">
+            <span class="block text-sm font-semibold text-[#e2e8f0]">{bot.name}</span>
+            <span class="mt-0.5 block text-xs text-[#64748b]">{bot.note}</span>
+          </li>
+        ))}
+      </ul>
+      <p class="mt-4 text-sm leading-7 text-[#94a3b8]">
+        Beyond those there are translation bots, code reviewers, summarisers, roleplay bots and
+        image generators — the full list is browsable inside the app, and you can
+        <a href="/miniforge/app/" class="text-[#00ff41] hover:underline">create your own bot</a>
+        and keep it under My Apps.
+      </p>
+
+      <h2 class="mt-14 text-xl font-bold text-[#f8fafc] sm:text-2xl">Why it costs cents, not dollars</h2>
+      <p class="mt-3 text-sm leading-7 text-[#94a3b8]">
+        Most of these bots do not call the expensive closed APIs. They run on open models through
+        our own endpoint — DeepSeek above all — so a conversation costs cents instead of dollars
+        and the catalog runs without a per-token meter attached to your account. Big-model names
+        are still there when a job needs one; the default route is the cheap one, on purpose.
+        If you want the CLI and API alongside the chat, they are on the
+        <a href="/plans/" class="text-[#00ff41] hover:underline">plans page</a> — the free tier
+        needs no card.
+      </p>
+
+      <h2 class="mt-14 text-xl font-bold text-[#f8fafc] sm:text-2xl">Sign in with Google, start in seconds</h2>
+      <p class="mt-3 text-sm leading-7 text-[#94a3b8]">
+        There is no account form to fill in. Sign in with Google, land on the bot list, and pick
+        one. Your threads stay attached to that account, so switching devices does not lose them.
+        The app is built on <span class="text-[#e2e8f0]">Miniforge</span>, part of the same
+        Phantom-IDE stack that powers the rest of HaksterAI.
+      </p>
+
+      <h2 class="mt-14 text-xl font-bold text-[#f8fafc] sm:text-2xl">Frequently asked</h2>
+      <div class="mt-4 space-y-3">
+        <details class="rounded-xl border border-[#1e1e2e] bg-[#111118] px-4 py-3">
+          <summary class="cursor-pointer text-sm font-semibold text-[#e2e8f0]">Do I need an API key?</summary>
+          <p class="mt-2 text-sm leading-7 text-[#94a3b8]">No. Signing in with Google is the only step. Keys and provider billing stay on our side.</p>
+        </details>
+        <details class="rounded-xl border border-[#1e1e2e] bg-[#111118] px-4 py-3">
+          <summary class="cursor-pointer text-sm font-semibold text-[#e2e8f0]">Is it free?</summary>
+          <p class="mt-2 text-sm leading-7 text-[#94a3b8]">There is a free tier and you can open the catalog without paying. Paid plans add allowance and the CLI/API — see <a href="/plans/" class="text-[#00ff41] hover:underline">plans and pricing</a>.</p>
+        </details>
+        <details class="rounded-xl border border-[#1e1e2e] bg-[#111118] px-4 py-3">
+          <summary class="cursor-pointer text-sm font-semibold text-[#e2e8f0]">Can I build my own bot?</summary>
+          <p class="mt-2 text-sm leading-7 text-[#94a3b8]">Yes — “Create a bot” sits in the app nav next to Discover, and your bots appear under My Apps.</p>
+        </details>
+        <details class="rounded-xl border border-[#1e1e2e] bg-[#111118] px-4 py-3">
+          <summary class="cursor-pointer text-sm font-semibold text-[#e2e8f0]">What else is on HaksterAI?</summary>
+          <p class="mt-2 text-sm leading-7 text-[#94a3b8]">An agentic CLI and API for developers, a <a href="/marketplace/" class="text-[#00ff41] hover:underline">marketplace</a>, and a release feed you can follow by email on <a href="/build-notes/" class="text-[#00ff41] hover:underline">build notes</a>.</p>
+        </details>
+      </div>
+
+      <div class="mt-14 rounded-2xl border border-[#00ff41]/35 bg-[#00ff41]/[0.04] p-6">
+        <p class="text-sm font-semibold text-[#e2e8f0]">Ten thousand bots, one sign-in.</p>
+        <p class="mt-1 text-sm leading-7 text-[#94a3b8]">Open the catalog and start a conversation — no card, no key.</p>
+        <a
+          href="/miniforge/app/"
+          class="mt-4 inline-flex min-h-11 items-center rounded-xl bg-[#00ff41] px-5 text-sm font-bold text-[#0a0a0f] transition-colors hover:bg-[#22ff5e]"
+        >Open HaksterAI-Bots →</a>
+      </div>
+    </div>
+  </main>
+</Layout>
