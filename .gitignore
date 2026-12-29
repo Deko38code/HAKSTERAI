@@ -7,6 +7,11 @@ dist/
 dist-next/
 .astro/
 
+# Timestamped local backups of site sources and builds (kept on disk, never committed)
+/build.astro.agent-*
+/build.astro.prerevert-*
+/dist.preview-agent-*/
+
 # Environment & secrets
 .env
 server/.env
