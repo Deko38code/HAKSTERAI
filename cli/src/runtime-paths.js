@@ -61,7 +61,20 @@ function findOnPath(bin, env = process.env) {
  * first. Read-only: nothing here installs, moves or edits anything.
  */
 function wellKnownBun(env = process.env, platform = process.platform) {
-  if (platform !== 'win32') return [];
+  if (platform !== 'win32') {
+    // bun.sh/install.sh — the official Unix installer — writes the real binary
+    // to ~/.bun/bin. A non-login shell, or a PATH that puts a broken npm stub
+    // first (as on this Dell: ~/.npm-global/bin/bun is a 450-byte postinstall
+    // stub), hides it, and findSupportedBun would then have nothing usable to
+    // fall back to. Checked directly, most likely first. Read-only like the
+    // Windows list: nothing is installed, moved or edited here.
+    const unixHome = String((env && (env.HAKSTER_HOME || env.HOME)) || '').trim();
+    // No home in the environment means the caller is asking "with exactly this
+    // env, where would Bun be?" — answering from the real home would make that
+    // unanswerable, so nothing is guessed (see installer-plug-and-play tests).
+    if (!unixHome) return [];
+    return names('bun', platform).map((n) => path.join(unixHome, '.bun', 'bin', n));
+  }
   const home = homeDir();
   const localAppData = env.LOCALAPPDATA || path.join(home, 'AppData', 'Local');
   const appData = env.APPDATA || path.join(home, 'AppData', 'Roaming');
