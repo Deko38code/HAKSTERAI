@@ -241,6 +241,32 @@ function archiveOverflow(section, entries) {
   } catch { return 0; } // an archive failure must never block the bank write
 }
 
+// Raw-store overflow archive: the same guard for raw_memories.json, whose FIFO
+// eviction shifted entries into nothing. Content-keyed on id (falling back to
+// the observation), so a repeated eviction never duplicates an entry.
+function archiveRawOverflow(entries) {
+  if (!entries || entries.length === 0) return 0;
+  const dir = path.join(HAKSTER_DIR, 'memories', 'raw-overflow');
+  try {
+    ensureDir(dir);
+    const file = path.join(dir, 'raw-memories.json');
+    let kept = readJson(file, []);
+    if (!Array.isArray(kept)) kept = [];
+    const keyOf = (e) => String((e && e.id) || (e && e.observation) || '').trim().slice(0, 200);
+    const seen = new Set(kept.map(keyOf));
+    let added = 0;
+    for (const e of entries) {
+      const key = keyOf(e);
+      if (!key || seen.has(key)) continue;
+      seen.add(key);
+      kept.push({ ...e, archivedAt: new Date().toISOString() });
+      added++;
+    }
+    if (added > 0) writeJson(file, kept);
+    return added;
+  } catch { return 0; } // never block the store write on an archive failure
+}
+
 function persistBank(cwd, section, newEntries, opts = {}) {
   if (!newEntries || newEntries.length === 0) return readBank(cwd, section).length;
   ensureDir(path.join(HAKSTER_DIR, 'memories', 'banks'));
@@ -703,9 +729,11 @@ function addRawMemory(entry, cwd) {
     confidence: entry.confidence
   });
 
-  // FIFO eviction if over limit
-  while (memories.length > RAW_MEMORY_LIMIT) {
-    memories.shift();
+  // FIFO eviction if over limit — displaced entries are archived, not dropped
+  if (memories.length > RAW_MEMORY_LIMIT) {
+    const overflow = memories.length - RAW_MEMORY_LIMIT;
+    archiveRawOverflow(memories.slice(0, overflow));
+    memories.splice(0, overflow);
   }
 
   writeJson(rawMemoriesPath, memories);
@@ -1264,6 +1292,8 @@ module.exports = {
   bankPath,
   SKILLS_DIR,
   BANK_CAP,
+  RAW_MEMORY_LIMIT,
+  archiveRawOverflow,
   MEMORY_SECTIONS,
   // The same home resolution this module uses, so a peer/standby bank reader
   // counts exactly the dir the CLI counts (§53).

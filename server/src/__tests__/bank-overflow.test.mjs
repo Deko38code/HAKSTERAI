@@ -99,3 +99,73 @@ test('a bank under the cap never touches the archive', () => {
   assert.equal(readJson(BANK_FILE).length, 51);
   assert.equal(fs.existsSync(OVERFLOW_FILE), false, 'no archive created when nothing is evicted');
 });
+
+// --- raw store (raw_memories.json) has the same guard as the banks ---------
+
+const RAW_FILE = path.join(HOME, '.hakster', 'memories', 'raw_memories.json');
+const RAW_OVERFLOW = path.join(HOME, '.hakster', 'memories', 'raw-overflow', 'raw-memories.json');
+
+function seedRaw(count, round = 'r') {
+  fs.mkdirSync(path.dirname(RAW_FILE), { recursive: true });
+  const seeded = [];
+  for (let i = 0; i < count; i++) {
+    seeded.push({
+      id: `raw-${round}-${i}`,
+      timestamp: new Date(Date.now() - (count - i) * 1000).toISOString(),
+      turn: i,
+      phase: 'THINK',
+      tags: ['seed'],
+      observation: `raw observation ${round}${i} distinctive marker${round}${i}`,
+      type: 'fact',
+      confidence: 0.5,
+    });
+  }
+  fs.writeFileSync(RAW_FILE, JSON.stringify(seeded));
+}
+
+// addRawMemory merges anything whose tag Jaccard clears 0.5 OR whose bigram
+// similarity clears 0.6 — so each fixture gets a distinct tag and a
+// high-entropy observation. Ids only differ by one digit, which would otherwise
+// look like a duplicate of the previous fixture.
+function uniqWord(seed) {
+  let h = 2166136261;
+  for (const ch of seed) { h ^= ch.charCodeAt(0); h = Math.imul(h, 16777619); }
+  return (h >>> 0).toString(36) + (Math.imul(h, 2654435761) >>> 0).toString(36);
+}
+const rawEntry = (id) => ({
+  id,
+  timestamp: new Date().toISOString(),
+  turn: 1,
+  phase: 'ACT',
+  tags: [`fresh-${id}`],
+  observation: `n ${uniqWord(id)}`,
+  type: 'fact',
+  confidence: 0.7,
+});
+
+test('raw store eviction archives the displaced entry, not the void', () => {
+  seedRaw(al.RAW_MEMORY_LIMIT);
+  assert.equal(al.addRawMemory(rawEntry('raw-new-1'), null), true);
+  assert.equal(readJson(RAW_FILE).length, al.RAW_MEMORY_LIMIT, 'raw store holds at its limit');
+  const arch = readJson(RAW_OVERFLOW);
+  assert.equal(arch.length, 1, 'exactly the evicted entry archived');
+  assert.equal(arch[0].id, 'raw-r-0', 'the oldest entry is the archived one');
+  assert.equal(typeof arch[0].archivedAt, 'string', 'archive timestamp recorded');
+});
+
+test('raw archive is id-keyed, so repeated evictions never duplicate', () => {
+  assert.equal(al.addRawMemory(rawEntry('raw-new-2'), null), true);
+  assert.equal(al.addRawMemory(rawEntry('raw-new-3'), null), true);
+  const arch = readJson(RAW_OVERFLOW);
+  assert.equal(arch.length, 3, 'each eviction adds exactly one entry');
+  const ids = arch.map((e) => e.id);
+  assert.equal(new Set(ids).size, ids.length, 'no duplicate ids in the archive');
+});
+
+test('a raw store under the limit never touches its archive', () => {
+  fs.rmSync(RAW_OVERFLOW, { force: true });
+  seedRaw(10);
+  al.addRawMemory(rawEntry('raw-small'), null);
+  assert.equal(readJson(RAW_FILE).length, 11);
+  assert.equal(fs.existsSync(RAW_OVERFLOW), false, 'no raw archive when nothing is evicted');
+});
