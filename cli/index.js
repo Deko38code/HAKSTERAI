@@ -2370,6 +2370,19 @@ program
                 showTodo({ status: 'blocked', message: evt.message || 'Loop detected' });
                 process.stdout.write(`\n${C.yellow}  ⚠ ${evt.message || 'Loop detected'}${C.reset}\n`);
               }
+              else if (evt.type === 'tool_nudge' || evt.type === 'shell_nudge') {
+                // A long quiet tool (build, install, rsync) is work in progress,
+                // not a hang. Put its clock where the operator is already
+                // looking — the spinner line — so the turn never reads as dead
+                // (owner, 2026-12-29: "still timed out our cli"). Both lanes
+                // arrive here: tool_nudge from claude-cli, shell_nudge from the
+                // in-process exec_shell.
+                const nudgeNote = String(evt.note || `${evt.tool_name || 'tool'} still running ${evt.elapsed || ''}`).trim();
+                setSpinnerActivity(nudgeNote.slice(0, 110));
+                showTodo({ status: 'active', activeTool: evt.tool_name || 'tool', message: nudgeNote });
+                // No spinner (piped output, non-TTY): the nudge IS the heartbeat.
+                if (!useSpinner) process.stdout.write(`\n${C.gray}  ↻ ${nudgeNote}${C.reset}\n`);
+              }
               else if (evt.type === 'loop_nudge') {
                 showTodo({ status: 'active', activeTool: 'loop guard', message: evt.message || 'Loop nudge' });
                 startSpinner('REFLECT', evt.message || 'loop guard nudging the agent forward');

@@ -136,6 +136,49 @@ function moveCursor(row, col, write = (s) => process.stdout.write(s)) {
 }
 
 /**
+ * Remember where the caret was, and put it back afterwards.
+ *
+ * Aiming a kitty placement is the only way to say which cells a picture covers,
+ * so the image path has to move the terminal cursor. The terminal cursor is also
+ * this app's caret: every frame the renderer parks it on the composer's insertion
+ * point. A placement that moves it and never puts it back leaves the caret on the
+ * picture instead of on the input line, and because the re-place runs after every
+ * frame the caret is dragged there again as soon as anything repaints — the owner
+ * saw that as a cursor that jumped around while typing and only settled when a
+ * keypress forced a fresh frame (2026-12-29: "when i type sometime in cli it
+ * glitches the cursor tweaks til i hit buttons or esc").
+ *
+ * DECSC/DECRC are the oldest save/restore pair in the book and every terminal that
+ * speaks the graphics protocol speaks them, so this costs four bytes per draw and
+ * depends on nothing.
+ */
+function saveCursor(write = (s) => process.stdout.write(s)) {
+  write('\x1b7');
+}
+
+/** Put the cursor back where saveCursor found it. */
+function restoreCursor(write = (s) => process.stdout.write(s)) {
+  write('\x1b8');
+}
+
+/**
+ * Run a raw drawing sequence with the caret left exactly where it was found.
+ *
+ * Every caller that aims the cursor at a cell — the splash hero, the live image
+ * viewer — goes through here, so "moved the cursor and forgot to put it back"
+ * cannot come back one component at a time. The restore runs in `finally`: a
+ * failed placement must not strand the caret on a cell either.
+ */
+function withSavedCursor(fn, write = (s) => process.stdout.write(s)) {
+  saveCursor(write);
+  try {
+    return fn(write);
+  } finally {
+    restoreCursor(write);
+  }
+}
+
+/**
  * Re-place an already-transmitted image at the cursor without sending the data
  * again. Repaints erase images from the cells they covered, so a live UI
  * re-places after each frame; this keeps that cheap (two short sequences).
@@ -162,6 +205,9 @@ module.exports = {
   deleteImage,
   deleteAll,
   moveCursor,
+  saveCursor,
+  restoreCursor,
+  withSavedCursor,
   placeById,
   deletePlacement,
 };

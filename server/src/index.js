@@ -16,6 +16,7 @@ const providerInstances = require('./providerInstances');
 const clientDesk = require('./clientDesk');
 const crashDiagnostics = require('./crashDiagnostics');
 const crashCatcher = require('./crashCatcher');
+const seoScore = require('./seoScore');
 
 
 const express = require('express');
@@ -50,6 +51,10 @@ const activeAgentRuns = new Map(); // key -> { userId, startedAt }
 // The entry holds the run's own abort switch; killing it stops the turn at the
 // next stream chunk, which closes the model child (providers.js kills the group).
 const agentRunKills = new Map(); // runId -> { userId, kill }
+// When the run last put REAL output on the wire (not a heartbeat). The CLI asks
+// this before abandoning a quiet turn, so "I heard nothing" can be told apart
+// from "the work is gone". Counts and timestamps only, never content.
+const agentRunProgress = new Map(); // runId -> { startedAt, lastDataAt }
 function runtimeHealth() {
   let loop = null;
   if (_loopDelay && _loopDelay.count) {
@@ -4117,6 +4122,19 @@ app.get('/api/admin/version-seen', requireOwner, (_req, res) => {
   }
 });
 
+// Public SEO score feed for the footer badge. Same contract as Junkalot's
+// /api/seo-score: score, page count and issue counts only — nothing per-page,
+// nothing that points at admin. The audit itself is cached for five minutes in
+// seoScore.js, so the footer costs one tiny request.
+app.get('/api/seo-score', async (_req, res) => {
+  try {
+    res.set('cache-control', 'public, max-age=60, stale-while-revalidate=240');
+    res.json(await seoScore.getSeoScore());
+  } catch (e) {
+    res.status(200).json({ ok: false, score: 0, pages: 0, errors: 0, warnings: 0, checkedAt: '', ageSeconds: -1, detail: e.message });
+  }
+});
+
 app.get('/api/health', (_req, res) => {
 
 
@@ -7491,12 +7509,57 @@ app.post('/api/agent/kill', requireSignedIn, (req, res) => {
   res.json({ ok: true, killed });
 });
 
+// Is the run I am watching still alive?
+//
+// Owner, 2026-12-29: "cli says no output from server for 5 min run abandoned".
+// The client was guessing: its silence window (5 min) was shorter than the
+// server's own idle rule (10 min), so a turn that was working was cut off by
+// the end that knew least about it. Rather than lengthening a guess, the client
+// now asks. This answers for the account that opened the run and nobody else —
+// an unknown id, a finished run and another account's run are all just "not
+// your live run", which is the only thing a caller may learn.
+app.get('/api/agent/run/status', requireSignedIn, (req, res) => {
+  const runId = String((req.query && req.query.runId) || '').slice(0, 80);
+  if (!runId) return res.status(400).json({ ok: false, error: 'runId required' });
+  const me = String((req.user && req.user.id) || '');
+  const own = agentRunKills.get(runId);
+  if (!own || (own.userId && String(own.userId) !== me)) {
+    return res.json({ ok: true, alive: false });
+  }
+  const prog = agentRunProgress.get(runId) || null;
+  const now = Date.now();
+  res.set('Cache-Control', 'no-store');
+  res.json({
+    ok: true,
+    alive: true,
+    startedAt: prog ? prog.startedAt : null,
+    lastDataAt: prog ? prog.lastDataAt : null,
+    // How long the SERVER has had nothing to say. A client whose own silence is
+    // far longer than this is not talking to this run any more — the socket
+    // died, the work did not.
+    silentMs: prog ? Math.max(0, now - prog.lastDataAt) : null,
+  });
+});
+
 app.post('/api/agent/run', requireSignedIn, requireCliEntitlement, async (req, res) => {
   const { messages, sessionId, cwd, thinking: thinkingParam, approvalMode, fastMode = false, lowToken = false, maxTurns: requestedMaxTurns, clientMachine } = req.body;
   // Abort flag, declared here rather than further down so the run's kill handle
   // (and the exit-time POST /api/agent/kill below) can flip it the moment it is
   // registered — a client that quits the CLI must never wait for a chunk.
   let aborted = false;
+  // Liveness evidence for GET /api/agent/run/status. A heartbeat proves the
+  // socket is warm, not that the turn is moving, so it is excluded: the useful
+  // signal is when this run last said something real. The wrapper delegates to
+  // whatever res.write already was, so the compression middleware's own write
+  // path is preserved untouched (and it passes SSE straight through anyway).
+  const runProgress = { startedAt: Date.now(), lastDataAt: Date.now() };
+  const writeRaw = res.write.bind(res);
+  res.write = (chunk, ...rest) => {
+    if (!(typeof chunk === 'string' && chunk.startsWith(':heartbeat'))) {
+      runProgress.lastDataAt = Date.now();
+    }
+    return writeRaw(chunk, ...rest);
+  };
   // Live-run registry (counts only, for /api/health): a run is in flight from
   // here until its response closes, whichever way it ends.
   const activeKey = `run-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
@@ -7508,6 +7571,21 @@ app.post('/api/agent/run', requireSignedIn, requireCliEntitlement, async (req, r
   // the server itself died with the run still going.
   try {
     crashCatcher.runStarted(activeKey, req.user && req.user.id, { cwd, clientMachine });
+    // Mirror phase transitions onto disk (2026-12-29). `runPhase` was exported
+    // but never called, so every run sat at "starting" until it ended and a
+    // report could never say what the run was actually doing when the box went
+    // quiet. Wrapping res.write keeps that to one choke point instead of ten
+    // scattered call sites, and costs one indexOf on each chunk.
+    const writeWithPhase = res.write;
+    res.write = (chunk, ...rest) => {
+      if (typeof chunk === 'string' && chunk.indexOf('"type":"phase"') !== -1) {
+        try {
+          const ev = JSON.parse(chunk.slice(chunk.indexOf('{')));
+          if (ev && ev.type === 'phase' && ev.phase) crashCatcher.runPhase(activeKey, ev.phase);
+        } catch { /* never break a chunk */ }
+      }
+      return writeWithPhase.call(res, chunk, ...rest);
+    };
     res.on('close', () => { try { crashCatcher.runFinished(activeKey, 'closed'); } catch {} });
   } catch { /* diagnostics never break a run */ }
   res.on('close', () => { activeAgentRuns.delete(activeKey); });
@@ -7522,6 +7600,7 @@ app.post('/api/agent/run', requireSignedIn, requireCliEntitlement, async (req, r
     // only flips this run's own abort flag — the turn loop stops at the next
     // chunk and that closes the model child, so nothing else on the box moves.
     agentRunKills.set(runId, { userId: (req.user && req.user.id) || null, kill: () => { aborted = true; } });
+    agentRunProgress.set(runId, runProgress);
     if (agentSteerRuns.size > 200) {
       const oldest = [...agentSteerRuns.entries()].sort((a, b) => a[1].at - b[1].at)[0];
       if (oldest && oldest[0] !== runId) agentSteerRuns.delete(oldest[0]);
@@ -7529,6 +7608,7 @@ app.post('/api/agent/run', requireSignedIn, requireCliEntitlement, async (req, r
     res.on('close', () => {
       if (agentSteerRuns.has(runId)) agentSteerRuns.delete(runId);
       if (agentRunKills.has(runId)) agentRunKills.delete(runId);
+      if (agentRunProgress.has(runId)) agentRunProgress.delete(runId);
     });
     // Nothing typed is ever dropped. The turn loop drains this inbox before
     // each model call, but a run that answers in a single turn ends before
@@ -7761,23 +7841,87 @@ app.post('/api/agent/run', requireSignedIn, requireCliEntitlement, async (req, r
     return text.replace(/[?!.]+$/g, '').trim();
   }
 
+  // Owner, 2026-12-29: "every time i say logo it starts generating pollination
+  // image ... only need it making images logos is when need, not just when logo
+  // is typed". The old test listed `logo` in BOTH the verb list and the noun
+  // list, so ANY sentence carrying the word — "the logo looks great", "fix the
+  // logo", even a bare "logo" — satisfied both sides and forced a generation.
+  // A noun is not a request. This lane now fires only on an explicit
+  // create/transform imperative aimed at an image artifact, and never on a
+  // remark about art that already exists; anything else falls through to the
+  // normal agent loop, which still has generate_image available when it decides
+  // the operator actually wants a picture.
   function getLastUserImageIntent() {
     const last = [...messages].reverse().find(m => m.role === 'user');
     if (!last) return null;
     const text = getMessageText(last.content).trim();
+    if (!text) return null;
     const lower = text.toLowerCase();
-    const isImageIntent = /\b(generate|create|make|draw|design|logo|image|picture|photo|avatar|icon|banner|cover|illustration|graphic|mockup|edit|enhance|upscale|restyle|improve)\b/.test(lower)
-      && /\b(image|logo|picture|photo|avatar|icon|banner|cover|illustration|graphic|mockup|visual|art|design|draw|enhance|upscale|restyle)\b/.test(lower);
-    if (!isImageIntent) return null;
     const blocks = Array.isArray(last.content) ? last.content.filter(p => p?.type === 'image_url') : [];
-    const operation = /\b(enhance|upscale|improve|sharpen|restore)\b/.test(lower)
+    const hasImage = blocks.length > 0;
+
+    // An explicit "don't" beats every positive signal.
+    if (/\b(?:don'?t|do not|no need to|stop|quit)\s+(?:generating|generate|creating|create|making|make|drawing|draw|rendering|render)\b/.test(lower)) return null;
+    if (/\b(?:no|not|without)\s+(?:an?\s+)?(?:new\s+)?(?:image|picture|logo|artwork)\b/.test(lower)) return null;
+
+    // Strip filenames, paths and code tokens first: "logo-v4.png", "cli/logo.js"
+    // and "src/app/icon.tsx" are files, not requests to draw something.
+    const text_ = lower
+      .replace(/`[^`]*`/g, ' ')
+      .replace(/\S*\.(?:png|jpe?g|svg|webp|gif|ico|avif|bmp|tiff?)\b/g, ' ')
+      .replace(/\b[\w.-]+\.(?:js|mjs|cjs|ts|tsx|jsx|json|css|scss|html|md|py|sh|ya?ml)\b/g, ' ')
+      .replace(/\S*\/\S*/g, ' ');
+
+    // "image" has heavy technical meanings (docker/disk/VM images) that are not artwork.
+    if (/\b(?:docker|container|disk|iso|ami|vm|virtual ?machine|snapshot|mount|kernel)\b/.test(text_)) return null;
+
+    // "draw"/"sketch"/"paint"/"illustrate" are unambiguous art verbs, so their
+    // object needs no artifact noun — "draw a dragon" is a picture even when the
+    // word "image" never appears. Code-drawing ("draw the border with css") is not.
+    const CODE_CONTEXT = /\b(?:css|html|svg|canvas|div|tailwind|padding|margin|border|radius|flexbox?|grid|jsx?|tsx?|regex)\b/;
+    const drawsArt = /\b(?:draw|sketch|paint|illustrate)\b/.test(text_) && !CODE_CONTEXT.test(text_);
+
+    const ARTIFACT = '(?:images?|pictures?|photos?|avatars?|icons?|banners?|covers?|illustrations?|graphics?|mock-?ups?|wallpapers?|posters?|thumbnails?|favicons?|sprites?|logos?|brand marks?|og images?)';
+    const ART = '\\b' + ARTIFACT + '\\b';
+    if (!new RegExp(ART).test(text_) && !drawsArt) return null;
+
+    // Verbs that mean "produce new artwork".
+    const GEN_VERB = /\b(?:generate|regenerate|re-generate|create|recreate|draw|redraw|render|paint|sketch|design|produce|compose|mock ?up|come up with|spin up|whip up|make)\b/;
+    // Verbs that change artwork that already exists.
+    const TRANSFORM_VERB = /\b(?:edit|restyle|recolou?r|enhance|upscale|sharpen|restore|retouch|clean up|remove (?:the )?background|background removal|replace (?:the )?background)\b/;
+    // "a logo", "an icon", "me a banner" — the artifact is what is being asked for.
+    const indefiniteObj = new RegExp('\\b(?:an?|one|some|new|another|me\\s+an?)\\s+(?:[a-z0-9-]+\\s+){0,3}' + ARTIFACT + '\\b');
+    // "the logo", "this image", "my banner" — the artifact already exists, so a
+    // plain verb aimed at it is a change to code/CSS, not a generation.
+    const definiteObj = new RegExp('\\b(?:the|this|that|these|those|my|our|your|his|her|their|its)\\s+(?:[a-z0-9-]+\\s+){0,2}' + ARTIFACT + '\\b');
+
+    const indefinite = indefiniteObj.test(text_);
+    const definite = definiteObj.test(text_);
+    const genVerb = GEN_VERB.test(text_);
+    const transformVerb = TRANSFORM_VERB.test(text_);
+
+
+    // "generate/create/draw a logo" fires. "make the logo bigger" does not: the
+    // artifact already exists and is introduced by a definite article.
+    const asksForNew = (genVerb && (!definite || indefinite)) || drawsArt;
+    // "a logo for my app" / "i need an icon" — a request with no verb in front.
+    // A message that merely states the art exists ("we have a logo", "the page
+    // shows an icon") is not a request, so state verbs veto this lane.
+    const STATE_VERB = /\b(?:have|has|had|got|is|are|was|were|uses?|using|contains?|shows?|displays?|includes?|already|existing|looks?|appears?|seems?)\b/;
+    const bareRequest = indefinite && !genVerb && !STATE_VERB.test(text_) && text.length <= 200;
+    // Transforms only make sense with an attached image or an explicit new artifact.
+    const transforms = transformVerb && (hasImage || indefinite);
+
+    if (!asksForNew && !bareRequest && !transforms) return null;
+
+    const operation = /\b(?:enhance|upscale|sharpen|restore|retouch|improve|clean up)\b/.test(text_)
       ? 'enhance'
-      : /\b(edit|restyle|change|modify|remove|replace)\b/.test(lower)
+      : (transformVerb && (hasImage || /\b(?:edit|restyle|recolou?r|remove|replace|change|modify)\b/.test(text_)))
         ? 'edit'
-        : /\blogo\b/.test(lower)
+        : /\blogos?\b/.test(text_)
           ? 'logo'
           : 'generate';
-    return { text: text || 'Create a top-grade HD image.', imageBlocks: blocks, operation };
+    return { text, imageBlocks: blocks, operation };
   }
 
   async function runDirectImageIntent(intent) {
@@ -7789,17 +7933,40 @@ app.post('/api/agent/run', requireSignedIn, requireCliEntitlement, async (req, r
     if (intent.imageBlocks.length > 0) {
       imageUrl = intent.imageBlocks[0].image_url?.url || intent.imageBlocks[0].url || null;
     }
-    const result = await generateImage({
-      provider: 'pollinations',
-      model: 'zimage',
-      prompt: intent.text || 'Create a top-grade HD image.',
-      size: '1024x1024',
-      quality: 'hd',
-      n: 1,
-      imageUrl,
-      operation: intent.operation,
-      enhance: intent.operation === 'enhance',
+    // Bounded: the free lane can space a call 46 s and the fetch itself carries
+    // an 85 s timeout, which together outlive the edge proxy's ~100 s budget and
+    // left the CLI sitting on a stream that never closed (owner: "it gets stuck
+    // and i have to stop it"). 95 s is the wall; past that the run reports the
+    // wait as an error instead of hanging.
+    const DIRECT_IMAGE_BUDGET_MS = 95000;
+    let budgetTimer = null;
+    const budget = new Promise((_, reject) => {
+      budgetTimer = setTimeout(() => {
+        const e = new Error(`Image generation did not return within ${Math.round(DIRECT_IMAGE_BUDGET_MS / 1000)} s (image lane busy). Nothing was saved — ask again and it will retry.`);
+        e.imageBudget = true;
+        reject(e);
+      }, DIRECT_IMAGE_BUDGET_MS);
+      if (typeof budgetTimer.unref === 'function') budgetTimer.unref();
     });
+    let result;
+    try {
+      result = await Promise.race([
+        generateImage({
+          provider: 'pollinations',
+          model: 'zimage',
+          prompt: intent.text || 'Create a top-grade HD image.',
+          size: '1024x1024',
+          quality: 'hd',
+          n: 1,
+          imageUrl,
+          operation: intent.operation,
+          enhance: intent.operation === 'enhance',
+        }),
+        budget,
+      ]);
+    } finally {
+      if (budgetTimer) clearTimeout(budgetTimer);
+    }
     const urls = [];
     for (const img of result.images || []) {
       const id = crypto.randomUUID ? crypto.randomUUID() : Date.now().toString(36) + Math.random().toString(36).slice(2);
@@ -8132,6 +8299,50 @@ app.post('/api/agent/run', requireSignedIn, requireCliEntitlement, async (req, r
         req.on('aborted', reapOnClientGone);
 
         let toolCount = 0;
+        /* ── Tool-silence beacon ──────────────────────────────────────────
+         * `claude -p` runs its own tools, so a long quiet Bash (a build, an
+         * install, an rsync) emits NOTHING between its tool_use frame and the
+         * tool_result that closes it. The TUI showed a frozen card for the
+         * whole command, which reads exactly like a hung run — and the run's
+         * own 10-minute silence rule cannot tell "busy tool" from "dead child"
+         * either. This stamps that gap with a `tool_nudge` every
+         * HAKSTER_SHELL_NUDGE_MS: elapsed time plus which tool, so a silent
+         * tool is visibly still working (owner, 2026-12-29: "still timed out").
+         * A nudge is evidence of life, so it re-arms the idle clock — never the
+         * 45-minute ceiling, which still bounds a genuinely wedged child.
+         */
+        const TOOL_NUDGE_MS = (() => {
+          const v = Number(process.env.HAKSTER_SHELL_NUDGE_MS);
+          return Number.isFinite(v) && v > 0 ? Math.min(Math.max(Math.round(v), 1000), 120000) : 15000;
+        })();
+        const openTools = new Map();   // tool_use id -> { name, startedAt }
+        let toolNudgeTimer = null;
+        const nudgeClock = (ms) => `${Math.floor(ms / 60000)}:${String(Math.floor((ms % 60000) / 1000)).padStart(2, '0')}`;
+        const stopToolNudges = () => { if (toolNudgeTimer) { clearInterval(toolNudgeTimer); toolNudgeTimer = null; } };
+        // The response can close before the child does; a beacon writing to a
+        // dead socket is pointless, so it stops with the response.
+        try { res.on('close', stopToolNudges); } catch { /* no emitter: nothing to hook */ }
+        const armToolNudges = () => {
+          if (toolNudgeTimer || openTools.size === 0) return;
+          toolNudgeTimer = setInterval(() => {
+            if (openTools.size === 0) { stopToolNudges(); return; }
+            const entry = openTools.entries().next().value;
+            const id = entry[0], t = entry[1];
+            const elapsedMs = Date.now() - t.startedAt;
+            try {
+              res.write(`data: ${JSON.stringify({
+                type: 'tool_nudge',
+                tool_call_id: id,
+                tool_name: t.name,
+                elapsed_ms: elapsedMs,
+                elapsed: nudgeClock(elapsedMs),
+                note: `${t.name} still running ${nudgeClock(elapsedMs)} — no output from the tool yet; it has not been killed`,
+              })}\n\n`);
+            } catch { stopToolNudges(); return; }
+            bumpIdle();   // the tool is running, so the turn is alive
+          }, TOOL_NUDGE_MS);
+          if (toolNudgeTimer.unref) { try { toolNudgeTimer.unref(); } catch { /* already gone */ } }
+        };
         let finalText = '';
         let realModel = null;   // the actual model claude-cli reports back (e.g. "claude-sonnet-5")
         let costUsd = 0;
@@ -8225,6 +8436,8 @@ app.post('/api/agent/run', requireSignedIn, requireCliEntitlement, async (req, r
                   // The id pairs this call with its result, so the card settles
                   // in place instead of by "last unanswered" guesswork.
                   res.write(`data: ${JSON.stringify({ type: 'tool_call_start', tool_call_id: block.id, tool_name: block.name, tool_args: block.input })}\n\n`);
+                  openTools.set(block.id, { name: block.name || 'tool', startedAt: Date.now() });
+                  armToolNudges();
                 }
               }
               closeThinking();
@@ -8233,6 +8446,8 @@ app.post('/api/agent/run', requireSignedIn, requireCliEntitlement, async (req, r
                 if (block.type === 'tool_result') {
                   const resultText = typeof block.content === 'string' ? block.content : JSON.stringify(block.content);
                   res.write(`data: ${JSON.stringify({ type: 'tool_result', tool_call_id: block.tool_use_id, result: (resultText || '').slice(0, 4000) })}\n\n`);
+                  openTools.delete(block.tool_use_id);
+                  if (openTools.size === 0) stopToolNudges();
                 }
               }
             } else if (evt.type === 'result') {
@@ -8257,12 +8472,13 @@ app.post('/api/agent/run', requireSignedIn, requireCliEntitlement, async (req, r
           if (sysPromptFile) { try { fs.unlinkSync(sysPromptFile); } catch { /* already gone */ } }
           if (leanMcpFile) { try { fs.unlinkSync(leanMcpFile); } catch { /* already gone */ } }
         };
-        child.on('error', (err) => { if (!settled) { settled = true; clearTimeout(idleTimer); clearTimeout(hardTimer); cleanupSysPromptFile(); reject(err); } });
+        child.on('error', (err) => { if (!settled) { settled = true; clearTimeout(idleTimer); clearTimeout(hardTimer); stopToolNudges(); cleanupSysPromptFile(); reject(err); } });
         child.on('close', (code) => {
           if (settled) return;
           settled = true;
           clearTimeout(idleTimer);
           clearTimeout(hardTimer);
+          stopToolNudges();
           cleanupSysPromptFile();
           if (timedOut) reject(new Error(`claude-cli ${timeoutReason || 'timed out'} (killed)`));
           // Any non-zero exit without an answer is a real failure; a turn is
@@ -8704,7 +8920,7 @@ ${dirListing}
         'For end-user machine diagnosis, call browser_detect first when browser context matters. If you cannot directly access the user machine, create a downloadable diagnostic or fix script with write_file, then tell the user to run it and paste the output.',
         'When creating downloads, write clear scripts/reports into the active cwd with descriptive names like diagnose-linux.sh, fix-network.sh, or machine-report.md.',
         'Do not only paste scripts when you can help run them. For safe diagnostics and checks, run the command or script with tools and report the result. For destructive, admin, network install, or privacy-sensitive actions, ask for confirmation first and then run it if approved.',
-        'For image, logo, edit, and enhance requests, call generate_image. If the user attached an image, use the attached image file path provided in the message with operation="edit" or operation="enhance". Prefer hd/top-grade output unless the user asks for fast/cheap.',
+        'For image, logo, edit, and enhance requests, call generate_image. If the user attached an image, use the attached image file path provided in the message with operation="edit" or operation="enhance". Prefer hd/top-grade output unless the user asks for fast/cheap. Call it ONLY when the user asks you to create or change an image: mentioning a logo or picture in passing — "the logo looks great", "fix the logo file", "why is the logo broken" — is not a request. Those are code or conversation, so answer or fix them without generating art.',
         'Dangerous/destructive commands still require confirmation; otherwise run safe read/status/test commands immediately.',
         'PENTEST: The operator works on authorized targets (bug bounty, CTFs, owned systems). When security tasks come up, run the requested security tools (nmap, nuclei, sqlmap, ffuf) and report the actual output.',
         'Do not repeat failed tool calls. If a command times out, switch to a smaller diagnostic.',
@@ -19297,6 +19513,10 @@ function startServer(delay = 2000) {
     console.log(`  ║  Providers: ${Object.keys(PROVIDERS).join(', ').padEnd(26)}║`);
     console.log(`  ║  FS Root: ${FS_ROOT.substring(0, 30).padEnd(34)}║`);
     console.log(`  ╚══════════════════════════════════════════╝\n`);
+
+    // Warm the public footer SEO score once the port is answering, and start its
+    // five-minute refresh clock. Bounded inside seoScore.js; never blocks boot.
+    try { seoScore.warm(); } catch { /* the endpoint falls back to measuring on demand */ }
 
     // Start background security scanner (5-min interval, notifies on persistent risks)
     startSecurityScanner(path.join(__dirname, '..'), CORS_ORIGINS, notifPush);

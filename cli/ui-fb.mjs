@@ -1098,6 +1098,20 @@ var require_kitty_graphics = __commonJS({
     function moveCursor3(row, col, write = (s) => process.stdout.write(s)) {
       write(`\x1B[${Math.max(1, row)};${Math.max(1, col)}H`);
     }
+    function saveCursor(write = (s) => process.stdout.write(s)) {
+      write("\x1B7");
+    }
+    function restoreCursor(write = (s) => process.stdout.write(s)) {
+      write("\x1B8");
+    }
+    function withSavedCursor3(fn, write = (s) => process.stdout.write(s)) {
+      saveCursor(write);
+      try {
+        return fn(write);
+      } finally {
+        restoreCursor(write);
+      }
+    }
     function placeById3({ id = LOGO_ID, placementId = 1, zIndex = -1, write = (s) => process.stdout.write(s) } = {}) {
       write(`\x1B_Ga=p,i=${id},p=${placementId},z=${zIndex},C=1,q=2\x1B\\`);
     }
@@ -1117,6 +1131,9 @@ var require_kitty_graphics = __commonJS({
       deleteImage: deleteImage3,
       deleteAll,
       moveCursor: moveCursor3,
+      saveCursor,
+      restoreCursor,
+      withSavedCursor: withSavedCursor3,
       placeById: placeById3,
       deletePlacement: deletePlacement3
     };
@@ -4481,17 +4498,10 @@ function LiveImageViewer({
     let placed = null;
     let onFrame = null;
     let disposed = false;
-    const withPaused = (fn) => {
-      try {
-        if (renderer2 && typeof renderer2.pause === "function") renderer2.pause();
-        return fn();
-      } finally {
-        try {
-          if (renderer2 && typeof renderer2.resume === "function") renderer2.resume();
-        } catch {
-        }
-      }
-    };
+    const drawAt = (at, body) => (0, import_kitty_graphics.withSavedCursor)((write) => {
+      (0, import_kitty_graphics.moveCursor)(at.row, at.col, write);
+      body(write);
+    });
     const spot = () => {
       const box = boxRef.current;
       if (!box) return null;
@@ -4523,23 +4533,16 @@ function LiveImageViewer({
         if (rows2 < 1) rows2 = 1;
         if (rows2 > h) rows2 = h;
       }
-      withPaused(() => {
-        const write = (s) => process.stdout.write(s);
-        (0, import_kitty_graphics.moveCursor)(at.row, at.col, write);
+      drawAt(at, (write) => {
         if (placed) (0, import_kitty_graphics.deletePlacement)({ placementId: 1, write });
         if (!placed) placed = (0, import_kitty_graphics.placeImage)({ file: state.file, cols, rows: rows2, zIndex: -1 });
         else (0, import_kitty_graphics.placeById)({ id: placed.id, placementId: 1, zIndex: -1, write });
       });
       if (!onFrame && placed && renderer2 && typeof renderer2.on === "function") {
         onFrame = () => {
-          if (placed) {
-            const at2 = spot();
-            if (at2) withPaused(() => {
-              const write = (s) => process.stdout.write(s);
-              (0, import_kitty_graphics.moveCursor)(at2.row, at2.col, write);
-              (0, import_kitty_graphics.placeById)({ id: placed.id, placementId: 1, zIndex: -1, write });
-            });
-          }
+          if (!placed) return;
+          const at2 = spot();
+          if (at2) drawAt(at2, (write) => (0, import_kitty_graphics.placeById)({ id: placed.id, placementId: 1, zIndex: -1, write }));
         };
         try {
           renderer2.on("frame", onFrame);
@@ -4558,7 +4561,7 @@ function LiveImageViewer({
         } catch {
         }
       }
-      if (placed) withPaused(() => (0, import_kitty_graphics.deleteImage)(placed.id));
+      if (placed) (0, import_kitty_graphics.withSavedCursor)((write) => (0, import_kitty_graphics.deleteImage)(placed.id, write));
     };
   }, [ready, state.file, w, h, renderer2]);
   const line = (text, fg) => /* @__PURE__ */ jsx11("box", { style: { width: w, flexShrink: 0 }, children: /* @__PURE__ */ jsx11("text", { fg, children: clip3(text, w) }) });
@@ -5757,26 +5760,16 @@ function DecodeSplash({ width = 80, height = 24, lines = [], onDone, stepMs = 55
     let row = 1;
     let col = 1;
     let onFrame = null;
-    const withPausedRenderer = (fn) => {
-      try {
-        if (renderer2 && typeof renderer2.pause === "function") renderer2.pause();
-        return fn();
-      } finally {
-        try {
-          if (renderer2 && typeof renderer2.resume === "function") renderer2.resume();
-        } catch {
-        }
-      }
-    };
     const placeAgain = () => {
       if (!placed) return;
-      const write = (s) => process.stdout.write(s);
-      (0, import_kitty_graphics2.moveCursor)(row, col, write);
-      (0, import_kitty_graphics2.deletePlacement)({ placementId: 1, write });
-      (0, import_kitty_graphics2.placeById)({ id: placed.id, placementId: 1, write });
+      (0, import_kitty_graphics2.withSavedCursor)((write) => {
+        (0, import_kitty_graphics2.moveCursor)(row, col, write);
+        (0, import_kitty_graphics2.deletePlacement)({ placementId: 1, write });
+        (0, import_kitty_graphics2.placeById)({ id: placed.id, placementId: 1, write });
+      });
     };
     const timer = setTimeout(() => {
-      withPausedRenderer(() => {
+      {
         let heroRows = Math.max(6, Math.floor(height * 0.94));
         let heroCols = Math.round(heroRows * 8 / 3);
         if (heroCols > width - 2) {
@@ -5785,10 +5778,12 @@ function DecodeSplash({ width = 80, height = 24, lines = [], onDone, stepMs = 55
         }
         row = Math.max(1, Math.floor((height - heroRows) / 2) + 1);
         col = Math.max(1, Math.floor((width - heroCols) / 2) + 1);
-        (0, import_kitty_graphics2.moveCursor)(row, col);
-        placed = (0, import_kitty_graphics2.placeImage)({ file: imageFile, cols: heroCols, rows: heroRows });
+        (0, import_kitty_graphics2.withSavedCursor)((heroWrite) => {
+          (0, import_kitty_graphics2.moveCursor)(row, col, heroWrite);
+          placed = (0, import_kitty_graphics2.placeImage)({ file: imageFile, cols: heroCols, rows: heroRows, write: heroWrite });
+        });
         if (!placed) setHeroFailed(true);
-      });
+      }
       if (placed && renderer2 && typeof renderer2.on === "function") {
         onFrame = () => placeAgain();
         try {
@@ -5806,7 +5801,7 @@ function DecodeSplash({ width = 80, height = 24, lines = [], onDone, stepMs = 55
         } catch {
         }
       }
-      if (placed) withPausedRenderer(() => (0, import_kitty_graphics2.deleteImage)(placed.id));
+      if (placed) (0, import_kitty_graphics2.withSavedCursor)((write) => (0, import_kitty_graphics2.deleteImage)(placed.id, write));
     };
   }, [graphics, renderer2, width, height, lines.length, imageFile]);
   return /* @__PURE__ */ jsxs16(
@@ -8294,7 +8289,7 @@ function trimMessages(list, max = MAX_MESSAGES) {
 
 // src/hooks/useAgentStream.js
 var DEFAULT_API2 = process.env.HAKSTER_API_URL || "http://localhost:3579";
-var DEFAULT_TIMEOUT_MS = Math.max(3e4, Number(process.env.HAKSTER_AGENT_TIMEOUT_MS) || 3e5);
+var DEFAULT_TIMEOUT_MS = Math.max(3e4, Number(process.env.HAKSTER_AGENT_TIMEOUT_MS) || 6e5);
 var HARD_TIMEOUT_MS = Math.max(
   DEFAULT_TIMEOUT_MS,
   Number(process.env.HAKSTER_AGENT_HARD_TIMEOUT_MS) || 27e5
@@ -8784,6 +8779,18 @@ function useAgentStream({
             patch(assistantId, (m) => withToolResult(m, evt.tool_call_id, result));
             break;
           }
+          case "tool_nudge": {
+            const note2 = String(evt.note || `${evt.tool_name || "tool"} still running ${evt.elapsed || ""}`).trim();
+            if (statusRef.current !== "error") setStatusBoth("thinking");
+            if (note2) pushActivity("sys", `\u21BB ${note2}`);
+            break;
+          }
+          case "shell_nudge": {
+            const note2 = String(evt.note || `${evt.tool_name || "command"} still running ${evt.elapsed || ""}`).trim();
+            if (statusRef.current !== "error") setStatusBoth("thinking");
+            if (note2) pushActivity("sys", `\u21BB ${note2}`);
+            break;
+          }
           case "needs_confirmation": {
             setStatusBoth("approval");
             pushActivity("confirm", `${evt.tool_name || "tool"} needs approval`);
@@ -8931,14 +8938,109 @@ function useAgentStream({
       const dispatchOnce = async (target, ctx) => {
         const runId = `run-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
         activeRunIdRef.current = runId;
+        let stopSent = false;
+        const stopRunOnServer = () => {
+          if (stopSent) return;
+          stopSent = true;
+          try {
+            fetch(`${api}/api/agent/kill`, {
+              method: "POST",
+              headers: {
+                "Content-Type": "application/json",
+                ...process.env.HAKSTER_API_KEY ? { "x-api-key": process.env.HAKSTER_API_KEY } : {}
+              },
+              body: JSON.stringify({ runId }),
+              keepalive: true
+            }).catch(() => {
+            });
+          } catch {
+          }
+        };
         const controller = new AbortController();
         abortRef.current = controller;
-        let idleTimer = setTimeout(() => controller.abort(), DEFAULT_TIMEOUT_MS);
-        const bumpIdle = () => {
-          clearTimeout(idleTimer);
-          idleTimer = setTimeout(() => controller.abort(), DEFAULT_TIMEOUT_MS);
+        let lastChunkAt = Date.now();
+        let idleTimer = null;
+        let probing = false;
+        let notedUnknown = false;
+        let notedWaiting = false;
+        let abandonReason = null;
+        const silentMinutes = () => Math.max(1, Math.round((Date.now() - lastChunkAt) / 6e4));
+        const onIdleExpired = async () => {
+          if (probing || userAbortRef.current) return;
+          if (Date.now() - lastChunkAt < DEFAULT_TIMEOUT_MS - 1e3) {
+            armIdle();
+            return;
+          }
+          probing = true;
+          let status2 = null;
+          let answered = false;
+          try {
+            const r = await fetch(`${api}/api/agent/run/status?runId=${encodeURIComponent(runId)}`, {
+              headers: { ...process.env.HAKSTER_API_KEY ? { "x-api-key": process.env.HAKSTER_API_KEY } : {} },
+              signal: AbortSignal.timeout(8e3)
+            });
+            answered = true;
+            status2 = r.ok ? await r.json().catch(() => null) : null;
+          } catch {
+            answered = false;
+            status2 = null;
+          }
+          probing = false;
+          if (userAbortRef.current) return;
+          if (status2 && status2.alive) {
+            if (status2.silentMs != null && status2.silentMs < 3e4) {
+              abandonReason = "the run is still going but its output stopped reaching this terminal \u2014 resend the turn to reconnect";
+              stopRunOnServer();
+              controller.abort();
+              return;
+            }
+            pushActivity("sys", `server still working \xB7 ${silentMinutes()} min without output`);
+            if (!notedWaiting) {
+              notedWaiting = true;
+              append({
+                id: nextId("sys"),
+                role: "system",
+                tone: "notice",
+                text: `still working \u2014 ${silentMinutes()} min without output, and the server confirms the run is alive, so the turn keeps going`
+              });
+            }
+            setStatusBoth("thinking");
+            armIdle();
+            return;
+          }
+          if (status2) {
+            abandonReason = "the server no longer has this run \u2014 it finished, was killed, or the server restarted";
+            stopRunOnServer();
+            controller.abort();
+            return;
+          }
+          if (answered) {
+            if (!notedUnknown) {
+              notedUnknown = true;
+              pushActivity("sys", "server is up but this build cannot report run liveness \u2014 waiting instead of abandoning");
+            }
+            setStatusBoth("thinking");
+            armIdle();
+            return;
+          }
+          abandonReason = `cannot reach ${api} \u2014 run abandoned after ${silentMinutes()} min without output`;
+          stopRunOnServer();
+          controller.abort();
         };
-        const hardTimer = setTimeout(() => controller.abort(), HARD_TIMEOUT_MS);
+        const armIdle = () => {
+          clearTimeout(idleTimer);
+          idleTimer = setTimeout(onIdleExpired, DEFAULT_TIMEOUT_MS);
+        };
+        const bumpIdle = () => {
+          lastChunkAt = Date.now();
+          armIdle();
+        };
+        armIdle();
+        const hardTimer = setTimeout(() => {
+          if (!abandonReason) abandonReason = `the run passed the ${Math.round(HARD_TIMEOUT_MS / 6e4)} min ceiling`;
+          stopRunOnServer();
+          controller.abort();
+        }, HARD_TIMEOUT_MS);
         try {
           const res = await fetch(`${api}/api/agent/run`, {
             method: "POST",
@@ -9028,8 +9130,12 @@ function useAgentStream({
             return {
               ok: false,
               aborted: true,
+              // Soft = the turn was let go because it stopped reaching this
+              // terminal, not because anything failed. The ladder colours that
+              // differently from a failure the server reported.
+              soft: !userAbortRef.current,
               ...ctx,
-              error: userAbortRef.current ? "run cancelled" : `no output from the server for ${Math.round(DEFAULT_TIMEOUT_MS / 6e4)} min \u2014 run abandoned`
+              error: userAbortRef.current ? "run cancelled" : abandonReason || `no output from the server for ${silentMinutes()} min \u2014 run abandoned`
             };
           }
           const transport = isTransportError(e);
@@ -9085,6 +9191,7 @@ function useAgentStream({
         }
       };
       let spoke = false;
+      let resumed = 0;
       for (let i = 0; i < attempts.length; i++) {
         const target = attempts[i];
         const res = await runAttempt(target);
@@ -9099,6 +9206,21 @@ function useAgentStream({
         const canHandoff = autoHandoff && !!next && !res.produced && !res.aborted && !terminalStatus(res.status);
         if (!canHandoff) {
           const msg = res.error || "request failed";
+          if (res.soft) {
+            setError(null);
+            setStatusBoth("idle");
+            append({ id: nextId("sys"), role: "system", tone: "warn", text: msg });
+            if (!spoke && !res.produced && resumed < 1) {
+              resumed += 1;
+              append({ id: nextId("sys"), role: "system", tone: "notice", text: "resending the same turn" });
+              pushActivity("sys", "resending the turn");
+              setStatusBoth("connecting");
+              i -= 1;
+              continue;
+            }
+            if (!spoke) drop(assistantId);
+            break;
+          }
           setError(msg);
           setStatusBoth("error");
           if (!spoke) drop(assistantId);

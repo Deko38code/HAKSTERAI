@@ -1,7 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import fs from 'node:fs';
 import { useRenderer } from '@opentui/react';
-import { deleteImage, deletePlacement, isSupported, moveCursor, placeById, placeImage, pngSize } from '../../../src/kitty-graphics.js';
+import { deleteImage, deletePlacement, isSupported, moveCursor, placeById, placeImage, pngSize, withSavedCursor } from '../../../src/kitty-graphics.js';
 import { materialize } from '../../../src/live-image.js';
 import { clip } from './LiveSidebar.jsx';
 
@@ -63,18 +63,24 @@ export default function LiveImageViewer({
     let placed = null;
     let onFrame = null;
     let disposed = false;
-    const withPaused = (fn) => {
-      try {
-        if (renderer && typeof renderer.pause === 'function') renderer.pause();
-        return fn();
-      } finally {
-        try {
-          if (renderer && typeof renderer.resume === 'function') renderer.resume();
-        } catch {
-          /* graphics must never break the session */
-        }
-      }
-    };
+    // Draw at a cell without stealing the caret.
+    //
+    // The terminal cursor is this app's caret: the renderer parks it on the
+    // composer's insertion point after every frame, and these raw escapes run
+    // *after* that, so a placement that moved it and walked away left the caret
+    // sitting on the picture — dragged back there again on every repaint, which
+    // the owner saw as a cursor that twitched while typing until a keypress
+    // forced a fresh frame (2026-12-29). Save, aim, draw, restore.
+    //
+    // The old wrapper also called pause()/resume() around this. resume() only
+    // pairs with suspend(); after pause() it throws, the catch swallowed it, and
+    // the render loop stayed halted for the rest of the session. The writes here
+    // are synchronous — nothing can render between them — so the pause never
+    // bought anything and is gone.
+    const drawAt = (at, body) => withSavedCursor((write) => {
+      moveCursor(at.row, at.col, write);
+      body(write);
+    });
     const spot = () => {
       const box = boxRef.current;
       if (!box) return null;
@@ -101,15 +107,17 @@ export default function LiveImageViewer({
         if (rows < 1) rows = 1;
         if (rows > h) rows = h;
       }
-      withPaused(() => {
-        const write = (s) => process.stdout.write(s);
-        moveCursor(at.row, at.col, write);
+      drawAt(at, (write) => {
         if (placed) deletePlacement({ placementId: 1, write });
         if (!placed) placed = placeImage({ file: state.file, cols, rows, zIndex: -1 });
         else placeById({ id: placed.id, placementId: 1, zIndex: -1, write });
       });
       if (!onFrame && placed && renderer && typeof renderer.on === 'function') {
-        onFrame = () => { if (placed) { const at2 = spot(); if (at2) withPaused(() => { const write = (s) => process.stdout.write(s); moveCursor(at2.row, at2.col, write); placeById({ id: placed.id, placementId: 1, zIndex: -1, write }); }); } };
+        onFrame = () => {
+          if (!placed) return;
+          const at2 = spot();
+          if (at2) drawAt(at2, (write) => placeById({ id: placed.id, placementId: 1, zIndex: -1, write }));
+        };
         try { renderer.on('frame', onFrame); } catch { onFrame = null; }
       }
     };
@@ -118,7 +126,9 @@ export default function LiveImageViewer({
       disposed = true;
       clearTimeout(timer);
       if (onFrame) { try { renderer.off('frame', onFrame); } catch { /* ignore */ } }
-      if (placed) withPaused(() => deleteImage(placed.id));
+      // Deleting by id does not move the cursor, but it is written raw to the
+      // same stream; keep the caret where the renderer left it all the same.
+      if (placed) withSavedCursor((write) => deleteImage(placed.id, write));
     };
   }, [ready, state.file, w, h, renderer]);
 

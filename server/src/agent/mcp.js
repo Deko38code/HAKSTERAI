@@ -921,8 +921,20 @@ process.on('exit', () => {
   }
 });
 
-process.on('SIGINT', () => { shutdownMcp(); process.exit(0); });
-process.on('SIGTERM', () => { shutdownMcp(); process.exit(0); });
+// Signal cleanup (revised 2026-12-29). The main server requires this module
+// (index.js:108) ~19,600 lines before it registers its own graceful handler, so
+// these were listener #1 and the `process.exit(0)` here starved that handler:
+// the clean-stop marker was never written, the shutdown line never printed, and
+// every *requested* `pm2 restart` was read back by crashCatcher as an unclean
+// mid-work death. Clean up our children, then exit ONLY when no host handler is
+// registered — a host process owns its own exit.
+function _mcpSignalCleanup(sig) {
+  try { shutdownMcp(); } catch (_) {}
+  try { if (process.listenerCount(sig) > 1) return; } catch (_) {}
+  process.exit(0);
+}
+process.on('SIGINT', () => _mcpSignalCleanup('SIGINT'));
+process.on('SIGTERM', () => _mcpSignalCleanup('SIGTERM'));
 
 module.exports = {
   loadMcpServers,

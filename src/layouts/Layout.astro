@@ -552,6 +552,20 @@ const haksterBuildId = typeof __HAKSTER_BUILD_ID__ !== 'undefined' ? __HAKSTER_B
             HaksterAI — Powered by{' '}
             <a href="https://phantomide.com" target="_blank" rel="noopener noreferrer" class="text-[#00ff41] hover:text-white hover:underline transition-colors duration-300">PhantomIDE.com</a>
           </p>
+
+          <!-- Live SEO score — the same measured badge Junkalot's footer carries.
+               The number comes from /api/seo-score (server/src/seoScore.js), which
+               audits every page in the sitemap and caches the result for 5 minutes.
+               Fixed min-width so the number arriving never shifts the layout. -->
+          <div id="seo-score" class="mt-4 flex flex-col items-center gap-1" role="status" aria-live="polite" aria-label="Live SEO score, measuring the site">
+            <div id="seo-score-pill" class="inline-flex min-w-[152px] items-center justify-center gap-2 rounded-full border border-[#1e1e2e] bg-white/5 px-3.5 py-1.5 transition-all duration-500">
+              <span id="seo-score-dot" aria-hidden="true" class="h-1.5 w-1.5 shrink-0 rounded-full bg-[#475569]"></span>
+              <span class="font-mono text-[10px] font-bold uppercase tracking-[0.18em] text-[#64748b]">SEO</span>
+              <span id="seo-score-value" class="font-mono text-sm font-extrabold leading-none tabular-nums text-[#64748b]">—</span>
+              <span class="font-mono text-[10px] leading-none text-[#475569]">/100</span>
+            </div>
+            <p id="seo-score-caption" class="text-[10px] leading-none text-[#475569]">measuring the site</p>
+          </div>
         </div>
       </div>
     </footer>
@@ -1899,6 +1913,87 @@ const haksterBuildId = typeof __HAKSTER_BUILD_ID__ !== 'undefined' ? __HAKSTER_B
         navigator.serviceWorker.register('/sw.js', { scope: '/' }).catch(function () {});
       });
     }
+    </script>
+
+    <script is:inline data-cfasync="false">
+      // Live SEO score for the footer badge. Polls /api/seo-score on load, then
+      // every five minutes and whenever the tab returns to the foreground.
+      // Silent on failure: keeps the last good number instead of showing a false
+      // zero, and never links anywhere near admin.
+      (function () {
+        var pill = document.getElementById('seo-score-pill');
+        if (!pill) return;
+        var dot = document.getElementById('seo-score-dot');
+        var value = document.getElementById('seo-score-value');
+        var caption = document.getElementById('seo-score-caption');
+        var host = document.getElementById('seo-score');
+        var last = null;
+        var flashTimer = null;
+        var TONES = [
+          { min: 90, color: '#00ff41', border: 'rgba(0,255,65,0.45)', glow: '0 0 20px rgba(0,255,65,0.30)' },
+          { min: 70, color: '#fbbf24', border: 'rgba(251,191,36,0.45)', glow: '0 0 20px rgba(251,191,36,0.28)' },
+          { min: 0, color: '#fb7185', border: 'rgba(251,113,133,0.45)', glow: '0 0 20px rgba(251,113,133,0.28)' }
+        ];
+
+        function toneFor(score) {
+          for (var i = 0; i < TONES.length; i++) { if (score >= TONES[i].min) return TONES[i]; }
+          return TONES[TONES.length - 1];
+        }
+
+        function ageLabel(data) {
+          if (!data) return 'measuring the site';
+          if (!data.ok) return 'score unavailable';
+          var s = data.ageSeconds;
+          if (s < 90) return 'checked just now';
+          if (s < 3600) return 'checked ' + Math.round(s / 60) + ' min ago';
+          if (s < 86400) return 'checked ' + Math.round(s / 3600) + ' h ago';
+          return 'checked ' + Math.round(s / 86400) + ' d ago';
+        }
+
+        function detail(data) {
+          if (data && data.ok) {
+            return 'Live SEO score ' + data.score + ' out of 100, measured across ' + data.pages +
+              ' pages (' + data.errors + ' errors, ' + data.warnings + ' warnings). ' + ageLabel(data) + '.';
+          }
+          return 'Live SEO score. ' + ageLabel(data) + '.';
+        }
+
+        function apply(data) {
+          var score = data && data.ok ? data.score : null;
+          var tone = score === null ? null : toneFor(score);
+          value.textContent = score === null ? '—' : String(score);
+          value.style.color = tone ? tone.color : '#64748b';
+          pill.style.borderColor = tone ? tone.border : '#1e1e2e';
+          pill.style.boxShadow = tone ? tone.glow : 'none';
+          dot.style.backgroundColor = tone ? tone.color : '#475569';
+          dot.style.animation = score === null ? 'none' : 'hkfloat-pulse 2s ease-in-out infinite';
+          caption.textContent = ageLabel(data);
+          var label = detail(data);
+          pill.setAttribute('title', label);
+          if (host) host.setAttribute('aria-label', label);
+          if (last !== null && score !== null && last !== score) {
+            pill.style.transform = 'scale(1.05)';
+            window.clearTimeout(flashTimer);
+            flashTimer = window.setTimeout(function () { pill.style.transform = ''; }, 1400);
+          }
+          if (score !== null) last = score;
+        }
+
+        function load() {
+          fetch('/api/seo-score', { headers: { accept: 'application/json' }, cache: 'no-store' })
+            .then(function (r) { return r.ok ? r.json() : null; })
+            .then(function (data) { if (data && typeof data.score === 'number') apply(data); })
+            .catch(function () { /* keep the last good number; the next poll retries */ });
+        }
+
+        load();
+        window.setInterval(function () {
+          if (document.visibilityState === 'visible') load();
+        }, 300000);
+        document.addEventListener('visibilitychange', function () {
+          if (document.visibilityState === 'visible') load();
+        });
+      })();
     </script>
 
     <script is:inline data-cfasync="false" src={`/js/hakster-pwa-card.js?v=${haksterBuildId}`} defer></script>

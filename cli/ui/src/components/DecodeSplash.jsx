@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { TextAttributes } from '@opentui/core';
 import { useRenderer } from '@opentui/react';
-import { deleteImage, deletePlacement, heroPath, isSupported, moveCursor, placeById, placeImage, splashPath } from '../../../src/kitty-graphics.js';
+import { deleteImage, deletePlacement, heroPath, isSupported, moveCursor, placeById, placeImage, splashPath, withSavedCursor } from '../../../src/kitty-graphics.js';
 import { isSourceCheckout } from '../../../src/updater.js';
 import { HERO_WORDMARK, HERO_W, HERO_GREEN } from './HeroLogo.jsx';
 import { scScramble } from '../utils/crush-scrambler.js';
@@ -312,38 +312,36 @@ export default function DecodeSplash({ width = 80, height = 24, lines = [], onDo
 
   // Kitty graphics: the hero artwork behind the decoding lines, when the
   // terminal speaks the protocol (kitty / Ghostty / WezTerm) and the owner has
-  // not turned it off. Placement happens while the renderer is paused so no
-  // repaint can interleave with the base64 stream, and the image is deleted by
-  // id on the way out — it must never linger over the dashboard.
+  // not turned it off. The image is deleted by id on the way out — it must never
+  // linger over the dashboard.
+  //
+  // The renderer used to be paused around the base64 stream and "resumed" after.
+  // resume() only pairs with suspend(); after pause() it throws, the catch ate
+  // it, and the render loop stayed halted for the rest of the session — so from
+  // the first second of every launch the TUI only repainted when something asked
+  // it to. The stream is synchronous, so a repaint cannot interleave with it
+  // anyway and the pause bought nothing.
   useEffect(() => {
     if (!graphics || !isSupported(process.env, process.stdout)) return undefined;
     let placed = null;
     let row = 1;
     let col = 1;
     let onFrame = null;
-    const withPausedRenderer = (fn) => {
-      try {
-        if (renderer && typeof renderer.pause === 'function') renderer.pause();
-        return fn();
-      } finally {
-        try {
-          if (renderer && typeof renderer.resume === 'function') renderer.resume();
-        } catch {
-          /* never let graphics break the session */
-        }
-      }
-    };
     // Repaints erase images from the cells they covered, so the picture is
     // re-placed after every frame — two short sequences, no data resent.
     const placeAgain = () => {
       if (!placed) return;
-      const write = (s) => process.stdout.write(s);
-      moveCursor(row, col, write);
-      deletePlacement({ placementId: 1, write });
-      placeById({ id: placed.id, placementId: 1, write });
+      // The hero is aimed with a raw cursor move; putting the cursor back keeps
+      // the renderer's own caret on the composer instead of parking a second
+      // block on top of the artwork (same fix as LiveImageViewer, 2026-12-29).
+      withSavedCursor((write) => {
+        moveCursor(row, col, write);
+        deletePlacement({ placementId: 1, write });
+        placeById({ id: placed.id, placementId: 1, write });
+      });
     };
     const timer = setTimeout(() => {
-      withPausedRenderer(() => {
+      {
         // The hero is the owner's hacker-desk artwork, filling nearly the whole
         // screen *behind* the decoding lines (owner, 2026-11-23: "make the hero
         // show bigger behind would be doper"). The text paints over it because
@@ -357,12 +355,14 @@ export default function DecodeSplash({ width = 80, height = 24, lines = [], onDo
         }
         row = Math.max(1, Math.floor((height - heroRows) / 2) + 1);
         col = Math.max(1, Math.floor((width - heroCols) / 2) + 1);
-        moveCursor(row, col);
-        placed = placeImage({ file: imageFile, cols: heroCols, rows: heroRows });
+        withSavedCursor((heroWrite) => {
+          moveCursor(row, col, heroWrite);
+          placed = placeImage({ file: imageFile, cols: heroCols, rows: heroRows, write: heroWrite });
+        });
         // A missing/unreadable asset returns null and paints nothing; the block
         // wordmark then takes over on the next render.
         if (!placed) setHeroFailed(true);
-      });
+      }
       if (placed && renderer && typeof renderer.on === 'function') {
         onFrame = () => placeAgain();
         try {
@@ -381,7 +381,7 @@ export default function DecodeSplash({ width = 80, height = 24, lines = [], onDo
           /* ignore */
         }
       }
-      if (placed) withPausedRenderer(() => deleteImage(placed.id));
+      if (placed) withSavedCursor((write) => deleteImage(placed.id, write));
     };
   }, [graphics, renderer, width, height, lines.length, imageFile]);
 

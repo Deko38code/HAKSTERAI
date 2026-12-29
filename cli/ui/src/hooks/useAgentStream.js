@@ -52,7 +52,14 @@ const DEFAULT_API = process.env.HAKSTER_API_URL || 'http://localhost:3579';
  * the wire kills the run, forty-five minutes is the absolute ceiling. Mirror
  * it here so neither end ends a run that is still producing output.
  */
-const DEFAULT_TIMEOUT_MS = Math.max(30000, Number(process.env.HAKSTER_AGENT_TIMEOUT_MS) || 300000);
+/* Owner, 2026-12-29: "cli says no output from server for 5 min run abandoned".
+ * The window was 5 min while the server's own idle rule is 10 min, so the end
+ * that knew least about the work was the one that ended it. A silent turn is
+ * now never abandoned on the client's own opinion: when the window closes the
+ * CLI asks the server whether the run is still in flight, and only gives up if
+ * the server says it is gone. The window therefore only decides when to ASK.
+ */
+const DEFAULT_TIMEOUT_MS = Math.max(30000, Number(process.env.HAKSTER_AGENT_TIMEOUT_MS) || 600000);
 const HARD_TIMEOUT_MS = Math.max(
   DEFAULT_TIMEOUT_MS,
   Number(process.env.HAKSTER_AGENT_HARD_TIMEOUT_MS) || 2700000,
@@ -811,6 +818,28 @@ export function useAgentStream({
             break;
           }
 
+          case 'tool_nudge': {
+            // The tool is quiet, not dead: elapsed time keeps arriving, so the
+            // status row says "working" instead of freezing (owner, 2026-12-29).
+            const note = String(evt.note || `${evt.tool_name || 'tool'} still running ${evt.elapsed || ''}`).trim();
+            if (statusRef.current !== 'error') setStatusBoth('thinking');
+            if (note) pushActivity('sys', `↻ ${note}`);
+            break;
+          }
+
+          case 'shell_nudge': {
+            // Same heartbeat, different lane: the in-process provider path emits
+            // `shell_nudge` from exec_shell (the claude-cli lane emits
+            // `tool_nudge`). Both mean "the command is working, here is its
+            // clock", so both light the same status row — otherwise a silent
+            // build on a non-CLI provider would still freeze the card
+            // (owner, 2026-12-29: "still timed out our cli").
+            const note = String(evt.note || `${evt.tool_name || 'command'} still running ${evt.elapsed || ''}`).trim();
+            if (statusRef.current !== 'error') setStatusBoth('thinking');
+            if (note) pushActivity('sys', `↻ ${note}`);
+            break;
+          }
+
           case 'needs_confirmation': {
             // The server BLOCKS here — awaitUserConfirmation holds the stream
             // open until something POSTs /api/agent/confirm, or five minutes
@@ -1029,17 +1058,152 @@ export function useAgentStream({
         // than delivered into a run that already answered.
         const runId = `run-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
         activeRunIdRef.current = runId;
+        /* An abandoned turn is not a stopped one.
+         *
+         * Aborting our own fetch only closes the socket. The server keeps the
+         * model child streaming a reply nobody reads, so the box keeps spending
+         * itself on work the operator has already given up on and the session's
+         * lane stays full — the next message then waits behind a run with no
+         * reader, which reads as a frozen CLI until it is stopped by hand
+         * (owner, 2026-12-29: "when the no output show it stalls til i type
+         * again"). esc already stops a run by name; a timeout must do the same.
+         * Best-effort by design: an older server answers 404, and the socket
+         * close still ends the run on its own.
+         */
+        let stopSent = false;
+        const stopRunOnServer = () => {
+          if (stopSent) return;
+          stopSent = true;
+          try {
+            fetch(`${api}/api/agent/kill`, {
+              method: 'POST',
+              headers: {
+                'Content-Type': 'application/json',
+                ...(process.env.HAKSTER_API_KEY ? { 'x-api-key': process.env.HAKSTER_API_KEY } : {}),
+              },
+              body: JSON.stringify({ runId }),
+              keepalive: true,
+            }).catch(() => { /* the run ended first, or there is no kill route to answer */ });
+          } catch { /* a failed stop must never break the turn's own bookkeeping */ }
+        };
         const controller = new AbortController();
         abortRef.current = controller;
         // Two clocks, exactly as the server runs them: silence ends the turn,
         // duration alone does not. bumpIdle() is called for every chunk that
         // arrives, so only a stream that has genuinely gone quiet hits it.
-        let idleTimer = setTimeout(() => controller.abort(), DEFAULT_TIMEOUT_MS);
-        const bumpIdle = () => {
-          clearTimeout(idleTimer);
-          idleTimer = setTimeout(() => controller.abort(), DEFAULT_TIMEOUT_MS);
+        // When bytes really ARRIVED. A timer that fires after a blocked render
+        // must not be able to claim silence that never happened, so the clock
+        // is a timestamp of the last chunk, not the age of a scheduled callback.
+        let lastChunkAt = Date.now();
+        let idleTimer = null;
+        let probing = false;
+        // Whether the operator has already been told this build answers no verdict.
+        let notedUnknown = false;
+        // Whether the operator has been told, in the transcript, that a quiet
+        // run was confirmed alive and is still being worked on. Once per
+        // dispatch: the notice explains the wait, it does not become a ticker.
+        let notedWaiting = false;
+        // Why the turn is about to be abandoned, phrased for the transcript. A
+        // bare "no output" blamed the operator's connection for every cause.
+        let abandonReason = null;
+        const silentMinutes = () => Math.max(1, Math.round((Date.now() - lastChunkAt) / 60000));
+
+        /* The silence window closed. Ask the server before deciding anything.
+         *
+         * Four answers, four outcomes:
+         *   alive, quiet server   -> the work is genuinely long (a build, a
+         *                            fetch, a model that is thinking). Say so
+         *                            and keep waiting; the server's own 45 min
+         *                            ceiling is the real limit.
+         *   alive, talking server -> the run is producing output we are not
+         *                            receiving: the stream is broken, not the
+         *                            turn. Abandon, and say which it was.
+         *   answered, no verdict  -> the process is up but this build has no
+         *                            liveness route (404) or refused the key.
+         *                            An HTTP answer is proof of life, so keep
+         *                            waiting rather than blame the wire.
+         *   gone / no answer      -> the server itself is not there (finished,
+         *                            killed, or restarted under the run).
+         *                            Abandon truthfully.
+         */
+        const onIdleExpired = async () => {
+          if (probing || userAbortRef.current) return;
+          // A late timer is not evidence of silence. Re-arm against real time.
+          if (Date.now() - lastChunkAt < DEFAULT_TIMEOUT_MS - 1000) { armIdle(); return; }
+          probing = true;
+          let status = null;
+          // Did the server answer HTTP at all? A 404 (`this build has no
+          // status route`) or a 401 is still an answer FROM a live process,
+          // and an older server must not read as a dead run.
+          let answered = false;
+          try {
+            const r = await fetch(`${api}/api/agent/run/status?runId=${encodeURIComponent(runId)}`, {
+              headers: { ...(process.env.HAKSTER_API_KEY ? { 'x-api-key': process.env.HAKSTER_API_KEY } : {}) },
+              signal: AbortSignal.timeout(8000),
+            });
+            answered = true;
+            status = r.ok ? await r.json().catch(() => null) : null;
+          } catch { answered = false; status = null; }
+          probing = false;
+          if (userAbortRef.current) return;
+
+          if (status && status.alive) {
+            if (status.silentMs != null && status.silentMs < 30000) {
+              abandonReason = 'the run is still going but its output stopped reaching this terminal — resend the turn to reconnect';
+              stopRunOnServer();
+              controller.abort();
+              return;
+            }
+            pushActivity('sys', `server still working · ${silentMinutes()} min without output`);
+            if (!notedWaiting) {
+              notedWaiting = true;
+              append({
+                id: nextId('sys'),
+                role: 'system',
+                tone: 'notice',
+                text: `still working — ${silentMinutes()} min without output, and the server confirms the run is alive, so the turn keeps going`,
+              });
+            }
+            setStatusBoth('thinking');
+            armIdle();
+            return;
+          }
+          if (status) {
+            abandonReason = 'the server no longer has this run — it finished, was killed, or the server restarted';
+            stopRunOnServer();
+            controller.abort();
+            return;
+          }
+          if (answered) {
+            // Proof of life without a verdict: the server is up and running an
+            // older build, so the turn is still being worked on. Keep the socket
+            // open and say so once instead of abandoning work that is happening.
+            if (!notedUnknown) {
+              notedUnknown = true;
+              pushActivity('sys', 'server is up but this build cannot report run liveness — waiting instead of abandoning');
+            }
+            setStatusBoth('thinking');
+            armIdle();
+            return;
+          }
+          abandonReason = `cannot reach ${api} — run abandoned after ${silentMinutes()} min without output`;
+          stopRunOnServer();
+          controller.abort();
         };
-        const hardTimer = setTimeout(() => controller.abort(), HARD_TIMEOUT_MS);
+        const armIdle = () => {
+          clearTimeout(idleTimer);
+          idleTimer = setTimeout(onIdleExpired, DEFAULT_TIMEOUT_MS);
+        };
+        const bumpIdle = () => {
+          lastChunkAt = Date.now();
+          armIdle();
+        };
+        armIdle();
+        const hardTimer = setTimeout(() => {
+          if (!abandonReason) abandonReason = `the run passed the ${Math.round(HARD_TIMEOUT_MS / 60000)} min ceiling`;
+          stopRunOnServer();
+          controller.abort();
+        }, HARD_TIMEOUT_MS);
         try {
           const res = await fetch(`${api}/api/agent/run`, {
             method: 'POST',
@@ -1153,10 +1317,14 @@ export function useAgentStream({
             return {
               ok: false,
               aborted: true,
+              // Soft = the turn was let go because it stopped reaching this
+              // terminal, not because anything failed. The ladder colours that
+              // differently from a failure the server reported.
+              soft: !userAbortRef.current,
               ...ctx,
               error: userAbortRef.current
                 ? 'run cancelled'
-                : `no output from the server for ${Math.round(DEFAULT_TIMEOUT_MS / 60000)} min — run abandoned`,
+                : (abandonReason || `no output from the server for ${silentMinutes()} min — run abandoned`),
             };
           }
           const transport = isTransportError(e);
@@ -1237,6 +1405,10 @@ export function useAgentStream({
       // Did any attempt write anything? A turn where nothing was ever
       // produced must not leave an empty "thinking…" bubble behind.
       let spoke = false;
+      // How many times this turn has been resent after dying on the wire with
+      // nothing produced. Bounded to one: a silent end is worth one retry, not
+      // an infinite retry loop against a server that keeps dropping it.
+      let resumed = 0;
 
       for (let i = 0; i < attempts.length; i++) {
         const target = attempts[i];
@@ -1260,6 +1432,34 @@ export function useAgentStream({
 
         if (!canHandoff) {
           const msg = res.error || 'request failed';
+          /* A turn the CLIENT let go of is not a failed turn.
+           *
+           * Owner, 2026-12-29: "not freezes just the no outputs shows in red".
+           * Every abandon path painted its line and the state row red, so a
+           * quiet run that stopped reaching this terminal read as "the CLI
+           * broke". Red is kept for a failure the SERVER reported; a silence
+           * end is amber, it names what happened, and the prompt stays ready.
+           */
+          if (res.soft) {
+            setError(null);
+            setStatusBoth('idle');
+            append({ id: nextId('sys'), role: 'system', tone: 'warn', text: msg });
+            // Nothing was ever written: the run died on the wire without
+            // answering. Send the same turn once more instead of making the
+            // operator retype it (owner, 2026-12-29: "it stalls til i type
+            // again"). A turn that already produced output is never replayed —
+            // that work is on screen and resending would duplicate it.
+            if (!spoke && !res.produced && resumed < 1) {
+              resumed += 1;
+              append({ id: nextId('sys'), role: 'system', tone: 'notice', text: 'resending the same turn' });
+              pushActivity('sys', 'resending the turn');
+              setStatusBoth('connecting');
+              i -= 1; // retry this same target
+              continue;
+            }
+            if (!spoke) drop(assistantId);
+            break;
+          }
           setError(msg);
           setStatusBoth('error');
           if (!spoke) drop(assistantId);
