@@ -1902,6 +1902,39 @@ function planFromPriceId(priceId) {
   return null;
 }
 
+// ── BNPL floor (owner 2026-12-29: "add no breakage") ────────────────────────
+// Afterpay/Clearpay and Klarna are buy-now-pay-later methods. Stripe prices them
+// at about 6% + $0.30, so on a small one-time pack the fee is a large slice of the
+// sale, and Stripe's own minimums silently hide them below $1 anyway. Keep BNPL
+// off low-value ONE-TIME checkouts and touch nothing else: subscriptions never
+// offer BNPL in the first place (Afterpay is one-time only at Stripe), sessions
+// at or above the floor keep every method, and an unknown amount is left alone
+// rather than guessed at. BNPL_MIN_AMOUNT_CENTS moves the line; 0 disables it.
+const BNPL_PAYMENT_METHODS = ['afterpay_clearpay', 'klarna'];
+function bnplFloorCents() {
+  const raw = Number(process.env.BNPL_MIN_AMOUNT_CENTS);
+  return Number.isFinite(raw) && raw >= 0 ? Math.round(raw) : 1000;
+}
+function bnplPaymentMethods() {
+  const raw = String(process.env.BNPL_PAYMENT_METHODS || '').trim();
+  const list = raw ? raw.split(',') : BNPL_PAYMENT_METHODS;
+  return list.map(name => name.trim()).filter(Boolean);
+}
+// Only ever called for mode 'payment'. Mutates and returns sessionParams.
+function applyBnplFloor(sessionParams, amountCents) {
+  const floor = bnplFloorCents();
+  if (!floor) return sessionParams;
+  const amount = Number(amountCents);
+  // Unknown or zero amount: leave the session exactly as it was.
+  if (!Number.isFinite(amount) || amount <= 0) return sessionParams;
+  if (amount >= floor) return sessionParams;
+  const existing = Array.isArray(sessionParams.excluded_payment_method_types)
+    ? sessionParams.excluded_payment_method_types
+    : [];
+  sessionParams.excluded_payment_method_types = Array.from(new Set([...existing, ...bnplPaymentMethods()]));
+  return sessionParams;
+}
+
 // ── Stripe-backed price discovery ───────────────────────────────────────────
 // Stripe is the source of truth for what a plan costs. PRICING_CATALOG keeps
 // the display copy plus the env-configured IDs as a fallback; this merges in
@@ -14418,6 +14451,11 @@ app.post('/api/stripe/checkout', async (req, res) => {
       });
       sessionParams.payment_method_collection = 'always';
     }
+    // BNPL floor: one-time checkouts only, and only under the floor. Subscription
+    // sessions and every method above the line are untouched.
+    if (sessionParams.mode === 'payment') {
+      applyBnplFloor(sessionParams, oneTime ? (Number(priceObj.amount) || 0) * (perSeat ? seats : 1) : 0);
+    }
     const session = await stripe.checkout.sessions.create(sessionParams);
     console.log(`[stripe] ${embedded ? 'embedded ' : ''}checkout session created for ${user ? 'user ' + user.id : 'guest checkout'}, plan ${plan.id}, session ${session.id}`);
     if (embedded) {
@@ -14469,7 +14507,7 @@ app.post('/api/stripe/telegram-checkout', async (req, res) => {
       if (!user) return res.status(429).json({ error: 'Could not open a checkout account for this Telegram user' });
       if (user.status !== 'active') return res.status(403).json({ error: 'This account is not active' });
       const siteOrigin = String(process.env.PUBLIC_URL || 'https://haksterai.com').replace(/\/+$/, '');
-      const session = await stripe.checkout.sessions.create({
+      const marketParams = {
         mode: 'payment',
         ...(user.stripe_customer_id ? { customer: user.stripe_customer_id } : (user.email ? { customer_email: user.email } : {})),
         line_items: [{
@@ -14490,7 +14528,11 @@ app.post('/api/stripe/telegram-checkout', async (req, res) => {
         },
         success_url: `${siteOrigin}/marketplace/?bought=${encodeURIComponent(item.slug)}`,
         cancel_url: `${siteOrigin}/marketplace/`,
-      });
+      };
+      // Same BNPL floor as the web checkout: a cheap build keeps card and the
+      // other methods, it just stops offering pay-later on a fee-eating total.
+      applyBnplFloor(marketParams, item.priceCents);
+      const session = await stripe.checkout.sessions.create(marketParams);
       console.log(`[stripe] marketplace checkout created for user ${user.id}, item ${item.slug}`);
       return res.json({ ok: true, url: session.url, sessionId: session.id });
     } catch (err) {
