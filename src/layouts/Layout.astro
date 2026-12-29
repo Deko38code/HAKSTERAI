@@ -725,6 +725,12 @@ const haksterBuildId = typeof __HAKSTER_BUILD_ID__ !== 'undefined' ? __HAKSTER_B
         #phantom-server-applet{transition:opacity .22s ease,transform .22s ease,visibility 0s linear 0s}
         #phantom-server-applet[data-mode="hidden"]{opacity:0;visibility:hidden;pointer-events:none;transform:translateY(6px);transition:opacity .22s ease,transform .22s ease,visibility 0s linear .22s}
         @media (prefers-reduced-motion: reduce){#phantom-server-applet,#phantom-server-applet[data-mode="hidden"]{transition:none !important}}
+        /* Owner, 2026-12-30: on a chat surface the applet is out of the way
+           entirely — the per-message Copy / Paste buttons own this corner, so
+           both the card and the resting edge tab are removed here. JS sets
+           data-onchat from the live chat view and clears it when it is left;
+           updates still apply on their own. */
+        #phantom-server-applet[data-onchat="1"]{display:none!important}
         #phantom-server-applet[data-mode="chip"] .psa-chip{display:inline-flex;align-items:center;gap:8px;border:1px solid var(--psa-line);border-radius:9999px;background:#171717;box-shadow:0 8px 24px rgba(0,0,0,.5);color:#ececec;padding:8px 13px;font-size:12px;line-height:1.2;cursor:pointer}
         #phantom-server-applet[data-mode="tab"] .psa-tab{display:inline-flex;flex-direction:column;align-items:center;gap:4px;position:fixed;right:10px;bottom:96px;border:1px solid var(--psa-line);border-radius:14px;background:#171717;box-shadow:0 8px 24px rgba(0,0,0,.5);color:#ececec;padding:10px 6px;cursor:pointer;font-size:11px;line-height:1}
         #phantom-server-applet .psa-tab>span:first-child{font-size:15px}

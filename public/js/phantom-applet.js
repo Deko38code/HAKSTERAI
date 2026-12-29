@@ -155,6 +155,24 @@
             return false;
           } catch { return false; }
         };
+
+        // Owner, 2026-12-30: "the update applet shows over copy button in all
+        // chats". A chat surface owns the bottom-right of the screen — the
+        // per-message Copy / Paste and code-block copy actions live there, and
+        // both the card and the resting edge tab landed on top of them. The card
+        // already refused to open on a chat; now the whole applet auto-hides
+        // here and comes back the instant the chat view is left. Updates still
+        // apply on their own — this only takes the applet out of the way.
+        const syncChatVisibility = () => {
+          try {
+            if (chatSurface()) {
+              if (root.dataset.onchat !== '1') { root.dataset.onchat = '1'; publishHeight(); }
+            } else if (root.dataset.onchat) {
+              delete root.dataset.onchat;
+              publishHeight();
+            }
+          } catch {}
+        };
         // A tab that reloaded itself for an update shows the finished line once,
         // on the build it landed on. sessionStorage survives the reload and the
         // marker is removed the moment it is read, so it never repeats.
@@ -620,7 +638,21 @@
             document.documentElement.style.setProperty('--phantom-applet-h', gap + 'px');
           } catch {}
         };
-        const setMode = (mode) => {
+        // Owner, 2026-12-30: on a chat view there is no resting spot for the
+        // applet that clears the per-message Copy button — the tab and the chip
+        // both sit exactly where a bubble's Copy/Paste row lands. So on a chat
+        // the applet leaves entirely and comes back when the chat closes, the
+        // same way the miniforge bot console hides it the moment a chat opens
+        // ("make it auto hide like main pg does"). naturalMode is the mode the
+        // page would show outside a chat; auto-apply keeps running while hidden.
+        let naturalMode = root.dataset.mode || 'tab';
+        const applyMode = () => {
+          const onChat = chatSurface();
+          const mode = onChat ? 'hidden' : naturalMode;
+          // Layout.astro's [data-onchat="1"] rule removes it outright
+          // (display:none); the hidden mode is the fallback if that stylesheet
+          // is not the one serving the page.
+          root.dataset.onchat = onChat ? '1' : '0';
           root.dataset.mode = mode;
           // A docked/closed applet always leaves the compact card behind, so the
           // next open shows the small terminal, never a stale expanded one.
@@ -628,6 +660,7 @@
           if (mode !== 'card') { openReason = ''; root.dataset.openReason = ''; }
           publishHeight();
         };
+        const setMode = (mode) => { naturalMode = mode; applyMode(); };
         const expand = () => {
           setMode('card');
           pageEngaged = true;
@@ -846,6 +879,7 @@
 
         const check = async () => {
           try {
+            syncChatVisibility();
             const res = await fetch('/api/version?t=' + Date.now(), { cache: 'no-store', credentials: 'same-origin' });
             if (!res.ok) throw new Error('status ' + res.status);
             const data = await res.json();
@@ -1153,6 +1187,19 @@
         });
         el('psa-chip')?.addEventListener('click', expand);
         el('psa-tab')?.addEventListener('click', expand);
+        // A chat opens or closes whenever a conversation starts or the bot
+        // overlay is dismissed. Watch that cheaply (a cached boolean, three
+        // times a second) and re-apply the mode the moment it flips, so the
+        // applet never lingers over a Copy button and comes straight back when
+        // the chat closes.
+        let chatShown = chatSurface();
+        if (chatShown) applyMode();
+        window.setInterval(() => {
+          const now = chatSurface();
+          if (now === chatShown) return;
+          chatShown = now;
+          applyMode();
+        }, 350);
         stabEl?.addEventListener('click', toggleDebug);
         stabEl?.addEventListener('keydown', (event) => {
           if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); toggleDebug(); }
@@ -1849,6 +1896,23 @@
             openReason, pageEngaged,
           }),
         };
+
+        // React the moment the chat view opens or closes instead of waiting for
+        // the next 2 s version poll. Idempotent, so watching several nodes and
+        // firing on every class/style flip is cheap.
+        const watchChatSurface = () => {
+          syncChatVisibility();
+          if (typeof MutationObserver !== 'function') return;
+          const observe = (node) => {
+            if (!node) return;
+            new MutationObserver(syncChatVisibility)
+              .observe(node, { attributes: true, attributeFilter: ['class', 'hidden', 'style'] });
+          };
+          const msgs = document.getElementById('messages-area');
+          if (msgs) { observe(msgs); observe(msgs.parentElement); }
+          observe(document.getElementById('chat-overlay'));
+        };
+        watchChatSurface();
         check();
         startPolling();
         // Take one live snapshot immediately, then keep polling every 5 s. The
