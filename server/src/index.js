@@ -15638,15 +15638,31 @@ app.get('/api/auth/authorize-page', (req, res) => {
 // Redirect to Google OAuth consent screen
 const miniforgeSsoTickets = new Map();
 
+// One place that decides the Google callback URL. Deriving it from whatever Host the
+// browser happened to use breaks sign-in whenever the site is opened on loopback or a LAN
+// address: that URI is not registered with Google, so the consent step ends on Google's
+// error page — and reloading that dead error URL is the bare "400 … malformed" page the
+// owner hit on 2026-12-30. Private hosts therefore use the canonical public origin, and
+// GOOGLE_REDIRECT_URI overrides both, so the two call sites below can never disagree.
+const GOOGLE_CALLBACK_PATH = '/api/auth/google/callback';
+const GOOGLE_CANONICAL_ORIGIN = 'https://haksterai.com';
+function googleRedirectUri(req) {
+  const override = String(process.env.GOOGLE_REDIRECT_URI || '').trim();
+  if (override) return override;
+  let host = String(req.hostname || '').toLowerCase();
+  if (host.startsWith('www.')) host = host.slice(4);
+  const isPrivate = !host
+    || /^(localhost|127\.0\.0\.1|0\.0\.0\.0|\[::1\]|::1)$/.test(host)
+    || /^(10\.|192\.168\.|169\.254\.|172\.(1[6-9]|2\d|3[01])\.)/.test(host)
+    || /\.local$/.test(host);
+  if (isPrivate) return `${GOOGLE_CANONICAL_ORIGIN}${GOOGLE_CALLBACK_PATH}`;
+  // Public hosts reach us over https behind the Cloudflare tunnel; a port never applies.
+  return `https://${host}${GOOGLE_CALLBACK_PATH}`;
+}
+
 app.get('/api/auth/google/redirect', (req, res) => {
   if (!GOOGLE_CLIENT_ID) return res.status(500).json({ error: 'Google OAuth not configured' });
-  // Use a canonical redirect URI — strip www, always use same proto/host
-  const proto = req.headers['x-forwarded-proto'] || (req.socket.encrypted ? 'https' : 'http');
-  let host = req.hostname || 'localhost';
-  // Strip www. prefix so redirect_uri always matches
-  if (host.startsWith('www.')) host = host.slice(4);
-  const port = (host === 'localhost' || host === '127.0.0.1') ? `:${req.socket.localPort}` : '';
-  const redirectUri = `${proto}://${host}${port}/api/auth/google/callback`;
+  const redirectUri = googleRedirectUri(req);
   const returnTo = safeMiniforgeReturnTo(req.query.returnTo);
   const state = makeOAuthState(req.query.ref || req.query.referral || '', returnTo);
   const params = new URLSearchParams({
@@ -15673,11 +15689,8 @@ app.get('/api/auth/google/callback', async (req, res) => {
 
   try {
     const referralCode = normalizeReferralCode(oauthState.ref);
-    const proto = req.headers['x-forwarded-proto'] || (req.socket.encrypted ? 'https' : 'http');
-    let host = req.hostname || 'localhost';
-    if (host.startsWith('www.')) host = host.slice(4);
-    const port = (host === 'localhost' || host === '127.0.0.1') ? `:${req.socket.localPort}` : '';
-    const redirectUri = `${proto}://${host}${port}/api/auth/google/callback`;
+    // Must be byte-identical to the URI handed to Google in /api/auth/google/redirect.
+    const redirectUri = googleRedirectUri(req);
 
     // Exchange authorization code for tokens
     const tokenRes = await fetch('https://oauth2.googleapis.com/token', {
