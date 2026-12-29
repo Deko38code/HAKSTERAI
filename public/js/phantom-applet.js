@@ -139,6 +139,22 @@
         // and the headless checks — it never changes what is displayed.
         let pageEngaged = false;
         let openReason = '';
+        // Owner, 2026-12-30: the update card landed on top of the per-message
+        // Copy button in chat views. A chat surface owns the bottom-right of the
+        // screen, so on one the applet behaves like it does on the main page: it
+        // never opens the card by itself (the edge tab carries the ▲ for a
+        // waiting update) and a card that was already open retracts. Clicking the
+        // tab still expands it on demand.
+        const chatSurface = () => {
+          try {
+            const overlay = document.getElementById('chat-overlay');
+            if (overlay && !overlay.hidden && overlay.getClientRects().length) return true;
+            const msgs = document.getElementById('messages-area');
+            if (msgs && !msgs.classList.contains('hidden') && msgs.getClientRects().length) return true;
+            if (document.querySelector('.haksterai-chat-frame')) return true;
+            return false;
+          } catch { return false; }
+        };
         // A tab that reloaded itself for an update shows the finished line once,
         // on the build it landed on. sessionStorage survives the reload and the
         // marker is removed the moment it is read, so it never repeats.
@@ -842,6 +858,11 @@
             firstVersionCheck = false;
             const server = (data && data.server) || {};
             serverApplying = !!server.applying;
+            // A card this applet opened by itself never stays up over a chat.
+            if (root.dataset.mode === 'card' && openReason !== 'click' && chatSurface()) {
+              clearTimeout(dockTimer); clearTimeout(hideTimer); dockPending = false;
+              setMode('tab');
+            }
             // What holds an apply is live work — a turn in flight, or a stream
             // still open — not a CLI being attached (serverBuild.js, 2026-12-27).
             // The server reports the reason; this only relays it.
@@ -930,7 +951,7 @@
               // While a build is actually being applied the card opens so the
               // measured bar (never an invented percentage, §10) is visible,
               // and it stays open until the finished build closes it.
-              if (root.dataset.mode !== 'card') {
+              if (root.dataset.mode !== 'card' && !chatSurface()) {
                 setMode('card');
                 openReason = 'update'; root.dataset.openReason = openReason;
                 audit('applet.expand', { stage: 'applying' });
@@ -978,7 +999,7 @@
                   // page — so a hard refresh can never pop the card open. The
                   // card opens by itself only when a new build appears while
                   // the page is already open: a real update during the session.
-                  if (!freshLoad && pageEngaged) {
+                  if (!freshLoad && pageEngaged && !chatSurface()) {
                     clearTimeout(dockTimer); clearTimeout(hideTimer); dockPending = false; dockDelay = 0;
                     setMode('card');
                     openReason = 'session-update'; root.dataset.openReason = openReason;
@@ -1481,7 +1502,7 @@
           // so the applet stays shut (owner, 2026-11-21: "only opens when
           // updating ever"). prevState is undefined on the first frame.
           const failedLive = failed && (prevState === 'RUNNING' || prevState === 'QUEUED' || prevState === 'VERIFYING');
-          if (failedLive && pageEngaged) {
+          if (failedLive && pageEngaged && !chatSurface()) {
             setMode('card');
             openReason = 'watched-failure'; root.dataset.openReason = openReason;
             live.failedAt = Date.now();
