@@ -10586,6 +10586,7 @@ function App({ version = "0.1.0" }) {
   const [steerQueue, setSteerQueue] = useState22([]);
   const scrollRef = useRef17(null);
   const transcriptBoxRef = useRef17(null);
+  const recapFaceRef = useRef17(null);
   const copyBoxRef = useRef17(null);
   const dashRef = useRef17(null);
   const usageRef = useRef17(null);
@@ -12312,7 +12313,11 @@ ${String(s.card.greeting || "").trim()}`, "notice");
   const RECAP_PANEL_MAX = 6;
   const recapSpare = showRecap ? Math.max(0, transcriptRows - 4) : 0;
   const recapExtra = Math.max(0, Math.min(RECAP_PANEL_MAX - 1, recapSpare));
-  const showFullRecap = showRecap && recapExtra >= 2;
+  const recapWantsFull = showRecap && recapExtra >= 2;
+  const draftHeld = String(draft || "").length > 0;
+  if (!draftHeld) recapFaceRef.current = null;
+  else if (recapFaceRef.current === null) recapFaceRef.current = recapWantsFull;
+  const showFullRecap = draftHeld && recapFaceRef.current !== null ? recapFaceRef.current : recapWantsFull;
   const recapPanelLines = showFullRecap ? recapExtra + 1 : 1;
   const transcriptRowsFinal = Math.max(4, transcriptRows - (showFullRecap ? recapExtra : 0));
   const dashboardItems = [

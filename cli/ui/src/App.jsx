@@ -388,6 +388,13 @@ export default function App({ version = '0.1.0' }) {
   // drag that runs past the right edge cannot weld the sidebar or the composer
   // hint onto a command (utils/selection.js).
   const transcriptBoxRef = useRef(null);
+  // Which face the recap row is wearing while the operator has text in the
+  // composer: null (free to recompute), true (full recap), false (one row).
+  // The full recap is drawn UNDER the input bar, so growing it lifts the bar
+  // and the caret with it; latching the face for the life of a draft keeps that
+  // from happening while someone is typing (owner, 2026-12-29: "cursor bounces
+  // back and forth sometimes when typing").
+  const recapFaceRef = useRef(null);
   // The copy view's own box. Inside it there are no panels at all, so a native
   // drag is already transcript-only; this ref exists so Ctrl+C there can use
   // the same scoped reader as the chat view instead of a second code path.
@@ -2821,7 +2828,21 @@ export default function App({ version = '0.1.0' }) {
   const RECAP_PANEL_MAX = 6;
   const recapSpare = showRecap ? Math.max(0, transcriptRows - 4) : 0;
   const recapExtra = Math.max(0, Math.min(RECAP_PANEL_MAX - 1, recapSpare));
-  const showFullRecap = showRecap && recapExtra >= 2;
+  // The panel sits UNDER the composer, so every row it grows lifts the input
+  // bar — and the caret sitting in it — by a row. Expanding (or collapsing) it
+  // at the instant a run ends, while the operator is typing a steer, is the
+  // "cursor bounces back and forth" glitch (owner, 2026-12-29). So the face is
+  // latched for as long as the composer holds text: whatever the row was
+  // wearing on the first keystroke is what it keeps until the draft is sent or
+  // cleared. Nothing below the bar resizes mid-draft, so the caret cannot move
+  // under the operator's fingers.
+  const recapWantsFull = showRecap && recapExtra >= 2;
+  const draftHeld = String(draft || '').length > 0;
+  if (!draftHeld) recapFaceRef.current = null;
+  else if (recapFaceRef.current === null) recapFaceRef.current = recapWantsFull;
+  const showFullRecap = draftHeld && recapFaceRef.current !== null
+    ? recapFaceRef.current
+    : recapWantsFull;
   // The panel's own lines: one already budgeted for the run row plus the extra
   // it was given.
   const recapPanelLines = showFullRecap ? recapExtra + 1 : 1;
