@@ -267,7 +267,10 @@ import Layout from '../layouts/Layout.astro';
               <button type="button" id="hakster-call-avatar" class="hakster-conv-avatar"
                       title="Start a voice call with haksterai.agent" aria-label="Start a voice call with HaksterAI"
                       aria-pressed="false">
-                <img src="/haksterai-logo.png" alt="HaksterAI at his computer" />
+                <!-- data-live-avatar (restored 2026-12-29): the owner's Muse avatar
+                     frames paint over this still in place. The logo is the first paint
+                     and the fallback whenever the frames cannot load. -->
+                <img src="/haksterai-logo.png" data-live-avatar alt="HaksterAI at his computer" />
                 <span class="hakster-ring" aria-hidden="true"></span>
                 <span class="hakster-badge" aria-hidden="true"></span>
               </button>
@@ -301,7 +304,7 @@ import Layout from '../layouts/Layout.astro';
         <button type="button" id="hakster-hero-avatar" class="mb-4"
                 title="Start a voice call with haksterai.agent" aria-label="Start a voice call with HaksterAI"
                 aria-pressed="false">
-          <img src="/haksterai-logo.png" alt="Hakster-AI" />
+          <img src="/haksterai-logo.png" data-live-avatar alt="Hakster-AI" />
         </button>
         <div id="hakster-hero-name" class="hakster-hero-name">haksterai.agent</div>
         <h1 id="hero-heading" class="text-balance text-center text-xl font-medium leading-snug tracking-tight text-white/45 sm:text-2xl mb-7">What will you build today?</h1>
@@ -453,7 +456,7 @@ import Layout from '../layouts/Layout.astro';
         <div class="hk-call-stage">
           <button type="button" id="hakster-call-panel-avatar" class="hk-call-avatar"
                   aria-label="Mute or unmute the microphone" aria-pressed="false">
-            <img src="/haksterai-logo.png" alt="HaksterAI at his computer" />
+            <img src="/haksterai-logo.png" data-live-avatar alt="HaksterAI at his computer" />
             <span class="hk-call-glow" aria-hidden="true"></span>
             <span class="hk-call-ring" aria-hidden="true"></span>
             <span class="hk-call-bars" aria-hidden="true"><i></i><i></i><i></i><i></i></span>
@@ -1590,8 +1593,9 @@ import Layout from '../layouts/Layout.astro';
 
     /* ── HaksterAI avatar live state (added 2026-12-12) ─────────────────────
        Green-on-black theme. States: idle · listening · typing · working ·
-       speaking · done · error. The image is a still; the ring, badge and dots
-       are the live part, like the working indicator. */
+       building · speaking · done · error. The image is the owner's Muse avatar
+       (animated frames, see the live-avatar script at the end of the page); the
+       ring, badge and dots ride the same state, like the working indicator. */
     .hakster-conv-avatar { position: relative; }
     .hakster-ring {
       position: absolute; inset: -4px; border-radius: 50%;
@@ -1626,11 +1630,16 @@ import Layout from '../layouts/Layout.astro';
     .hakster-dots i:nth-child(2) { animation-delay: .15s; }
     .hakster-dots i:nth-child(3) { animation-delay: .3s; }
     #hakster-agent[data-state="typing"] .hakster-dots,
-    #hakster-agent[data-state="working"] .hakster-dots { display: inline-flex; }
+    #hakster-agent[data-state="working"] .hakster-dots,
+    #hakster-agent[data-state="building"] .hakster-dots { display: inline-flex; }
     #hakster-agent[data-state="typing"] .hakster-ring,
-    #hakster-agent[data-state="working"] .hakster-ring {
+    #hakster-agent[data-state="working"] .hakster-ring,
+    #hakster-agent[data-state="building"] .hakster-ring {
       border-color: rgba(0, 255, 65, .75); box-shadow: 0 0 10px rgba(0, 255, 65, .35); animation: hakster-pulse 1.4s infinite;
     }
+    /* Building beats a beat faster than plain working — the avatar is actively
+       writing files or running a build, which is what the owner asked to see. */
+    #hakster-agent[data-state="building"] .hakster-ring { animation-duration: 1.1s; }
     #hakster-agent[data-state="listening"] .hakster-ring {
       border-color: #00ff41; box-shadow: 0 0 10px rgba(0, 255, 65, .45); animation: hakster-pulse 1s infinite;
     }
@@ -1639,6 +1648,7 @@ import Layout from '../layouts/Layout.astro';
     }
     #hakster-agent[data-state="typing"] .hakster-badge,
     #hakster-agent[data-state="working"] .hakster-badge,
+    #hakster-agent[data-state="building"] .hakster-badge,
     #hakster-agent[data-state="listening"] .hakster-badge,
     #hakster-agent[data-state="speaking"] .hakster-badge {
       background: #00ff41; box-shadow: 0 0 6px rgba(0, 255, 65, .8);
@@ -1779,11 +1789,13 @@ import Layout from '../layouts/Layout.astro';
     #hakster-call-panel[data-state="listening"] .hk-call-bars { display: flex; }
     #hakster-call-panel[data-state="listening"] .hk-call-bars i { animation: hk-call-bar .8s ease-in-out infinite; }
     #hakster-call-panel[data-state="working"] .hk-call-ring,
-    #hakster-call-panel[data-state="typing"] .hk-call-ring {
+    #hakster-call-panel[data-state="typing"] .hk-call-ring,
+    #hakster-call-panel[data-state="building"] .hk-call-ring {
       border-color: rgba(0, 255, 65, .75); box-shadow: 0 0 10px rgba(0, 255, 65, .35); animation: hakster-pulse 1.4s infinite;
     }
     #hakster-call-panel[data-state="working"] .hk-call-dots,
-    #hakster-call-panel[data-state="typing"] .hk-call-dots { display: flex; }
+    #hakster-call-panel[data-state="typing"] .hk-call-dots,
+    #hakster-call-panel[data-state="building"] .hk-call-dots { display: flex; }
     #hakster-call-panel[data-state="speaking"] .hk-call-ring {
       border-color: #00ff41; box-shadow: 0 0 14px rgba(0, 255, 65, .55); animation: hakster-pulse .7s infinite;
     }
@@ -3992,9 +4004,16 @@ import Layout from '../layouts/Layout.astro';
       haksterAgentResetTimer = window.setTimeout(() => haksterAgent('idle', ''), delay);
     }
 
-    function setLiveStatus(text: string) {
+    // A build is what the owner asked the avatar to show: writing or editing files
+    // and running a build command raise 'building' so the avatar visibly works on a
+    // build instead of a generic 'working' chip. Everything else stays 'working'.
+    const BUILD_TOOL_RE = /^(?:write|edit|patch|create|delete)_?(?:file|directory|dir)?$|(?:write|edit|patch|create_file)/i;
+    const BUILD_CMD_RE = /\b(?:build|rebuild|npm|pnpm|yarn|npx|astro|vite|tsc|make|cmake|gradle|mvn|compile|bundle|deploy|install|migrate)\b/i;
+    function looksLikeBuildTool(name = '') { return BUILD_TOOL_RE.test(name); }
+    function looksLikeBuildCommand(cmd = '') { return BUILD_CMD_RE.test(cmd); }
+    function setLiveStatus(text: string, kind: 'working' | 'building' = 'working') {
       if (sendStatusTextEl) sendStatusTextEl.textContent = text;
-      if (busy) haksterAgent('working', text);
+      if (busy) haksterAgent(kind, text);
     }
     function setBusyState(isBusy: boolean) {
       busy = isBusy;
@@ -4920,7 +4939,7 @@ import Layout from '../layouts/Layout.astro';
                   const shortHint = argHint ? `: ${String(argHint).replace(/^\/home\/ghost\/haksterAi\//, '').slice(0, 60)}` : '';
                   const toolLabel = toolName ? `${toolName}${shortHint}` : 'Using tool';
                   setAgentLoopStatus(lastBubble, toolLabel);
-                  setLiveStatus(`⚙ ${toolLabel}`);
+                  setLiveStatus(`⚙ ${toolLabel}`, looksLikeBuildTool(toolName) ? 'building' : 'working');
                   if (toolName === 'web_search' || toolName === 'firecrawl_scrape') {
                     const target = args.query || args.url || args.search || JSON.stringify(args);
                     const msg: Message = {
@@ -4947,7 +4966,8 @@ import Layout from '../layouts/Layout.astro';
                 } else if (event.type === 'shell_start') {
                   const cmdShort = (event.command || '').slice(0, 60);
                   setAgentLoopStatus(lastBubble, event.command ? `$ ${cmdShort}` : 'Running shell');
-                  setLiveStatus(`⚡ $ ${cmdShort || 'shell command'}`);
+                  setLiveStatus(`⚡ $ ${cmdShort || 'shell command'}`,
+                                looksLikeBuildCommand(event.command || '') ? 'building' : 'working');
                   const key = event.tool_call_id || `shell-${Date.now()}`;
                   const el = addScriptBubble(event.command || '', event.cwd || '');
                   const msg: Message = { role: 'script', content: el.textContent || '' };
@@ -6608,6 +6628,80 @@ import Layout from '../layouts/Layout.astro';
       // Prewarm (added 2026-12-12): fill the cache and the quick row before the
       // sheet is ever opened, so the first open is a paint and not a round trip.
       void refresh();
+    })();
+  </script>
+  <script>
+    // Live avatar (restored 2026-12-29 at the owner's request): the owner's Muse
+    // avatar frames animate on HaksterAI's own agent slots — the conversation
+    // header, the hero and the call panel. Same avatar, same motion as Muse. The
+    // speed follows the live agent state already published on [data-hakster-agent]:
+    // slow at rest, quicker while it types, quickest while it works and builds. The
+    // still logo paints first and stays as the fallback — no frames, no JS, or an OS
+    // "reduce motion" setting all leave it looking exactly as it did before.
+    (() => {
+      const FRAMES = Array.from({ length: 15 }, (_, i) =>
+        `/hakster-avatar/frames/frame-${String(i + 1).padStart(2, '0')}.webp`);
+      const FRAME_MS: Record<string, number> = {
+        idle: 240, listening: 130, typing: 90, working: 90, building: 70, speaking: 150,
+      };
+      const slots = () => Array.from(document.querySelectorAll<HTMLImageElement>('img[data-live-avatar]'));
+      if (slots().length === 0) return;
+      for (const img of slots()) img.dataset.stillSrc = img.getAttribute('src') || '/haksterai-logo.png';
+
+      const reduced = window.matchMedia('(prefers-reduced-motion: reduce)');
+      let idx = 0;
+      let timer = 0;
+      let running = false;
+
+      const state = () => document.querySelector('[data-hakster-agent]')?.getAttribute('data-state') || 'idle';
+      const frameDelay = () => FRAME_MS[state()] ?? 240;
+
+      function paint(i: number) {
+        const next = FRAMES[i];
+        for (const img of slots()) if (img.getAttribute('src') !== next) img.setAttribute('src', next);
+      }
+      function schedule() {
+        window.clearTimeout(timer);
+        if (!running || document.hidden) return;
+        timer = window.setTimeout(() => {
+          idx = (idx + 1) % FRAMES.length;
+          paint(idx);
+          schedule();
+        }, frameDelay());
+      }
+      function start() {
+        if (reduced.matches) return;
+        running = true;
+        paint(idx);
+        schedule();
+      }
+      function stop() {
+        running = false;
+        window.clearTimeout(timer);
+        for (const img of slots()) {
+          const still = img.dataset.stillSrc;
+          if (still) img.setAttribute('src', still);
+        }
+      }
+
+      // A state change has to be felt at once, not after the current frame's delay:
+      // re-arm the timer so 'building' speeds the avatar up the instant the stream
+      // says so, and 'idle' slows it back down without waiting out a long frame.
+      for (const el of Array.from(document.querySelectorAll('[data-hakster-agent]'))) {
+        new MutationObserver(() => { if (running) schedule(); })
+          .observe(el, { attributes: true, attributeFilter: ['data-state'] });
+      }
+
+      // Frame 01 first, so the avatar snaps in with one paint, then the rest warm in
+      // the background. A frame that fails to load leaves the still logo in place.
+      const first = new Image();
+      first.onload = start;
+      first.src = FRAMES[0];
+      for (const src of FRAMES.slice(1)) new Image().src = src;
+
+      // A hidden tab animates nothing; coming back resumes where it left off.
+      document.addEventListener('visibilitychange', schedule);
+      reduced.addEventListener?.('change', () => (reduced.matches ? stop() : start()));
     })();
   </script>
 </Layout>
