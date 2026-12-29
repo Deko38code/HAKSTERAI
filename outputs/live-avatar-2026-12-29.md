@@ -26,6 +26,11 @@ the still logo.
   art stays inside the inscribed circle (≤ ~0.3 % of sampled pixels in the outer ring), so the round
   crop does not cut the character.
 - Commit **2c50a20** pushed, `git status --porcelain` clean afterwards.
+- Built-script runtime proof (2026-12-29 12:21Z): the exact `<script>` from `dist/build/index.html` served with the
+  real frames and three `img[data-live-avatar]` swapped all three from `/haksterai-logo.png` to
+  `/hakster-avatar/frames/frame-06.webp` (naturalWidth 256), recorded `data-still-src`, and kept advancing
+  frame-03 → frame-06 → frame-09, including while a `[data-hakster-agent data-state="working"]` element was
+  present — so the per-state tick is driven by the page's own `haksterAgent()` state, not a decorative loop.
 
 ## Open item
 
