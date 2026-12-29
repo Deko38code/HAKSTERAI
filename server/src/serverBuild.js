@@ -202,9 +202,39 @@ function lastWorkEnd() {
   return Math.max(lastLongEnd, lastTurnEnd);
 }
 
+// ── Runs the crash-catcher knows are still live (added 2026-12-29) ──────────
+// A turn request is not the only shape of live work. The agent can be running
+// from a caller whose turn request already returned (CLI lane, queued steer,
+// background run), and a restart then cuts a run the client cannot replay —
+// which reads to the owner as "the server keeps stopping". Measured today:
+// three restarts 7-11 min apart, each with a run stuck in the "starting"
+// phase (crash-reports/2026-12-29T07-22, -07-29, -07-41). The run list is
+// already on disk in crash-watch/live-state.json, so this reads it rather than
+// adding a second source of truth. Cached briefly: status() is called by
+// /api/version on every poll, and this must stay cheap. Runs older than
+// RUN_STALE_MS are ignored so an abandoned entry can never hold an apply for
+// ever (the apply is best-effort; the owner can always force it).
+const RUN_LIVE_TTL_MS = 2000;
+const RUN_STALE_MS = 15 * 60 * 1000;
+let runCache = { at: 0, count: 0 };
+
+function liveRunCount() {
+  const now = Date.now();
+  if (now - runCache.at < RUN_LIVE_TTL_MS) return runCache.count;
+  let count = 0;
+  try {
+    const snap = require('./crashCatcher').snapshot();
+    const runs = snap && snap.live && Array.isArray(snap.live.runs) ? snap.live.runs : [];
+    count = runs.filter((r) => r && typeof r.startedAt === 'number' && now - r.startedAt < RUN_STALE_MS).length;
+  } catch (_) { count = 0; }
+  runCache = { at: now, count };
+  return count;
+}
+
 /** Why an apply is being held, for the status payload and the log. */
 function holdReason() {
   if (turnsActive > 0) return 'agent turn in progress';
+  if (liveRunCount() > 0) return 'agent run in flight';
   if (longLived > 0) return 'live request open';
   if (Date.now() - BOOT.at < MIN_UPTIME_MS) return 'booting';
   if (Date.now() - lastWorkEnd() < QUIET_MS) return 'quiet window';
@@ -215,6 +245,7 @@ function isIdle() {
   // An agent turn is live work whatever it has printed so far: a restart here
   // would cut a turn the CLI cannot replay. This is the hold that matters.
   if (turnsActive > 0) return false;
+  if (liveRunCount() > 0) return false;   // a run the client cannot replay
   if (longLived > 0) return false;
   if (Date.now() - BOOT.at < MIN_UPTIME_MS) return false;
   // An attached but idle CLI is not work (2026-12-27): it polls, its poll
@@ -302,7 +333,7 @@ function applyNow(reason, notify, opts = {}) {
       // tick tries again; an explicit owner apply (opts.force) still goes.
       if (!opts.force) {
         const live = status();
-        if (live.turnsActive > 0 || live.longLived > 0) {
+        if (live.turnsActive > 0 || live.longLived > 0 || liveRunCount() > 0) {
           applying = false;
           lastApply = { at: new Date().toISOString(), reason, cancelled: live.holdReason || 'work started' };
           console.log('[server-build] apply cancelled — ' + (live.holdReason || 'live work') + ' started inside the exit window');
