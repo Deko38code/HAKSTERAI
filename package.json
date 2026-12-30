@@ -64,7 +64,9 @@
     "venues:best": "node scripts/venues.cjs --best",
     "venues:adapters": "node scripts/venues.cjs --adapters",
     "venues:dex": "node scripts/venues.cjs --dex",
-    "balance": "node scripts/stripe-balance.cjs"
+    "balance": "node scripts/stripe-balance.cjs",
+    "health:server": "bash scripts/haksterai-server-health.sh",
+    "health:server:once": "bash scripts/haksterai-server-health.sh --once"
   },
   "dependencies": {
     "@ai-sdk/anthropic": "^4.0.78",
