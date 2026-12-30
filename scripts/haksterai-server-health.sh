@@ -32,6 +32,7 @@
 #   HEALTH_PROBE_HOST               optional host:port form (derived if unset)
 #   HEALTH_FAIL_THRESHOLD=3        failed probes before a restart
 #   HEALTH_MAX_RESTARTS_PER_HOUR=3 cap per app, then it stops healing
+#   HEALTH_STATE_FILE              override the persisted counter file
 #   HEALTH_DISK_PCT=90             warn threshold for /
 #   HEALTH_MEM_PCT=90              warn threshold for used memory
 #   HEALTH_AUTO_RESTART=1          0 = observe only, never restart
@@ -55,6 +56,7 @@ ROOT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)"
 LOG_DIR="$ROOT_DIR/logs"
 LOG_FILE="$LOG_DIR/server-health.log"
 LOCK_FILE="$LOG_DIR/.server-health.lock"
+STATE_FILE="${HEALTH_STATE_FILE:-$LOG_DIR/.server-health.state}"   # counters persist across --once runs
 LOG_MAX_BYTES=$((10 * 1024 * 1024))   # rotate our own log, nobody else's
 
 ONCE=0
@@ -144,6 +146,52 @@ hour_bucket() {
     WINDOW[$app]="$now"
     RESTARTS[$app]=0
   fi
+}
+
+# Counters must survive process exit: cron runs this with --once every few
+# minutes, so in-memory FAILS/RESTARTS would reset to zero on every pass and
+# neither the fail threshold nor the hourly cap could ever be reached.
+# Format: one line per app, "name|fails|restarts|window_epoch".
+load_state() {
+  [ -f "$STATE_FILE" ] || return 0
+  local app f r w
+  while IFS='|' read -r app f r w; do
+    [ -n "${app:-}" ] || continue
+    case "$app" in *[!A-Za-z0-9._-]*) continue ;; esac
+    [[ "${f:-}" =~ ^[0-9]+$ ]] && FAILS[$app]="$f"
+    [[ "${r:-}" =~ ^[0-9]+$ ]] && RESTARTS[$app]="$r"
+    [[ "${w:-}" =~ ^[0-9]+$ ]] && WINDOW[$app]="$w"
+  done <"$STATE_FILE"
+  return 0
+}
+
+save_state() {
+  local app f r w tmp now cutoff
+  tmp="$STATE_FILE.tmp.$$"
+  now=$(date +%s 2>/dev/null || echo 0)
+  cutoff=$(( now - 7200 ))   # an unwatched app's counters are stale after 2h
+  : >"$tmp" || return 1
+  for app in $HEALTH_SERVICES; do
+    printf '%s|%s|%s|%s\n' "$app" "${FAILS[$app]:-0}" "${RESTARTS[$app]:-0}" "${WINDOW[$app]:-0}" >>"$tmp"
+  done
+  # Keep counters for apps this run did not watch (ad-hoc run, narrower
+  # HEALTH_SERVICES). Without this, one manual run would silently reset another
+  # app's restart cap and re-arm up to 12 restarts/hour on a crash loop.
+  if [ -f "$STATE_FILE" ]; then
+    while IFS='|' read -r app f r w; do
+      [ -n "${app:-}" ] || continue
+      case "$app" in *[!A-Za-z0-9._-]*) continue ;; esac
+      case " $HEALTH_SERVICES " in *" $app "*) continue ;; esac
+      case "${f:-0}${r:-0}${w:-0}" in *[!0-9]*) continue ;; esac
+      # nothing to preserve, or the hour window already expired
+      [ $(( ${f:-0} + ${r:-0} )) -gt 0 ] || continue
+      if [ "${w:-0}" -ne 0 ] && [ "${w:-0}" -lt "$cutoff" ]; then continue; fi
+      printf '%s|%s|%s|%s\n' "$app" "${f:-0}" "${r:-0}" "${w:-0}" >>"$tmp"
+    done <"$STATE_FILE"
+  fi
+  chmod 600 "$tmp" 2>/dev/null || true
+  mv -f "$tmp" "$STATE_FILE" 2>/dev/null || return 1
+  return 0
 }
 
 restart_app() {  # $1 = app, $2 = reason
@@ -267,10 +315,12 @@ pass() {
     log "WARN     cgroup /sys/fs/cgroup is '$cgfs' (expected cgroup2fs)"
   fi
 
+  [ "$DRY_RUN" -eq 1 ] || save_state
   rotate_own_log
   return "$unhealthy"
 }
 
+load_state
 log "=== haksterai-server-health.sh starting (interval ${CHECK_INTERVAL}s, services: $HEALTH_SERVICES, probe $HEALTH_PROBE_URL) ==="
 [ "$DRY_RUN" -eq 1 ] && log "DRY-RUN: nothing will be restarted, flushed or changed"
 
