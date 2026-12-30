@@ -1,0 +1,21 @@
+{
+  "name": "haksterai-whatsapp-bridge",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "WhatsApp gateway for the haksterAI agent loop — owner-only, same /api/agent/run path the Telegram bots use.",
+  "main": "bridge.js",
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "start": "node bridge.js",
+    "pair": "node bridge.js --pair",
+    "doctor": "node bridge.js --doctor"
+  },
+  "dependencies": {
+    "baileys": "7.3.1",
+    "pino": "9.5.0",
+    "qrcode-terminal": "0.12.0"
+  }
+}
