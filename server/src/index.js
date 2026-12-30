@@ -15,6 +15,7 @@ const userProviderKeys = require('./userProviderKeys');
 const providerInstances = require('./providerInstances');
 const clientDesk = require('./clientDesk');
 const crashDiagnostics = require('./crashDiagnostics');
+const farmStatus = require('./farm/status');
 const crashCatcher = require('./crashCatcher');
 const seoScore = require('./seoScore');
 
@@ -11593,6 +11594,30 @@ app.get('/api/admin/crash-diagnostics', requireOwner, (_req, res) => {
   } catch (err) {
     console.error('[crash-diagnostics] error:', err);
     res.status(500).json({ error: 'crash diagnostics failed', detail: err.message });
+  }
+});
+
+// ── hakster farm instances (owner-only, READ ONLY) ────────────────
+// Lists every instance the orchestrator has a record for: reserved port, pid,
+// status (ok | unhealthy | stopped | stale), uptime, idle time and log size.
+// server/src/farm/status.js only stats files, reads /proc and probes each
+// instance's /healthz — it never writes, signals, reaps or reclaims a port, so
+// an owner panel refresh can never stop or restart an instance. Lifecycle stays
+// in farm.sh, under the owner's hand. Stale pid files are reported, not cleared.
+app.get('/api/admin/farm/status', requireOwner, async (req, res) => {
+  res.set('Cache-Control', 'no-store, no-cache, must-revalidate, proxy-revalidate');
+  try {
+    const snap = await farmStatus.snapshot();
+    const only = String(req.query.name || '').trim();
+    if (only) {
+      snap.instances = snap.instances.filter((i) => i.name === only);
+      snap.instanceCount = snap.instances.length;
+      if (!snap.instanceCount) snap.notes.push(`no instance named ${only}`);
+    }
+    res.json(snap);
+  } catch (err) {
+    console.error('[farm-status] error:', err);
+    res.status(500).json({ error: 'farm status failed', detail: err.message });
   }
 });
 

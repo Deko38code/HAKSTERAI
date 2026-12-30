@@ -1,0 +1,34 @@
+# /etc/systemd/system/hakster.slice
+#
+# NOT INSTALLED. This file is staged here for Deke to apply as root.
+# Installing a systemd unit is owner config (RULE #0) — no agent writes it.
+#
+# To apply:
+#   sudo install -m 0644 /home/ghost/haksterAi/server/src/farm/deploy/hakster.slice \
+#                       /etc/systemd/system/hakster.slice
+#   sudo systemctl daemon-reload
+#   # then start farm instances inside the slice, e.g.
+#   #   systemd-run --slice=hakster.slice --unit=hakster-farm-foo \
+#   #     /home/ghost/haksterAi/server/src/farm/farm.sh start foo
+#
+# Caps bound the whole farm so a runaway instance cannot starve the box.
+# Values are deliberately generous on this 4-core / 7GB Dell: the farm gets
+# 2 CPUs and 2G, leaving the rest for pm2 services (hakster :3579, tunnels).
+
+[Unit]
+Description=hakster instance farm resource slice
+Documentation=file:/home/ghost/haksterAi/server/src/farm/README.md
+Before=slices.target
+
+[Slice]
+CPUAccounting=yes
+MemoryAccounting=yes
+TasksAccounting=yes
+
+CPUQuota=200%
+MemoryHigh=1536M
+MemoryMax=2G
+TasksMax=512
+
+# Farm processes are user processes; do not let one fork-bomb the slice.
+LimitNPROC=512
