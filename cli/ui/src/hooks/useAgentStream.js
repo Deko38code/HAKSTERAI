@@ -1090,7 +1090,10 @@ export function useAgentStream({
         abortRef.current = controller;
         // Two clocks, exactly as the server runs them: silence ends the turn,
         // duration alone does not. bumpIdle() is called for every chunk that
-        // arrives, so only a stream that has genuinely gone quiet hits it.
+        // carries REAL output — a `data:` frame — and never for the 5 s
+        // `:heartbeat` comments, which keep the socket warm but prove nothing
+        // about the run. Counting keep-alives here is what let a wedged run
+        // look busy forever.
         // When bytes really ARRIVED. A timer that fires after a blocked render
         // must not be able to claim silence that never happened, so the clock
         // is a timestamp of the last chunk, not the age of a scheduled callback.
@@ -1278,19 +1281,25 @@ export function useAgentStream({
           for (;;) {
             const { value, done } = await reader.read();
             if (done) break;
-            // Output is arriving: the run is alive, so the silence clock restarts.
-            bumpIdle();
             buffer += decoder.decode(value, { stream: true });
 
             // SSE frames are newline-delimited. A partial trailing line stays
             // in the buffer, because a chunk boundary is not a frame boundary.
+            let sawData = false;
             let idx;
             while ((idx = buffer.indexOf('\n')) !== -1) {
               const line = buffer.slice(0, idx).replace(/\r$/, '');
               buffer = buffer.slice(idx + 1);
               // `:heartbeat` comments exist to keep the socket warm; they carry
-              // no data and must not be parsed.
+              // no data and must not be parsed — AND they must not restart the
+              // silence clock. The server writes one every 5 s, so counting a
+              // chunk as "output" simply because bytes arrived meant this
+              // watchdog could never fire against a live server: a run whose
+              // model child wedged kept heartbeating and the turn sat at
+              // "thinking" until the operator typed (owner, 2026-12-30: "fix
+              // the stall"). Only a `data:` frame is proof the run is working.
               if (!line.startsWith('data:')) continue;
+              sawData = true;
               const payload = line.slice(5).trim();
               if (!payload) continue;
               try {
@@ -1299,6 +1308,9 @@ export function useAgentStream({
                 /* a malformed frame is not worth killing the run over */
               }
             }
+            // An unterminated `data:` line still sitting in the buffer counts
+            // too: it is bytes from the run, not a keep-alive comment.
+            if (sawData || buffer.includes('data:')) bumpIdle();
           }
 
           if (ctx.sawError) return { ok: false, aborted: false, ...ctx, error: ctx.sawError };

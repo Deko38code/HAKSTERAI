@@ -112,13 +112,18 @@ test('one version source: package.json → /cli/latest.json → the site badge',
   assert.match(ticker, /readCliVersion\(\)/);
   assert.match(ticker, /path\.join\(dir, 'cli', 'package\.json'\)/);
   assert.match(ticker, /data-cli-version=\{cliVersion\}/);
-  assert.match(ticker, /'hakster CLI', 'v' \+ cliVersion/);
+  // The marquee entries are built client-side now, so the label lives in the
+  // ticker script and not in the component's markup. Still one source: the
+  // attribute above feeds it, and the script may not invent a version.
+  const tickerJs = read('public/js/live-ticker.js');
+  assert.match(tickerJs, /'hakster CLI', 'v' \+ cliVersion/);
   // …and it refreshes from the same endpoint once the page is open, so a bump
   // reaches an already-loaded tab without a rebuild (§39.3). The refresh lives
-  // here now, not in the hero, because the page keeps exactly one live banner.
-  assert.match(ticker, /fetch\('\/cli\/latest\.json', \{ cache: 'no-store'/);
-  assert.match(ticker, /refreshVersion\(\); \}, 60000\)/);
-  assert.match(ticker, /visibilitychange'[\s\S]{0,80}refreshVersion\(\)/);
+  // in the script now, not in the hero, because the page keeps exactly one
+  // live banner.
+  assert.match(tickerJs, /fetch\('\/cli\/latest\.json', \{ cache: 'no-store'/);
+  assert.match(tickerJs, /refreshVersion\(\);? \}, 60000\)/);
+  assert.match(tickerJs, /visibilitychange'[\s\S]{0,120}refreshVersion\(\)/);
   // No second banner may reappear: the hero carries no version chip of its own.
   assert.doesNotMatch(read('src/components/Hero.astro'), /id="hero-cli-version"/);
   // No hardcoded version string may reappear in either component.

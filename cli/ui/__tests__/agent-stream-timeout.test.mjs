@@ -67,17 +67,33 @@ test('the silence window matches the server 10 min, with the same 45 min ceiling
   );
 });
 
-test('the silence clock restarts on every chunk, measured from real arrival', () => {
+test('the silence clock restarts on real output, measured from real arrival', () => {
   const body = dispatchBody();
 
   // A timestamp of the last arrived chunk, not the age of a scheduled callback.
   assert.match(body, /let lastChunkAt = Date\.now\(\);/, 'the clock is not an arrival timestamp');
   assert.match(body, /const bumpIdle = \(\) => \{\s*lastChunkAt = Date\.now\(\);\s*armIdle\(\);\s*\};/, 'bumpIdle does not record arrival and re-arm');
 
-  // …and it must be called for every chunk of stream that arrives.
+  // …and it must be bumped for the chunk that CARRIED output. The server writes
+  // `:heartbeat` comments every 5 s; bumping on those (which is what the old
+  // "any chunk that arrives" rule did) means the watchdog can never fire against
+  // a live server, so a wedged run sat at "thinking" until the operator typed
+  // (owner, 2026-12-30: "fix the stall").
   const readAt = body.indexOf('await reader.read()');
   assert.ok(readAt > 0, 'the reader loop is missing');
-  assert.match(body.slice(readAt, readAt + 260), /bumpIdle\(\);/, 'a chunk arrives but the silence clock is not bumped');
+  const loopEnd = body.indexOf('if (ctx.sawError)', readAt);
+  assert.ok(loopEnd > readAt, 'the reader loop has no end marker');
+  const chunkLoop = body.slice(readAt, loopEnd);
+  assert.match(chunkLoop, /sawData = true;/, 'a parsed data frame is not recorded as output');
+  assert.match(
+    chunkLoop,
+    /if \(sawData \|\| buffer\.includes\('data:'\)\) bumpIdle\(\);/,
+    'the clock is not bumped on output — either it never bumps, or it bumps on keep-alive comments too',
+  );
+  assert.ok(
+    !/if \(done\) break;\s*bumpIdle\(\);/.test(chunkLoop),
+    'the clock is bumped on raw chunk arrival, so a heartbeat-only run can never time out',
+  );
 
   // A timer that fires late (blocked render) must re-arm, not abort.
   assert.match(

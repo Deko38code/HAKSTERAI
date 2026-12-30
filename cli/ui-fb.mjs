@@ -9104,13 +9104,14 @@ function useAgentStream({
           for (; ; ) {
             const { value, done } = await reader.read();
             if (done) break;
-            bumpIdle();
             buffer += decoder.decode(value, { stream: true });
+            let sawData = false;
             let idx;
             while ((idx = buffer.indexOf("\n")) !== -1) {
               const line = buffer.slice(0, idx).replace(/\r$/, "");
               buffer = buffer.slice(idx + 1);
               if (!line.startsWith("data:")) continue;
+              sawData = true;
               const payload = line.slice(5).trim();
               if (!payload) continue;
               try {
@@ -9118,6 +9119,7 @@ function useAgentStream({
               } catch {
               }
             }
+            if (sawData || buffer.includes("data:")) bumpIdle();
           }
           if (ctx.sawError) return { ok: false, aborted: false, ...ctx, error: ctx.sawError };
           if (!ctx.terminal && !ctx.produced && !userAbortRef.current) {

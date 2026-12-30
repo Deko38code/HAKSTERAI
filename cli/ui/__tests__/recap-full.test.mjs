@@ -63,7 +63,11 @@ test('App grows the receipt into the panel from spare transcript rows only', () 
   const app = read('cli/ui/src/App.jsx');
   assert.ok(app.includes("import RecapPanel from './components/RecapPanel.jsx'"), 'the panel is imported');
   assert.match(app, /const recapSpare = showRecap \? Math\.max\(0, transcriptRows - 4\) : 0/, 'only spare rows are offered');
-  assert.match(app, /const showFullRecap = showRecap && recapExtra >= 2/, 'a short column keeps the one-row receipt');
+  // The full face is still gated on spare rows, but the gate is now latched
+  // while the composer holds a draft, so expanding the panel cannot lift the
+  // caret under the operator's fingers mid-steer (owner, 2026-12-29).
+  assert.match(app, /const recapWantsFull = showRecap && recapExtra >= 2/, 'a short column keeps the one-row receipt');
+  assert.match(app, /const showFullRecap = draftHeld && recapFaceRef\.current !== null/, 'the row face is no longer latched against a live draft');
   assert.match(app, /const transcriptRowsFinal = Math\.max\(4, transcriptRows - \(showFullRecap \? recapExtra : 0\)\)/, 'the transcript gives up exactly those rows');
   assert.match(app, /height=\{transcriptRowsFinal\}/, 'the transcript renders its reduced height');
   assert.match(app, /<RecapPanel[\s\S]{0,900}history=\{agent\.recapHistory\}/, 'the panel gets the recap ids');
