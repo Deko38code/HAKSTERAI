@@ -2992,6 +2992,7 @@ import { createRoot } from "@opentui/react";
 import React35, { useCallback as useCallback6, useEffect as useEffect21, useRef as useRef17, useState as useState22 } from "react";
 import fs12 from "node:fs";
 import path10 from "node:path";
+import { fileURLToPath as fileURLToPath3 } from "node:url";
 import { execFile } from "node:child_process";
 import { useKeyboard as useKeyboard9, useRenderer as useRenderer3, useSelectionHandler, useTerminalDimensions } from "@opentui/react";
 import { TextAttributes as TextAttributes26 } from "@opentui/core";
@@ -10914,6 +10915,36 @@ function App({ version = "0.1.0" }) {
       update.status === "blocked" ? `\u2B06 CLI v${update.version} staged \u2014 this is a source checkout; nothing was written, pull/install when ready` : `\u2B06 CLI v${update.version} staged \u2014 applies when the CLI restarts`
     );
   }, [update, showNotice]);
+  useEffect21(() => {
+    let bundlePath = "";
+    try {
+      bundlePath = fileURLToPath3(import.meta.url || "");
+    } catch {
+      return void 0;
+    }
+    if (!bundlePath || !bundlePath.endsWith(".mjs")) return void 0;
+    const startedAt = Date.now();
+    let announced = "";
+    const check = () => {
+      try {
+        const st = fs12.statSync(bundlePath);
+        if (!st.isFile()) return;
+        if (st.mtimeMs <= startedAt + 6e4) return;
+        const key = String(Math.round(st.mtimeMs));
+        if (announced === key) return;
+        announced = key;
+        const when = new Date(st.mtimeMs).toLocaleTimeString();
+        const text = `\u2B06 a newer CLI build was written at ${when} \u2014 this session still runs the ${new Date(startedAt).toLocaleTimeString()} one; restart the CLI to pick it up`;
+        showNotice(text);
+        agent.note(text, "notice");
+      } catch {
+      }
+    };
+    check();
+    const timer = setInterval(check, 6e4);
+    if (timer.unref) timer.unref();
+    return () => clearInterval(timer);
+  }, [agent, showNotice]);
   const settingsRows = React35.useMemo(() => {
     void prefsTick;
     let rows2 = [];

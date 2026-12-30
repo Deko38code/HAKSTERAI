@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import fs from 'node:fs';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { execFile } from 'node:child_process';
 import { useKeyboard, useRenderer, useSelectionHandler, useTerminalDimensions } from '@opentui/react';
 import { TextAttributes } from '@opentui/core';
@@ -949,6 +950,45 @@ export default function App({ version = '0.1.0' }) {
         : `⬆ CLI v${update.version} staged — applies when the CLI restarts`,
     );
   }, [update, showNotice]);
+
+  // ⬆ Stale-bundle guard: this session is not the newest build on disk.
+  // The updater above only knows about published versions, so a bundle rebuilt
+  // in place — the normal way a fix lands in this checkout — went unnoticed by
+  // a running TUI: on 2026-12-30 the silence-watchdog fix was compiled into
+  // cli/ui-fb.mjs at 22:17 while the live session had loaded the 09:30 bundle,
+  // so the operator kept reporting the stall the fix removes and had no way to
+  // tell the running code was old (owner, 2026-12-30: "fix the stall"). A
+  // rebuild cannot be swapped into a live process, so the honest thing to do is
+  // say it, once per build, in the place the operator is looking.
+  useEffect(() => {
+    let bundlePath = '';
+    try {
+      bundlePath = fileURLToPath(import.meta.url || '');
+    } catch { return undefined; }
+    if (!bundlePath || !bundlePath.endsWith('.mjs')) return undefined;
+    const startedAt = Date.now();
+    let announced = '';
+    const check = () => {
+      try {
+        const st = fs.statSync(bundlePath);
+        if (!st.isFile()) return;
+        // The bundle that loaded this code was written just before the load, so
+        // a write inside the startup window is this build, not a newer one.
+        if (st.mtimeMs <= startedAt + 60000) return;
+        const key = String(Math.round(st.mtimeMs));
+        if (announced === key) return;
+        announced = key;
+        const when = new Date(st.mtimeMs).toLocaleTimeString();
+        const text = `⬆ a newer CLI build was written at ${when} — this session still runs the ${new Date(startedAt).toLocaleTimeString()} one; restart the CLI to pick it up`;
+        showNotice(text);
+        agent.note(text, 'notice');
+      } catch { /* a missing bundle is not this check's business */ }
+    };
+    check();
+    const timer = setInterval(check, 60000);
+    if (timer.unref) timer.unref();
+    return () => clearInterval(timer);
+  }, [agent, showNotice]);
 
   // ── Settings: one list for the settings page and the /menu SETTINGS section.
   // Read from the same cli-prefs.json the rest of the CLI uses; `prefsTick`
