@@ -90,6 +90,14 @@
         const AUTO_APPLY_MS = 12000;        // owner: "12 sec auto apply feat"
         const AUTO_APPLY_QUIET_MS = 5000;   // after a real click/key, wait this long
         const AUTO_APPLY_FOCUS_MAX_MS = 60000; // a focused field holds it at most this long
+        // One apply per build per tab (owner, 2026-12-30: the admin dashboard
+        // "keeps updating threw applet"). An apply is a reload; if the reloaded
+        // page still reports the build this tab already reloaded for, reloading
+        // again cannot change anything — that is a loop, so the applet rests on
+        // the tab and says so instead. Keyed by build, so the next real build
+        // clears it by itself.
+        const APPLY_GUARD_KEY = 'phantom-applet-apply-guard';
+        const APPLY_GUARD_MS = 10 * 60 * 1000;
 
         let state = 'checking';
         let serverApplying = false;
@@ -493,6 +501,26 @@
         };
         const clearLater = () => { try { localStorage.removeItem(LATER_KEY); } catch {} };
 
+        // ── reload-loop guard ────────────────────────────────────────────
+        // An auto-apply is a reload. If the page comes back still reporting the
+        // same build, a second reload would do exactly nothing — so this tab
+        // applies once per build and then leaves the update to a human.
+        const applyGuard = () => {
+          try {
+            const g = JSON.parse(localStorage.getItem(APPLY_GUARD_KEY) || 'null');
+            if (!g || !g.build || !Number.isFinite(Number(g.at))) return null;
+            return Date.now() - Number(g.at) < APPLY_GUARD_MS ? g : null;
+          } catch { return null; }
+        };
+        const guardHolds = (build) => {
+          const g = applyGuard();
+          return !!(g && build && String(g.build) === String(build));
+        };
+        const markApplied = (build) => {
+          if (!build) return;
+          try { localStorage.setItem(APPLY_GUARD_KEY, JSON.stringify({ build: String(build), at: Date.now() })); } catch {}
+        };
+
         // ── automatic apply ──────────────────────────────────────────────
         // A ready build is applied, not parked. The countdown shown in the
         // detail line is computed from this clock, so what the card says and
@@ -586,6 +614,14 @@
         // version poll and the one-second clock cannot disagree.
         const paintReadyDetail = () => {
           if (!detailEl || state !== 'ready' || !readyBuild || readLater()) return;
+          if (guardHolds(readyBuild)) {
+            // This tab already reloaded for this build and came back on the same
+            // one. Say that plainly instead of promising a countdown that would
+            // only reload it again (§10: no invented progress, no silent loop).
+            detailEl.textContent = 'Build ' + short(readyBuild) + ' is live — this tab is still on '
+              + short(pageBuildNow()) + ' after one reload. Reload the page yourself when you are ready.';
+            return;
+          }
           const left = autoApplyLeftSec();
           detailEl.textContent = 'Update ready — page build ' + short(readyBuild) + ' is live; this tab is on ' + short(pageBuildNow())
             + (left > 0
@@ -611,6 +647,9 @@
         };
         const armAutoApply = (build) => {
           if (!build) return;
+          // One apply per build per tab: a second reload of the same build
+          // cannot land anywhere new (see APPLY_GUARD_KEY).
+          if (guardHolds(build)) return;
           if (autoApplyBuild === build && autoApplyAt) return;
           clearTimeout(autoApplyTimer);
           autoApplyBuild = build;
@@ -840,6 +879,9 @@
           // "make go from update ready to when finished says update applied
           // stable").
           try { sessionStorage.setItem(APPLIED_KEY, JSON.stringify({ build: readyBuild || (live.job && live.job.buildId) || '', at: Date.now() })); } catch {}
+          // Remember this tab already reloaded for this build, so the reloaded
+          // page cannot arm the same apply again (reload-loop guard).
+          markApplied(readyBuild || (live.job && live.job.buildId) || '');
           let ok = true;
           try { ok = typeof window.haksterServerHealthy === 'function' ? await window.haksterServerHealthy() : true; } catch { ok = false; }
           if (ok) { location.reload(); return; }
@@ -926,7 +968,19 @@
             if (chipCodeEl) chipCodeEl.textContent = shortClock(data && data.build);
 
             const pageBuild = pageBuildNow();
-            const newerBuild = !!(data && data.build && pageBuild && data.build !== pageBuild);
+            // "Newer" means the server is ahead of this tab — not merely
+            // different. Build ids are ISO stamps, so compare them as times: a
+            // page stamped a couple of milliseconds ahead of the id /api/version
+            // publishes (a single build that evaluated its config in two render
+            // processes, 2026-12-29) used to read as a permanent update, and the
+            // auto-apply reloaded the admin dashboard in a loop for good. A
+            // page ahead of the server has nothing to fetch. Non-ISO ids (a git
+            // sha) fall back to plain inequality, which is all they can support.
+            const buildTime = (v) => { const t = Date.parse(String(v || '')); return Number.isFinite(t) ? t : NaN; };
+            const serverT = buildTime(data && data.build);
+            const pageT = buildTime(pageBuild);
+            const newerBuild = !!(data && data.build && pageBuild && data.build !== pageBuild
+              && (Number.isFinite(serverT) && Number.isFinite(pageT) ? serverT > pageT : true));
             // While a build owns the card, the version poll must not overwrite
             // the measured stage/percent with "up to date" — but it keeps the
             // build ids and checked timestamp fresh underneath.
@@ -1033,7 +1087,7 @@
                   // page — so a hard refresh can never pop the card open. The
                   // card opens by itself only when a new build appears while
                   // the page is already open: a real update during the session.
-                  if (!freshLoad && pageEngaged && !chatSurface()) {
+                  if (!freshLoad && pageEngaged && !chatSurface() && !guardHolds(readyBuild)) {
                     clearTimeout(dockTimer); clearTimeout(hideTimer); dockPending = false; dockDelay = 0;
                     setMode('card');
                     openReason = 'session-update'; root.dataset.openReason = openReason;

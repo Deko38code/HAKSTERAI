@@ -38,6 +38,13 @@ const LABEL = arg('label', 'HaksterAI update');
 const NOTE = arg('note', '');
 
 const buildId = 'hak-' + new Date().toISOString().replace(/[-:.TZ]/g, '').slice(0, 14) + '-' + Math.random().toString(16).slice(2, 8);
+// The page build id is decided here, once, and handed to astro through the
+// environment. Astro renders pages in several processes and each one evaluates
+// astro.config.mjs; without a single value from outside, one build stamped two
+// ids milliseconds apart and every page on the second id read as "update
+// available" forever (the applet's auto-apply reload loop on /admin, fixed
+// 2026-12-30). One build = one id, published by /api/version.
+const PAGE_BUILD_ID = new Date().toISOString();
 const logPath = path.join(ROOT, 'logs', 'build-update-' + buildId + '.log');
 fs.mkdirSync(path.dirname(logPath), { recursive: true });
 
@@ -60,6 +67,27 @@ function readBuildMeta(file) {
     const m = html.match(/<meta\s+name=["']haksterai-build["']\s+content=["']([^"']+)/i);
     return m ? m[1] : '';
   } catch { return ''; }
+}
+
+function readSplitBuildIds(dir) {
+  const ids = new Set();
+  const pages = [];
+  const walk = (d, depth) => {
+    if (depth > 6) return;
+    let entries = [];
+    try { entries = fs.readdirSync(d, { withFileTypes: true }); } catch { return; }
+    for (const e of entries) {
+      const p = path.join(d, e.name);
+      if (e.isDirectory()) walk(p, depth + 1);
+      else if (e.name.endsWith('.html')) pages.push(p);
+    }
+  };
+  walk(dir, 0);
+  for (const file of pages) {
+    const id = readBuildMeta(file);
+    if (id) ids.add(id);
+  }
+  return [...ids];
 }
 
 function httpStatus(urlPath) {
@@ -101,11 +129,25 @@ function fail(stageId, message, tail) {
   // 2. Build into dist-next only.
   livejob.stage('build', 'running', LABEL);
   const hb = setInterval(() => { try { livejob.heartbeat(); } catch {} }, 5000);
-  const built = spawnSync('npx', ['astro', 'build', '--outDir', 'dist-next'], { cwd: ROOT, encoding: 'utf8', timeout: 15 * 60 * 1000 });
+  const built = spawnSync('npx', ['astro', 'build', '--outDir', 'dist-next'], {
+    cwd: ROOT,
+    encoding: 'utf8',
+    timeout: 15 * 60 * 1000,
+    env: { ...process.env, HAKSTER_BUILD_ID: PAGE_BUILD_ID },
+  });
   clearInterval(hb);
   const tail = ((built.stdout || '') + (built.stderr || '')).split('\n').slice(-40);
   log(tail.join('\n'));
   if (built.status !== 0) fail('build', 'astro build exited ' + built.status, tail);
+  // One build must carry one id on every page. Two ids inside a single build
+  // (astro renders pages in parallel processes, each re-evaluating the config)
+  // is what made /admin "keep updating" through the applet on 2026-12-30: every
+  // page holding the id /api/version does not publish reads as an update that
+  // can never be applied. Refuse to publish a split build.
+  const builtIds = readSplitBuildIds(DIST_NEXT);
+  if (builtIds.length > 1) {
+    fail('build', 'split build ids — ' + builtIds.join(' / '), ['every page in one build must share the id /api/version publishes']);
+  }
   livejob.stage('build', 'done');
 
   // 2b. The standing SEO layout rule (AGENTS.md) is a gate, not a note: a build

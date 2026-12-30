@@ -86,6 +86,14 @@
           try {
             const latest = await remoteBuildId();
             if (!latest || latest === currentBuild) return;
+            // Only a build the server is actually *ahead* on is an update. A page
+            // stamped ahead of the id /api/version publishes (one build can carry
+            // two ids milliseconds apart) has nothing to fetch, and reloading it
+            // for that difference is a loop. ISO ids compare as times; anything
+            // else (a git sha) falls back to plain inequality.
+            const t = (v) => { const n = Date.parse(String(v || '')); return Number.isFinite(n) ? n : NaN; };
+            const latestT = t(latest); const currentT = t(currentBuild);
+            if (Number.isFinite(latestT) && Number.isFinite(currentT) && latestT <= currentT) return;
             // The Phantom server applet in the bottom-right corner owns the update
             // UI on every page that carries it (the same widget as junkalot.co).
             // This top banner stays as the fallback for pages without the applet,

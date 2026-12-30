@@ -1,15 +1,50 @@
 // @ts-check
 import { defineConfig } from 'astro/config';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import crypto from 'node:crypto';
 
 import tailwindcss from '@tailwindcss/vite';
 
-// One build id per `astro build`, evaluated once here and injected into every
-// page. The layout used to call `new Date()` while rendering each page, which
-// stamped every page with a slightly different id (milliseconds apart) — that
-// made the "update ready" toast fire falsely after a deploy. Live testing on
-// 2026-11-16 caught it: /plans/ loaded ...05:25:31.320Z while /api/version
-// reported ...05:25:31.345Z from the same build.
-const BUILD_ID = new Date().toISOString();
+// One build id per `astro build`, injected into every page. The layout used to
+// call `new Date()` while rendering each page, which stamped every page with a
+// slightly different id (milliseconds apart) — that made the "update ready"
+// toast fire falsely after a deploy. Live testing on 2026-11-16 caught it:
+// /plans/ loaded ...05:25:31.320Z while /api/version reported ...05:25:31.345Z
+// from the same build.
+//
+// 2026-12-30: a module-level `new Date()` is still not enough, because Astro
+// renders pages in more than one process and each process evaluates this config
+// again. The 2026-12-29 build came out with two ids two milliseconds apart: 21
+// pages (every /admin/* page, /dashboard, /build, /hack, /hakterm, /bots) on
+// ...19.032Z, 9 pages on ...19.030Z. /api/version publishes the id baked into
+// dist/index.html, so each page holding the other id read as "an update is
+// available" for good, and the applet's auto-apply reloaded it in a loop — the
+// admin dashboard never stopped "updating". The id is now fetched from a single
+// source: HAKSTER_BUILD_ID from the build pipeline
+// (scripts/build-update.cjs), or a marker file that a parallel worker of the
+// same run reuses. The reuse window is 60 s — long enough to cover one build's
+// workers, short enough that a later build always gets its own id.
+const ID_MARKER = path.join(
+  os.tmpdir(),
+  'hakster-astro-build-id-' + crypto.createHash('sha1').update(process.cwd()).digest('hex').slice(0, 12),
+);
+const ID_REUSE_MS = 60 * 1000;
+function oneBuildId() {
+  const fromEnv = String(process.env.HAKSTER_BUILD_ID || '').trim();
+  if (fromEnv) return fromEnv;
+  const now = Date.now();
+  try {
+    const age = now - fs.statSync(ID_MARKER).mtimeMs;
+    const prev = fs.readFileSync(ID_MARKER, 'utf8').trim();
+    if (prev && age >= 0 && age < ID_REUSE_MS) return prev;
+  } catch {}
+  const id = new Date(now).toISOString();
+  try { fs.writeFileSync(ID_MARKER, id); } catch {}
+  return id;
+}
+const BUILD_ID = oneBuildId();
 
 // https://astro.build/config
 export default defineConfig({
