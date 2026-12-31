@@ -3243,10 +3243,22 @@ app.use((req, res, next) => {
   // https, and the only framed content is the terminal's live-preview iframe,
   // which deliberately frames arbitrary user-supplied URLs (frame-src is open
   // for that reason alone). Everything else stays same-origin.
+  // Tightened 2027-01-01 after a muse audit flagged 'unsafe-inline'/'unsafe-eval':
+  //   • 'unsafe-eval' dropped — `dist/` contains zero eval()/new Function() calls,
+  //     and the dynamic-codegen libraries that need it are not bundled. Removing
+  //     it kills an entire class of XSS payload without changing app behaviour.
+  //   • the bare `https:` scheme in script-src replaced with the three hosts the
+  //     build actually loads from (verified by grep over dist/: xterm from
+  //     jsdelivr, Stripe.js injected at checkout, Telegram web-app widget).
+  //     A bare scheme let an injected <script src=//attacker> execute.
+  //   • style-src `https:` narrowed to Google Fonts, the only external stylesheet.
+  // 'unsafe-inline' in script-src is deliberately retained: 50 distinct inline
+  // blocks across 35 built pages, and the app-preview document inherits this
+  // policy via its iframe, so nonces would need an HTML-rewrite pipeline.
   const CSP_ENFORCED = [
     "default-src 'self'",
-    "script-src 'self' 'unsafe-inline' 'unsafe-eval' https:",
-    "style-src 'self' 'unsafe-inline' https:",
+    "script-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net https://js.stripe.com https://*.stripe.com https://telegram.org",
+    "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
     "img-src 'self' data: blob: https:",
     "font-src 'self' data: https:",
     "media-src 'self' data: blob: https:",
@@ -11389,6 +11401,45 @@ app.get('/api/artifacts/:id/download', (req, res) => {
   archive.finalize();
 });
 
+// In-memory stand-in for Web Storage inside a sandboxed (opaque-origin) preview.
+// `/preview/:id` is served under the `sandbox` CSP directive with no
+// `allow-same-origin`, so the document runs on an opaque origin and the real
+// localStorage/sessionStorage throw SecurityError on first touch. Without this a
+// generated demo that persists state would die on its first getItem call. Injected
+// before the page's own markup, so the app never sees the throwing originals.
+const PREVIEW_STORAGE_SHIM = `<script>(function(){
+  function mem(){
+    var d = {};
+    return {
+      getItem: function(k){ k = String(k); return Object.prototype.hasOwnProperty.call(d,k) ? d[k] : null; },
+      setItem: function(k,v){ d[String(k)] = String(v); },
+      removeItem: function(k){ delete d[String(k)]; },
+      clear: function(){ d = {}; },
+      key: function(i){ var ks = Object.keys(d); return i < ks.length ? ks[i] : null; },
+      get length(){ return Object.keys(d).length; }
+    };
+  }
+  ['localStorage','sessionStorage'].forEach(function(name){
+    try { window[name].getItem('__preview_probe__'); return; } catch (e) {}
+    try { Object.defineProperty(window, name, { value: mem(), configurable: true }); } catch (e) {}
+  });
+})();</script>`;
+
+// Insert the shim as early as is safe: right after <head>, else straight away.
+function withPreviewShim(html) {
+  const head = /<head[^>]*>/i.exec(html);
+  if (!head) return PREVIEW_STORAGE_SHIM + html;
+  const i = head.index + head[0].length;
+  return html.slice(0, i) + PREVIEW_STORAGE_SHIM + html.slice(i);
+}
+
+// Artifact titles are model- or user-supplied; never interpolate them raw.
+function escapeHtmlText(v) {
+  return String(v == null ? '' : v).replace(/[&<>"']/g, (c) => (
+    { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]
+  ));
+}
+
 // GET /preview/:id — Serve artifact preview (live sandboxed app)
 app.get('/preview/:id', (req, res) => {
   const db = getDb();
@@ -11411,7 +11462,7 @@ app.get('/preview/:id', (req, res) => {
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>${artifact.title}</title>
+<title>${escapeHtmlText(artifact.title)}</title>
 <style>${css}</style>
 </head>
 <body>
@@ -11431,8 +11482,32 @@ app.get('/preview/:id', (req, res) => {
   }
 
   res.setHeader('Content-Type', 'text/html');
-  res.setHeader('Content-Security-Policy', "default-src 'unsafe-inline' 'unsafe-eval' * data: blob:;");
-  res.send(html);
+  // 2027-01-01 (muse audit follow-up) — this document is arbitrary creator-supplied
+  // HTML running under haksterai.com's own origin, and it shipped a wide-open policy
+  // (`default-src 'unsafe-inline' 'unsafe-eval' * data: blob:`). Opened as a
+  // top-level tab that is stored XSS on the site: any account can generate an
+  // artifact whose HTML calls the owner's admin APIs with the viewer's session, and
+  // `/preview/:id` needs no auth, so the link only has to be clicked.
+  //
+  // The fix is the `sandbox` directive without `allow-same-origin`. The browser
+  // drops the document onto an opaque origin, so it keeps full freedom *inside*
+  // (inline, eval, any CDN — a live demo needs exactly that) while losing every
+  // same-origin privilege *outside*: no cookies, no haksterai.com storage, no
+  // readable /api responses (opaque-origin fetches are cross-origin and preflighted
+  // or CORS-blocked), and no top-level navigation, so it cannot redirect the tab to
+  // a phishing page. `allow-scripts` is what makes the preview a preview;
+  // `allow-forms`/`allow-popups`/`allow-modals`/`allow-downloads` keep normal demo
+  // UI working. Storage is the one casualty of an opaque origin — the in-memory
+  // shim above covers it.
+  res.setHeader('Content-Security-Policy', [
+    "sandbox allow-scripts allow-forms allow-popups allow-modals allow-downloads",
+    "default-src * data: blob: 'unsafe-inline' 'unsafe-eval'",
+    "base-uri 'none'",
+  ].join('; '));
+  // A crafted artifact link should never be cached by a CDN or indexed by a crawler.
+  res.setHeader('Cache-Control', 'no-store');
+  res.setHeader('X-Robots-Tag', 'noindex, nofollow');
+  res.send(withPreviewShim(html));
 });
 
 // ── Image Generation ────────────────────────────────────────────────
