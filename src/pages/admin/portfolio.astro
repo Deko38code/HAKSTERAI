@@ -33,6 +33,13 @@
     .cell .v.big { font-size:22px; font-variant-numeric:tabular-nums; }
     .ids { margin-top:14px; font-size:11px; color:#a9a9c2; display:flex; flex-wrap:wrap; gap:6px; }
     .ids span { border:1px solid var(--line); border-radius:999px; padding:2px 8px; }
+    .rcpts { margin-top:14px; border-top:1px dashed var(--line); padding-top:12px; }
+    .rcpts .k { font-size:10px; text-transform:uppercase; letter-spacing:.18em; color:var(--muted); }
+    .rcpt { margin-top:8px; border:1px solid #1d3a2c; background:#0b1a13; border-radius:10px; padding:9px 12px; display:flex; flex-wrap:wrap; align-items:baseline; gap:9px; }
+    .rcpt .amt { font-weight:700; color:var(--ok); font-variant-numeric:tabular-nums; }
+    .rcpt .meta { font-size:11px; color:#9fd3ba; }
+    .rcpt .apply { width:100%; font-size:12px; color:var(--text); }
+    .rcpt .ref { width:100%; font-size:11px; color:var(--muted); }
     .note { margin-top:12px; font-size:12px; color:var(--muted); }
     .state { display:inline-block; font-size:11px; font-weight:700; letter-spacing:.08em; text-transform:uppercase; border-radius:999px; padding:2px 9px; }
     .state.ok { color:#0b1f12; background:var(--ok); }
@@ -75,6 +82,7 @@
     function card(c) {
       const st = c.gate ? (labels[c.gate.state] || [c.gate.state, 'warn']) : ['no live record', 'warn'];
       const b = c.build;
+      const receipts = Array.isArray(c.receipts) ? c.receipts : [];
       const gateLine = c.gate && c.gate.totalsKnown
         ? money(c.gate.totalDue) + ' due' + (c.gate.overdueTotal ? ' · ' + money(c.gate.overdueTotal) + ' overdue' : '')
         : '—';
@@ -95,6 +103,18 @@
         + '<span>invoices ' + esc(c.recordIds.invoices) + '</span>'
         + '<span>text ' + esc(String(c.recordIds.licenceDocument).slice(0, 23)) + '…</span>'
         + '</div>'
+        + (receipts.length
+          ? '<div class="rcpts"><div class="k">Payments received — written receipts</div>'
+            + receipts.map(function (r) {
+              return '<div class="rcpt">'
+                + '<span class="amt">' + esc(money(r.amount)) + '</span>'
+                + '<span class="meta">' + esc(r.method) + ' · paid ' + esc(r.paidAt) + ' · <code>' + esc(r.id) + '</code></span>'
+                + (r.appliedTo ? '<span class="apply">' + esc(r.appliedTo) + '</span>' : '')
+                + (r.reference ? '<span class="ref">Reference on file: ' + esc(r.reference) + '</span>' : '')
+                + '</div>';
+            }).join('')
+            + '</div>'
+          : '')
         + '<p class="note">' + (c.gate && c.gate.note ? esc(c.gate.note) : '') + (c.why ? ' ' + esc(c.why) : '') + '</p>'
         + '</article>';
     }

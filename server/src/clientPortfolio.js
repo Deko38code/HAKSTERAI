@@ -248,6 +248,9 @@ function build(hostingState) {
         }
         : null,
       why: known ? '' : (state ? (live ? 'the ledger or gate could not be read' : 'no live hosting record for this client') : 'the hosting reader is unavailable'),
+      // Written proof of payments the live ledger already counted. Read from the
+      // client's own record and never added to any balance here.
+      receipts: (payoff && Array.isArray(payoff.receipts)) ? payoff.receipts : [],
       events: eventsFor(c.clientId),
     };
   });
@@ -266,6 +269,18 @@ function build(hostingState) {
     if (!doc.sha256) break;
     const seen = c.events.some((e) => e.action === 'licence-text-hash' && e.detail === doc.sha256);
     if (!seen) recordEvent(c.clientId, 'licence-text-hash', doc.sha256);
+  }
+  // Every receipt gets one audit row the first time it is seen, so the owner
+  // record carries the payment history even when Parrot is offline later. The
+  // row is keyed on the receipt ID, so a re-read never adds a second one.
+  for (const c of clients) {
+    for (const r of c.receipts) {
+      const seen = c.events.some((e) => e.action === 'receipt-issued' && String(e.detail || '').indexOf(r.id) !== -1);
+      if (seen) continue;
+      recordEvent(c.clientId, 'receipt-issued',
+        r.id + ' · $' + (Number(r.amount) || 0).toFixed(2) + ' · ' + (r.method || 'method not recorded') +
+        ' · paid ' + (r.paidAt || 'unknown') + ' · ' + (r.appliedTo || 'no allocation recorded'));
+    }
   }
   return value;
 }
@@ -298,6 +313,14 @@ function auditReport(portfolio) {
       lines.push('- Admin gate: ' + c.gate.state + (c.gate.totalsKnown ? ' · total due $' + Number(c.gate.totalDue).toFixed(2) + ' · overdue $' + Number(c.gate.overdueTotal).toFixed(2) : ' · totals not known') + ' · due ' + (c.gate.dueAt || '—') + ' · lien notice ' + (c.gate.lienSaleAt || '—') + ' · cure ' + (c.gate.lienCureDeadlineAt || '—'));
     } else {
       lines.push('- Admin gate: not reported');
+    }
+    if (c.receipts.length) {
+      lines.push('- Payments received:');
+      for (const r of c.receipts) {
+        lines.push('  - ' + (r.paidAt || 'unknown') + ' · $' + (Number(r.amount) || 0).toFixed(2) + ' · ' + (r.method || 'method not recorded') + ' · ' + r.id + (r.appliedTo ? ' · ' + r.appliedTo : ''));
+      }
+    } else {
+      lines.push('- Payments received: none on the live record');
     }
     if (c.events.length) {
       lines.push('- Audit rows:');

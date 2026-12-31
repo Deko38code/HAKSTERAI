@@ -173,6 +173,20 @@ async function readPayoff() {
         licenceVersion: clean(data.hostingGate.licenceVersion, 20),
         note: clean(data.hostingGate.note, 200),
       } : null,
+      // Written proof of payments Junkalot already counted. Displayed only — the
+      // balance above is computed on Parrot, so a receipt can never credit twice.
+      receipts: Array.isArray(data.receipts)
+        ? data.receipts.slice(-50).map((r) => ({
+          id: clean(r && r.id, 40),
+          paidAt: clean(r && r.paidAt, 10),
+          issuedAt: clean(r && r.issuedAt, 40),
+          method: clean(r && r.method, 40),
+          amount: Number(r && r.amount) || 0,
+          appliedTo: clean(r && r.appliedTo, 200),
+          reference: clean(r && r.reference, 200),
+          note: clean(r && r.note, 300),
+        })).filter((r) => r.id && r.amount > 0)
+        : [],
     };
   } catch (err) {
     return { ok: false, error: clean(err.message, 160) };
@@ -222,6 +236,9 @@ async function getState(force = false) {
         monthlyRate: Number(numbers.monthlyRate) || 0,
         remainingPaymentMonths: Number(numbers.remainingPaymentMonths) || 0,
         estimatedPayoffMonth: numbers.estimatedPayoffMonth || '',
+        // A failed read shows no receipts rather than stale ones: proof is only
+        // shown when the ledger that issued it was actually read.
+        receipts: Array.isArray(numbers.receipts) ? numbers.receipts : [],
       },
       // The client admin lockout, as Junkalot computes it for the same moment.
       gate: payoff.ok ? payoff.gate : null,
