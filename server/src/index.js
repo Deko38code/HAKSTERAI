@@ -3236,14 +3236,31 @@ app.use((req, res, next) => {
   // Narrow CSP that is ENFORCED: it carries only the directives that cannot block a
   // resource load (no default-src, no script-src). Kills clickjacking, <base> hijack
   // and plugin/embed injection while every fetch stays exactly as it is today.
+  // Promoted from REPORT-ONLY to ENFORCED on 2027-01-01. A report-only policy
+  // with no report-uri collects nothing, so it could never be "promoted once
+  // the log is clean" — there was no log. Enforcement was vetted first: no
+  // cross-origin form posts, no plain-http assets, fonts/styles/images all
+  // https, and the only framed content is the terminal's live-preview iframe,
+  // which deliberately frames arbitrary user-supplied URLs (frame-src is open
+  // for that reason alone). Everything else stays same-origin.
+  const CSP_ENFORCED = [
+    "default-src 'self'",
+    "script-src 'self' 'unsafe-inline' 'unsafe-eval' https:",
+    "style-src 'self' 'unsafe-inline' https:",
+    "img-src 'self' data: blob: https:",
+    "font-src 'self' data: https:",
+    "media-src 'self' data: blob: https:",
+    "connect-src 'self' https: wss: ws:",
+    "frame-src 'self' https: http: data: blob:",
+    "worker-src 'self' blob:",
+    "manifest-src 'self'",
+    "frame-ancestors 'self'",
+    "base-uri 'self'",
+    "object-src 'none'",
+    "form-action 'self'",
+  ].join('; ');
   if (!res.getHeader('Content-Security-Policy')) {
-    res.setHeader('Content-Security-Policy', "frame-ancestors 'self'; base-uri 'self'; object-src 'none'");
-  }
-  if (!res.getHeader('Content-Security-Policy') || !res.getHeader('Content-Security-Policy-Report-Only')) {
-    res.setHeader(
-      'Content-Security-Policy-Report-Only',
-      "default-src 'self'; script-src 'self' 'unsafe-inline' 'unsafe-eval' https:; style-src 'self' 'unsafe-inline' https:; img-src 'self' data: blob: https:; font-src 'self' data: https:; connect-src 'self' https: wss:; frame-ancestors 'self'; base-uri 'self'; object-src 'none'; form-action 'self'"
-    );
+    res.setHeader('Content-Security-Policy', CSP_ENFORCED);
   }
   next();
 });
@@ -19050,6 +19067,26 @@ app.use((req, res, next) => {
   }
   next();
 });
+
+// RFC 9116 security.txt. express.static runs with the default dotfiles:'ignore',
+// so a .well-known/ directory under dist is never served on its own — this route
+// is what actually answers the path. Source of truth is public/.well-known/;
+// dist is preferred when the build copied it, public/ is the fallback.
+app.get('/.well-known/security.txt', (req, res) => {
+  const candidates = [
+    path.join(distPath, '.well-known', 'security.txt'),
+    path.join(__dirname, '../../public/.well-known/security.txt'),
+  ];
+  res.set('Cache-Control', 'public, max-age=3600');
+  res.type('text/plain; charset=utf-8');
+  for (const file of candidates) {
+    try {
+      if (fs.existsSync(file)) return res.send(fs.readFileSync(file, 'utf8'));
+    } catch (e) { /* fall through to next candidate */ }
+  }
+  return res.status(404).type('text/plain').send('Not found');
+});
+app.get('/security.txt', (req, res) => res.redirect(301, '/.well-known/security.txt'));
   app.use(express.static(distPath));
   // SPA fallback: try page-specific index.html first, then root index.html
   // Astro generates /chat/index.html, /terminal/index.html, etc.

@@ -1,7 +1,7 @@
 import { logger, task } from "@trigger.dev/sdk";
 
 /**
- * A health sweep for the haksterAi server.
+ * A health sweep for the HaksterAI server.
  *
  * The server already exposes GET /api/health, which answers
  * `{ status, version, checks, providers }`; the CLI and the agent's ops tools
@@ -39,7 +39,7 @@ export type ServerHealthPayload = {
 
 export const serverHealth = task<"server-health", ServerHealthPayload>({
   id: "server-health",
-  description: "Sweep the haksterAi server's /api/health and report reachability, status, checks and providers.",
+  description: "Sweep the HaksterAI server's /api/health and report reachability, status, checks and providers.",
   maxDuration: 60,
   retry: {
     maxAttempts: 2,
