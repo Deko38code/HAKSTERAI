@@ -39,7 +39,17 @@
     return restartCause && (Date.now() - restartCauseAt) < 180000 ? restartCause : '';
   }
 
-  function probeUrl() { return '/api/version?t=' + Date.now(); }
+  // A liveness probe must not ride the update machinery. /api/version stats the
+  // dist build, stamps every server source file and reads the CLI build, so its
+  // slow moments were being read back as an update in progress: on 2026-12-31 a
+  // tab showed "the server is restarting to apply an update" from one 6 s
+  // timeout and one Cloudflare 502 on /api/version while the origin answered in
+  // 2 ms. /api/ping touches no DB, file or build state. A host still serving an
+  // older copy of this file answers 404 and the probe falls back to the old
+  // path, so junkalot and every other site keeps working unchanged.
+  var probePath = '/api/ping';
+
+  function probeUrl() { return probePath + '?t=' + Date.now(); }
 
   function healthy() {
     var ctl = typeof AbortController === 'function' ? new AbortController() : null;
@@ -51,6 +61,12 @@
       headers: { 'x-hakster-health': '1' },
     }).then(function (res) {
       clearTimeout(timer);
+      // 404/405 means this host predates /api/ping — use the old path from here
+      // on. probePath is updated first, so this can never recurse twice.
+      if (!res.ok && probePath === '/api/ping' && (res.status === 404 || res.status === 405)) {
+        probePath = '/api/version';
+        return healthy();
+      }
       return res.ok;
     }).catch(function () {
       clearTimeout(timer);

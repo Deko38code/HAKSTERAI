@@ -4099,6 +4099,18 @@ app.post('/api/version/seen', express.json({ limit: '2kb' }), (req, res) => {
   }
 });
 
+// Liveness only — nothing else. The update machinery (/api/version) stats the
+// dist build, stamps 144 source files and reads the CLI build, so a heavy
+// moment there used to be read back by the browser as "the server is
+// restarting to apply an update" (2026-12-31: a tab showed that banner from a
+// 6 s timeout and one Cloudflare 502 on /api/version while the origin was
+// answering /api/version in 2 ms). A health question must not depend on the
+// update question: this touches no DB, no file and no build state.
+app.get('/api/ping', (_req, res) => {
+  res.set('cache-control', 'no-store');
+  res.json({ ok: true, t: Date.now() });
+});
+
 app.get('/api/version', (_req, res) => {
   try {
     const distIndex = path.join(__dirname, '..', '..', 'dist', 'index.html');

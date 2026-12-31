@@ -264,6 +264,11 @@ function track() {
     // work. Counting it as long-lived would keep `idle` false for as long as
     // any browser tab is open, and updates would never apply in the background.
     if (req.path === '/api/applet/stream' || req.path === '/api/applet/status') return next();
+    // /api/ping is the browser's liveness probe (2026-12-31). It carries no
+    // work to lose, so it must never be counted as a live request — otherwise a
+    // slow moment makes the page ask whether the server is down and the answer
+    // is "in flight", which is the very feedback loop it exists to break.
+    if (req.path === '/api/ping') return next();
     // Same reasoning for the workspace file watcher (/api/workspace/<id>/watch):
     // a dashboard tab holds it open for as long as the tab exists, so counting it
     // as live work meant an open tab alone kept server code from ever applying
