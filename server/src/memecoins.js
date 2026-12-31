@@ -340,33 +340,12 @@ async function addWatch(body) {
     chain,
     address,
     symbol: String(b.symbol || '').trim().slice(0, 24) || null,
-    // A note is optional on the way in and editable afterwards; absent means
-    // null rather than '' so the page can tell "no note" from "blanked".
-    ...(cleanNote(b.note) ? { note: cleanNote(b.note), noteAt: new Date().toISOString() } : {}),
     addedAt: new Date().toISOString(),
     ...(safety ? { safety } : {}),
   };
   const next = [row, ...list].slice(0, 500);
   writeJsonAtomic(WATCH_FILE, next);
   return { ok: true, added: row, watch: await watchWithPrices() };
-}
-// The operator's own words on why a token is watched. Kept on the row, so it
-// survives a restart with the rest of the watchlist and is never touched by a
-// price refresh. Blank clears it; the cap is a guard on the JSON file, not a
-// restriction on what is worth writing down.
-function cleanNote(note) {
-  const t = String(note == null ? '' : note).replace(/\s+/g, ' ').trim().slice(0, 280);
-  return t || null;
-}
-function setWatchNote(id, note) {
-  const list = getWatch();
-  const i = list.findIndex((w) => w.id === id);
-  if (i === -1) throw new Error('no such watch row');
-  const text = cleanNote(note);
-  const next = list.slice();
-  next[i] = { ...next[i], note: text, noteAt: text ? new Date().toISOString() : null };
-  writeJsonAtomic(WATCH_FILE, next);
-  return { ok: true, row: next[i] };
 }
 function removeWatch(id) {
   const list = getWatch();
@@ -576,9 +555,6 @@ function mount(app, opts) {
   })));
   app.get('/api/admin/memecoins/watch', gate, whenEnabled, j(async () => ({ at: new Date().toISOString(), watch: await watchWithPrices() })));
   app.post('/api/admin/memecoins/watch', gate, whenEnabled, j(async (req) => addWatch(req.body)));
-  // Not behind whenEnabled: a note is a disk write with no outbound call, and it
-  // must stay editable while the terminal is parked.
-  app.patch('/api/admin/memecoins/watch/:id', gate, j(async (req) => setWatchNote(req.params.id, (req.body || {}).note)));
   app.delete('/api/admin/memecoins/watch/:id', gate, whenEnabled, j(async (req) => removeWatch(req.params.id)));
   app.get('/api/admin/memecoins/positions', gate, whenEnabled, j(async () => ({ at: new Date().toISOString(), ...(await positionsMarked()) })));
   app.post('/api/admin/memecoins/positions', gate, whenEnabled, j(async (req) => addPosition(req.body)));
@@ -604,7 +580,6 @@ module.exports = {
   watchWithPrices,
   positionsMarked,
   getWatch,
-  setWatchNote,
   getPositions,
   // contract safety (GoPlus + rugcheck): used here and by the kimchi watcher
   checkSafety: tokenSafety.check,
