@@ -51,6 +51,20 @@ function resetDb() {
   return getDb();
 }
 
+// Graceful-shutdown close (added 2027-01-01). Without this the process exits
+// with a live handle, so committed WAL frames only ever exist in hakster.db-wal.
+// If anything unlinks that file (an external script opening the DB, a cleanup
+// job) the running server keeps reading a frozen wal-index: it serves rows that
+// no longer exist and 404s rows that do. Checkpointing TRUNCATE folds every
+// frame into the main DB file first, so the next process starts from a complete,
+// self-contained database. Best-effort by design — a close must never block exit.
+function closeDb() {
+  if (!db) return;
+  try { db.pragma('wal_checkpoint(TRUNCATE)'); } catch { /* best effort */ }
+  try { db.close(); } catch { /* best effort */ }
+  db = null;
+}
+
 function initSchema(db) {
   db.exec(`
     CREATE TABLE IF NOT EXISTS sessions (
@@ -557,4 +571,4 @@ function initSchema(db) {
   }
 }
 
-module.exports = { getDb, resetDb };
+module.exports = { getDb, resetDb, closeDb };

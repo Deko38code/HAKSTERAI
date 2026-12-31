@@ -1422,6 +1422,20 @@ const SHELL_NUDGE_MS = (() => {
 })();
 let _shellNudgeSink = null;
 function setShellNudgeSink(fn) { _shellNudgeSink = typeof fn === 'function' ? fn : null; }
+
+// ── Stall grab (owner, 2027-01-01: "it might be bash tools timing out — add a
+// grab feat to reconnect bash after a certain amount of stalled time") ──────
+// The budget timer only fires at the END of the budget, so a command that goes
+// completely silent blocks the turn for up to 30 minutes even though nothing is
+// producing evidence of progress. Past this window of TOTAL silence the call
+// hands the work to a background job and returns control, and shell_grab
+// reattaches to it later. Nothing is ever killed; the job keeps running.
+const SHELL_STALL_MS = (() => {
+  const v = Number(process.env.HAKSTER_SHELL_STALL_MS);
+  if (Number.isFinite(v) && v >= 0) return v;   // 0 disables the stall grab
+  return 120000;                                 // 2 min of silence → reattach later
+})();
+const SHELL_GRAB_WAIT_MAX = 60000;
 function _shellClock(ms) {
   const total = Math.max(0, Math.round(Number(ms) || 0) / 1000);
   return `${Math.floor(total / 60)}:${String(Math.floor(total % 60)).padStart(2, '0')}`;
@@ -2497,7 +2511,7 @@ const TOOL_EMOJI = {
   delete_lines:     '🗑️',  replace_regex:   '🔄',
   append_file:      '➕',  list_dir:        '📁',
   search_files:     '🔍',  web_fetch:       '🌐',
-  run_background:   '⚙️',  kill_process:    '☠️',
+  run_background:   '⚙️',  kill_process:    '☠️',  shell_grab:      '🎣',
   git_op:           '🔀',  pm2:             '📦',
   service_check:    '💊',  snapshot:        '📸',
   verify_mcp:       '✅',
@@ -2559,7 +2573,7 @@ const TOOL_TYPE = {
   delete_lines:     'DL',  replace_regex:   'RR',
   append_file:      'AF',  list_dir:        'LS',
   search_files:     'SR',  web_fetch:       'WB',
-  run_background:   'BG',  kill_process:    'KL',
+  run_background:   'BG',  kill_process:    'KL',  shell_grab:      'SG',
   git_op:           'GT',  pm2:             'PM',
   service_check:    'SV',  snapshot:        'SN',
   verify_mcp:       'VM',
@@ -3971,6 +3985,22 @@ let TOOLS = [
   {
     type: 'function',
     function: {
+      name: 'shell_grab',
+      description: 'Reattach to a shell job that was released to the background (a timed-out or stalled shell call, or shell_bg). Call with no id to list every job. With an id it returns state, elapsed time, exit code and the log tail, optionally waiting up to wait_ms for new output or exit. Use this INSTEAD of re-running a command that reported "released to background job".',
+      parameters: {
+        type: 'object',
+        properties: {
+          id: { type: 'string', description: 'Job id (from a released shell call or shell_bg). Omit to list all jobs.' },
+          wait_ms: { type: 'number', description: 'Wait up to this many ms for new output or exit before returning (default 0, max 60000).' },
+          tail: { type: 'number', description: 'Trailing log lines to return (default 60, max 500).' },
+        },
+        required: [],
+      },
+    },
+  },
+  {
+    type: 'function',
+    function: {
       name: 'kill_process',
       description: 'Kill a background process by name or PID.',
       parameters: {
@@ -4798,9 +4828,15 @@ function releaseShellJob({ child, command, cwd, timeout, stdout, stderr }) {
     stderr: String(stderr || '').slice(-50000),
     logPath,
     released: true,
+    releasedAt: Date.now(),
   };
   bgProcesses.set(id, entry);
-  const append = (d) => { if (fd !== null) { try { fs.writeSync(fd, d); } catch (_) { /* log closed */ } } };
+  const append = (d) => {
+    if (fd !== null) { try { fs.writeSync(fd, d); } catch (_) { /* log closed */ } }
+    // Keep the in-memory view current. Before this, entry.stdout was frozen at
+    // the moment of release, so any later reader (shell_grab) saw stale output.
+    entry.stdout = String((entry.stdout || '') + d).slice(-50000);
+  };
   try { if (child.stdout) child.stdout.on('data', append); } catch (_) {}
   try { if (child.stderr) child.stderr.on('data', append); } catch (_) {}
   child.on('exit', (code) => {
@@ -4850,6 +4886,9 @@ function asyncShell(command, opts = {}) {
     nudgeBeacon = setInterval(() => {
       if (resolved) { stopBeacon(); return; }
       const silentMs = Date.now() - lastOutputAt;
+      // Stall grab: total silence past the window hands control back now
+      // instead of blocking the turn until the budget expires.
+      if (SHELL_STALL_MS > 0 && silentMs >= SHELL_STALL_MS) { handOff('stall'); return; }
       if (silentMs < SHELL_NUDGE_MS) return;
       const elapsedMs = Date.now() - startedAt;
       const tail = (stdout + stderr).replace(/\r/g, '');
@@ -4877,34 +4916,63 @@ function asyncShell(command, opts = {}) {
     }, SHELL_NUDGE_MS);
     if (nudgeBeacon.unref) { try { nudgeBeacon.unref(); } catch (_) {} }
 
-    const budgetMs = Math.min(timeout, HAKSTER_SHELL_MAX_TIMEOUT) * 1000;
-    const timer = setTimeout(() => {
+    // One hand-off path for both triggers: the budget running out and the stall
+    // window elapsing with zero output. Neither kills the child.
+    const handOff = (reason) => {
       if (resolved) return;
       resolved = true;
+      clearTimeout(timer);
+      stopStall();
       stopBeacon();
-      // The budget ran out. Hand the work over — do not end it.
       const job = releaseShellJob({ child, command: finalCommand, cwd, timeout, stdout, stderr });
       const tail = [stdout.trim(), stderr.trim()].filter(Boolean).join('\n').slice(-4000);
+      const why = reason === 'stall'
+        ? `No output for ${_shellClock(Date.now() - lastOutputAt)} — released to background job ${job.id} so the turn stays responsive. Nothing was killed; the work continues on its own.`
+        : `Command still running after ${timeout}s — released to background job ${job.id}. Nothing was killed; the work continues on its own.`;
       resolve({
         ok: true,                 // not a failure: the command is still working
         stdout: stdout.trim(),
         stderr: stderr.trim(),
         exitCode: null,
         running: true,
+        stalled: reason === 'stall',
         jobId: job.id,
         logPath: job.logPath,
         output: [
           'exit_code: running',
-          `Command still running after ${timeout}s — released to background job ${job.id}. Nothing was killed; the work continues on its own.`,
+          why,
           job.logPath ? `Log: ${job.logPath}` : 'Log: (registry only — the job still runs)',
-          job.logPath ? `Poll it: tail -n 60 ${job.logPath}   (or run_background with id ${job.id})` : `Poll it: run_background with id ${job.id}`,
+          `Reattach: shell_grab {"id":"${job.id}"}  — returns exit code + tail, and can wait for new output.`,
           tail ? `\nOutput so far (tail):\n${tail}` : '',
         ].filter(Boolean).join('\n'),
       });
-    }, budgetMs);
+    };
+    const budgetMs = Math.min(timeout, HAKSTER_SHELL_MAX_TIMEOUT) * 1000;
+    const timer = setTimeout(() => handOff('budget'), budgetMs);
+
+    // Stall watchdog. The nudge beacon ticks every SHELL_NUDGE_MS, so checking
+    // the silence window there made a 1 s stall take 15 s to notice. This arms
+    // against the actual last-output time instead: it fires as soon as the
+    // window is exceeded, and a command that keeps printing re-arms it.
+    let stallTimer = null;
+    const stopStall = () => { if (stallTimer) { clearTimeout(stallTimer); stallTimer = null; } };
+    const armStall = () => {
+      stopStall();
+      if (!(SHELL_STALL_MS > 0) || resolved) return;
+      const wait = Math.max(250, SHELL_STALL_MS - (Date.now() - lastOutputAt));
+      stallTimer = setTimeout(() => {
+        stallTimer = null;
+        if (resolved) return;
+        if (Date.now() - lastOutputAt >= SHELL_STALL_MS) { handOff('stall'); return; }
+        armStall();
+      }, wait);
+      if (stallTimer.unref) { try { stallTimer.unref(); } catch (_) {} }
+    };
+    armStall();
 
     child.stdout.on('data', (d) => {
       lastOutputAt = Date.now();
+      armStall();
       if (stdout.length < maxBuffer) stdout += d.toString('utf8').replace(/\x00/g, '').replace(/\x1b\[[0-9;]*m/g, '');
       // Feed the TOOL GRID's OUTPUT column real streamed content (not just a
       // post-completion snapshot) — the nudge timer picks this up and redraws
@@ -4913,12 +4981,14 @@ function asyncShell(command, opts = {}) {
     });
     child.stderr.on('data', (d) => {
       lastOutputAt = Date.now();
+      armStall();
       if (stderr.length < maxBuffer) stderr += d.toString('utf8').replace(/\x00/g, '').replace(/\x1b\[[0-9;]*m/g, '');
       if (_tuiCurrentTool === 'shell') _tuiCurrentOutput = (stdout + stderr).slice(-500);
     });
 
     child.on('close', (code) => {
       clearTimeout(timer);
+      stopStall();
       stopBeacon();
       if (resolved) return;
       resolved = true;
@@ -4948,6 +5018,7 @@ function asyncShell(command, opts = {}) {
 
     child.on('error', (err) => {
       clearTimeout(timer);
+      stopStall();
       stopBeacon();
       if (resolved) return;
       resolved = true;
@@ -6845,6 +6916,77 @@ process.stdout.write(`\r\x1b[K${C.primary} ◆ ${taskName}: ${task.goal.substrin
     } catch (err) {
       return `❌ shell_bg error: ${err.message}`;
     }
+  },
+
+  // shell_grab — reconnect to a job that outlived its shell call. This is the
+  // missing half of the release path: releasing handed back a job id, and the
+  // hint pointed at run_background, which can only START processes. Now the id
+  // actually opens the job.
+  async shell_grab(args = {}) {
+    const fsn = require('fs');
+    const id = String(args.id || args.job || args.jobId || '').trim();
+    const waitMs = Math.min(Math.max(Number(args.wait_ms || args.wait || 0) || 0, 0), SHELL_GRAB_WAIT_MAX);
+    const tailLines = Math.min(Math.max(Number(args.tail || 60) || 60, 1), 500);
+    const readTail = (entry) => {
+      if (entry.logPath) {
+        try {
+          const st = fsn.statSync(entry.logPath);
+          const start = Math.max(0, st.size - 262144);      // bounded read, newest 256 KB
+          const len = st.size - start;
+          if (len > 0) {
+            const fd = fsn.openSync(entry.logPath, 'r');
+            const buf = Buffer.alloc(len);
+            try { fsn.readSync(fd, buf, 0, len, start); } finally { fsn.closeSync(fd); }
+            return buf.toString('utf8').split('\n').slice(-tailLines).join('\n').trim();
+          }
+        } catch (_) { /* fall back to the in-memory buffer */ }
+      }
+      return String((entry.stdout || '') + (entry.stderr || '')).split('\n').slice(-tailLines).join('\n').trim();
+    };
+    const alive = (entry) => {
+      if (entry.exitCode !== undefined && entry.exitCode !== null) return false;
+      const pid = entry.pid || (entry.process && entry.process.pid);
+      if (!pid) return false;
+      try { process.kill(pid, 0); return true; } catch (_) { return false; }
+    };
+    const row = (jid, e) => {
+      const running = alive(e);
+      const elapsed = _shellClock(Math.max(0, (e.endedAt || Date.now()) - (e.startedAt || Date.now())));
+      return `  ${jid}  ${running ? 'running' : 'exit ' + e.exitCode}  ${elapsed}  ${String(e.label || e.command || '').slice(0, 80)}`;
+    };
+
+    if (!id) {
+      if (bgProcesses.size === 0) return 'No background or released jobs are registered.';
+      const rows = [...bgProcesses.entries()].map(([jid, e]) => row(jid, e));
+      return ['Jobs (' + rows.length + '):', ...rows, '', 'Reattach with shell_grab {"id":"<id>"}.'].join('\n');
+    }
+
+    const entry = bgProcesses.get(id);
+    if (!entry) return `No job with id ${id}. Run shell_grab with no id to list jobs.`;
+
+    if (waitMs > 0) {
+      const deadline = Date.now() + waitMs;
+      let lastLen = String(entry.stdout || '').length;
+      while (Date.now() < deadline) {
+        if (!alive(entry)) break;
+        await new Promise((r) => setTimeout(r, Math.min(500, Math.max(50, deadline - Date.now()))));
+        const nowLen = String(entry.stdout || '').length;
+        if (nowLen !== lastLen) break;   // new output — hand it back rather than sit on it
+        lastLen = nowLen;
+      }
+    }
+
+    const running = alive(entry);
+    const elapsed = _shellClock(Math.max(0, (entry.endedAt || Date.now()) - (entry.startedAt || Date.now())));
+    const body = readTail(entry);
+    return [
+      `job ${id} — ${running ? 'running' : 'finished (exit ' + entry.exitCode + ')'}`,
+      `command: ${String(entry.command || '').slice(0, 300)}`,
+      `elapsed: ${elapsed}`,
+      entry.released ? 'state: released from a shell call that hit its budget or went silent (never killed)' : 'state: background job',
+      entry.logPath ? `log: ${entry.logPath}` : 'log: (in-memory only)',
+      body ? `\ntail:\n${body}` : '\n(no output yet)',
+    ].join('\n');
   },
 
   async diff_preview({ path: filePath, replacements }) {

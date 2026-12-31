@@ -1500,9 +1500,22 @@ function claudeCliEnv() {
     // The default is what a bash call gets when the model does not name a
     // budget. It used to be 300 s while the ceiling was 600 s, so a build that
     // needed 7 minutes died at 5 for no reason anyone chose (owner,
-    // 2026-12-21: "bash tools keep abandoning work"). Both now sit at the
-    // lane's real ceiling.
-    BASH_DEFAULT_TIMEOUT_MS: '600000',
+    // 2026-12-21: "bash tools keep abandoning work"). That was fixed by
+    // raising BOTH to the ceiling — which created the opposite fault: the
+    // default now equalled 600 s, and the turn backstop above is 660 s, so one
+    // unbudgeted slow call left 60 s of slide and the next step turned the
+    // whole turn into "claude CLI turn timed out after 660s (killed)" (owner,
+    // 2027-01-01: "operation keeps timing out again"; "you need to know when
+    // to stop it the bash goes for too long").
+    //
+    // INVARIANT: the default must stay well under CLI_TURN_TIMEOUT_MS — at most
+    // about half of it — so a single stuck call returns control while there is
+    // still room to react, background the work, or report. The CEILING is what
+    // keeps 2026-12-21 honest: a build that names its own budget still gets the
+    // lane's real 10 minutes. Only the unbudgeted default is bounded.
+    // 300 s is the value this box ran for weeks before 2026-12-21, so it is
+    // measured here, not guessed.
+    BASH_DEFAULT_TIMEOUT_MS: '300000',
     BASH_MAX_TIMEOUT_MS: '600000',
   };
   // An inherited OAuth token outranks both the relay token and the isolated
@@ -3288,6 +3301,22 @@ const AGENT_TOOLS = [
   {
     type: 'function',
     function: {
+      name: 'shell_grab',
+      description: 'Reattach to a shell job that was released to the background (a timed-out or stalled exec_shell call, or shell_bg). Call with no id to list every job. With an id it returns state, elapsed time, exit code and the log tail, optionally waiting up to wait_ms for new output or exit. Use this INSTEAD of re-running a command that reported "released to background job".',
+      parameters: {
+        type: 'object',
+        properties: {
+          id: { type: 'string', description: 'Job id from a released shell call or shell_bg. Omit to list all jobs.' },
+          wait_ms: { type: 'number', description: 'Wait up to this many ms for new output or exit before returning (default 0, max 60000).' },
+          tail: { type: 'number', description: 'Trailing log lines to return (default 60, max 500).' },
+        },
+        required: [],
+      },
+    },
+  },
+  {
+    type: 'function',
+    function: {
       name: 'spawn_agent',
       description: 'Spawn a specialist sub-agent for a focused task. Use agent_type when a task matches a configured role. The result includes a session_id; call followup_agent with it to steer the same specialist and receive its updated result. Roles use the configured provider/model unless a vendor-specific runner is installed.',
       parameters: {
@@ -4512,6 +4541,19 @@ const SHELL_NUDGE_MS = (() => {
   const v = Number(process.env.HAKSTER_SHELL_NUDGE_MS);
   return Number.isFinite(v) && v > 0 ? Math.min(Math.max(Math.round(v), 250), 120000) : 15000;
 })();
+// ── Stall grab ────────────────────────────────────────────────────────────
+// The budget timer only fires at the END of the budget, so a command that goes
+// completely silent held the call open for up to 30 minutes with nothing to show
+// for it. Past this window of TOTAL silence the work is handed to a background
+// job and control returns immediately; shell_grab reattaches to it later. No
+// process is ever signalled. 0 disables the stall grab.
+const SHELL_STALL_MS = (() => {
+  const v = Number(process.env.HAKSTER_SHELL_STALL_MS);
+  if (Number.isFinite(v) && v >= 0) return v;
+  return 120000;
+})();
+const SHELL_GRAB_WAIT_MAX = 60000;
+
 function shellClock(ms) {
   const total = Math.max(0, Math.round(Number(ms) || 0) / 1000);
   const m = Math.floor(total / 60);
@@ -4556,9 +4598,15 @@ function releaseShellJob({ child, command, cwd, timeout, stdout, stderr }) {
     stderr: String(stderr || '').slice(-50000),
     logPath,
     released: true,
+    releasedAt: Date.now(),
   };
   global._bgProcesses.set(id, entry);
-  const append = (d) => { if (fd !== null) { try { fs.writeSync(fd, d); } catch (_) { /* log full or closed */ } } };
+  const append = (d) => {
+    if (fd !== null) { try { fs.writeSync(fd, d); } catch (_) { /* log full or closed */ } }
+    // Keep the registry view live: before this, entry.stdout froze at the moment
+    // of release, so anything reading the job later saw stale output.
+    entry.stdout = String((entry.stdout || '') + d).slice(-50000);
+  };
   try { if (child.stdout) child.stdout.on('data', append); } catch (_) {}
   try { if (child.stderr) child.stderr.on('data', append); } catch (_) {}
   const closeLog = () => { if (fd !== null) { try { fs.closeSync(fd); } catch (_) {} fd = null; } };
@@ -4572,12 +4620,15 @@ function releaseShellJob({ child, command, cwd, timeout, stdout, stderr }) {
 }
 
 /** The one honest line a released job hands back to the model. */
-function releasedJobReport(job, timeout, tail) {
+function releasedJobReport(job, timeout, tail, reason) {
+  const why = reason === 'stall'
+    ? `No output for ${shellClock(SHELL_STALL_MS)} — released to background job ${job.id} so the turn stays responsive. Nothing was killed; the work continues on its own.`
+    : `Command still running after ${timeout}ms — released to background job ${job.id}. Nothing was killed; the work continues on its own.`;
   return [
     'exit_code: running',
-    `Command still running after ${timeout}ms — released to background job ${job.id}. Nothing was killed; the work continues on its own.`,
+    why,
     job.logPath ? `Log: ${job.logPath}` : 'Log: (registry only — the job still runs)',
-    job.logPath ? `Poll it: tail -n 60 ${job.logPath}   (or run_background with id ${job.id})` : `Poll it: run_background with id ${job.id}`,
+    `Reattach: shell_grab {"id":"${job.id}"}  — returns the exit code and the log tail, and can wait for new output.`,
     '',
     'Output so far (tail):',
     String(tail || '').slice(-4000) || '(nothing yet)',
@@ -5030,8 +5081,10 @@ async function executeAgentTool(name, args, cwd, provider, model, onStream, allo
             // The budget ran out: hand the work over instead of ending it. The
             // tree is already in its own process group, so leaving it alone is
             // safe and reversible; killing it is neither.
-            const timer = setTimeout(() => {
+            const doRelease = (reason) => {
+              if (settled || released) return;
               clearTimeout(timer);
+              if (stallTimer) { clearTimeout(stallTimer); stallTimer = null; }
               released = releaseShellJob({
                 child, command, cwd, timeout,
                 stdout: chunks.join(''), stderr: errChunks.join(''),
@@ -5042,11 +5095,30 @@ async function executeAgentTool(name, args, cwd, provider, model, onStream, allo
                   job_id: released.id,
                   log_path: released.logPath,
                   elapsed_ms: Date.now() - startedAt,
-                  note: `released to background job ${released.id} at ${shellClock(timeout)} — nothing was killed, the work continues and can be polled from its log`,
+                  reason: reason || 'budget',
+                  note: reason === 'stall'
+                    ? `no output for ${shellClock(Date.now() - lastOutputAt)} — released to background job ${released.id}; nothing was killed, reattach with shell_grab`
+                    : `released to background job ${released.id} at ${shellClock(timeout)} — nothing was killed, the work continues and can be polled from its log`,
                 });
               } catch (_) {}
-              finish(releasedJobReport(released, timeout, chunks.join('') + errChunks.join('')));
-            }, timeout);
+              finish(releasedJobReport(released, timeout, chunks.join('') + errChunks.join(''), reason));
+            };
+            const timer = setTimeout(() => doRelease('budget'), timeout);
+            // Re-arming silence timer, independent of the nudge tick so a short
+            // window is noticed on time rather than on the next 15 s heartbeat.
+            let stallTimer = null;
+            const armStall = () => {
+              if (stallTimer) { clearTimeout(stallTimer); stallTimer = null; }
+              if (!(SHELL_STALL_MS > 0) || settled || released) return;
+              stallTimer = setTimeout(() => {
+                stallTimer = null;
+                if (settled || released) return;
+                if (Date.now() - lastOutputAt >= SHELL_STALL_MS) { doRelease('stall'); return; }
+                armStall();
+              }, Math.max(250, SHELL_STALL_MS - (Date.now() - lastOutputAt)));
+              if (stallTimer.unref) { try { stallTimer.unref(); } catch (_) {} }
+            };
+            armStall();
 
             function stripAnsiAndNulls(buf) {
               return buf.toString('utf8').replace(/\x00/g, '').replace(/\x1b\[[0-9;]*m/g, '');
@@ -5055,6 +5127,7 @@ async function executeAgentTool(name, args, cwd, provider, model, onStream, allo
             child.stdout.on('data', (data) => {
               totalBytes += data.length;
               lastOutputAt = Date.now();
+              armStall();
               if (released) return;                    // the job's own writer has it now
               // A loud command is not a broken one: past the retained cap the
               // stream is drained and marked truncated, never signalled.
@@ -5066,6 +5139,7 @@ async function executeAgentTool(name, args, cwd, provider, model, onStream, allo
 
             child.stderr.on('data', (data) => {
               lastOutputAt = Date.now();
+              armStall();
               if (released) return;                    // the job's own writer has it now
               const text = stripAnsiAndNulls(data);
               if (errChunks.join('').length < maxBytes) errChunks.push(text);
@@ -5074,12 +5148,14 @@ async function executeAgentTool(name, args, cwd, provider, model, onStream, allo
 
             child.on('error', (err) => {
               clearTimeout(timer);
+              if (stallTimer) { clearTimeout(stallTimer); stallTimer = null; }
               try { onStream({ type: 'shell_error', error: err.message }); } catch (_) {}
               finish(`exit_code: error\n${err.message}`);
             });
 
             child.on('close', (code, signal) => {
               clearTimeout(timer);
+              if (stallTimer) { clearTimeout(stallTimer); stallTimer = null; }
               if (released) return;                     // the handle was already returned
               const exitCode = killed ? 'timeout' : (code ?? (signal ? `signal:${signal}` : 1));
               const stdout = chunks.join('');
@@ -5124,30 +5200,54 @@ async function executeAgentTool(name, args, cwd, provider, model, onStream, allo
               detached: true,
             });
             let stdout = '', stderr = '', totalBytes = 0, killed = false;
-            let released = null, settled = false;
+            let released = null, releaseReason = 'budget', settled = false;
+            let lastOutputAt = Date.now();
             const MAX_BYTES = 6 * 1024 * 1024;
             const killGroup = (signal) => { try { process.kill(-child.pid, signal); } catch (_) { try { child.kill(signal); } catch {} } };
             const finish = (val) => { if (settled) return; settled = true; resolve(val); };
-            const timer = setTimeout(() => {
+            const doRelease = (reason) => {
+              if (settled || released) return;
               clearTimeout(timer);
+              if (stallTimer) { clearTimeout(stallTimer); stallTimer = null; }
+              releaseReason = reason || 'budget';
               released = releaseShellJob({ child, command, cwd, timeout, stdout, stderr });
-              finish({ stdout, stderr, killed: false, code: null, released });
-            }, timeout);
+              finish({ stdout, stderr, killed: false, code: null, released, releaseReason });
+            };
+            const timer = setTimeout(() => doRelease('budget'), timeout);
+            let stallTimer = null;
+            const armStall = () => {
+              if (stallTimer) { clearTimeout(stallTimer); stallTimer = null; }
+              if (!(SHELL_STALL_MS > 0) || settled || released) return;
+              stallTimer = setTimeout(() => {
+                stallTimer = null;
+                if (settled || released) return;
+                if (Date.now() - lastOutputAt >= SHELL_STALL_MS) { doRelease('stall'); return; }
+                armStall();
+              }, Math.max(250, SHELL_STALL_MS - (Date.now() - lastOutputAt)));
+              if (stallTimer.unref) { try { stallTimer.unref(); } catch (_) {} }
+            };
+            armStall();
             child.stdout.on('data', (d) => {
               totalBytes += d.length;
+              lastOutputAt = Date.now();
+              armStall();
               if (released) return;
               if (totalBytes > MAX_BYTES) return;   // drain, never signal a loud command
               stdout += d.toString('utf8');
             });
-            child.stderr.on('data', (d) => { if (!released && stderr.length < MAX_BYTES) stderr += d.toString('utf8'); });
-            child.on('error', (err) => { clearTimeout(timer); finish({ stdout, stderr, killed: false, code: `error:${err.message}` }); });
-            child.on('close', (code, signal) => { clearTimeout(timer); finish({ stdout, stderr, killed, truncated: totalBytes > MAX_BYTES, code: code ?? (signal ? `signal:${signal}` : 1) }); });
+            child.stderr.on('data', (d) => {
+              lastOutputAt = Date.now();
+              armStall();
+              if (!released && stderr.length < MAX_BYTES) stderr += d.toString('utf8');
+            });
+            child.on('error', (err) => { clearTimeout(timer); if (stallTimer) { clearTimeout(stallTimer); stallTimer = null; } finish({ stdout, stderr, killed: false, code: `error:${err.message}` }); });
+            child.on('close', (code, signal) => { clearTimeout(timer); if (stallTimer) { clearTimeout(stallTimer); stallTimer = null; } finish({ stdout, stderr, killed, truncated: totalBytes > MAX_BYTES, code: code ?? (signal ? `signal:${signal}` : 1) }); });
           });
           const output = ((r.stdout || '').replace(/\x00/g, '').replace(/\x1b\[[0-9;]*m/g, '').trim()
             + (r.truncated ? '\n[output truncated: kept the first 6 MiB — the command still finished]' : ''));
           const errput = (r.stderr || '').replace(/\x00/g, '').replace(/\x1b\[[0-9;]*m/g, '').trim();
           if (r.released) {
-            return releasedJobReport(r.released, timeout, output + errput);
+            return releasedJobReport(r.released, timeout, output + errput, r.releaseReason);
           }
           if (r.killed) {
             return `exit_code: timeout\nCommand stopped after ${timeout}ms.\nstdout:\n${output}\nstderr:\n${errput}`;
@@ -5162,6 +5262,72 @@ async function executeAgentTool(name, args, cwd, provider, model, onStream, allo
         } catch (err) {
           return `exit_code: error\n${err.message}`;
         }
+      }
+      // shell_grab — the missing half of release: a released job handed back an
+      // id, and the old hint pointed at run_background, which could only START
+      // processes. This actually opens the job and returns its live tail.
+      case 'shell_grab': {
+        const fsn = require('fs');
+        if (!global._bgProcesses) global._bgProcesses = new Map();
+        const reg = global._bgProcesses;
+        const jidArg = String(args.id || args.job || args.jobId || '').trim();
+        const waitMs = Math.min(Math.max(Number(args.wait_ms || args.wait || 0) || 0, 0), SHELL_GRAB_WAIT_MAX);
+        const tailLines = Math.min(Math.max(Number(args.tail || 60) || 60, 1), 500);
+        const readTail = (entry) => {
+          if (entry.logPath) {
+            try {
+              const st = fsn.statSync(entry.logPath);
+              const start = Math.max(0, st.size - 262144);   // bounded: newest 256 KB
+              const len = st.size - start;
+              if (len > 0) {
+                const lfd = fsn.openSync(entry.logPath, 'r');
+                const buf = Buffer.alloc(len);
+                try { fsn.readSync(lfd, buf, 0, len, start); } finally { fsn.closeSync(lfd); }
+                return buf.toString('utf8').split('\n').slice(-tailLines).join('\n').trim();
+              }
+            } catch (_) { /* fall back to the in-memory buffer */ }
+          }
+          return String((entry.stdout || '') + (entry.stderr || '')).split('\n').slice(-tailLines).join('\n').trim();
+        };
+        const alive = (entry) => {
+          if (entry.exitCode !== undefined && entry.exitCode !== null) return false;
+          const pid = entry.pid || (entry.process && entry.process.pid);
+          if (!pid) return false;
+          try { process.kill(pid, 0); return true; } catch (_) { return false; }
+        };
+        if (!jidArg) {
+          if (reg.size === 0) return 'No background or released jobs are registered.';
+          const rows = [...reg.entries()].map(([jid, e]) => {
+            const running = alive(e);
+            const elapsed = shellClock(Math.max(0, (e.endedAt || Date.now()) - (e.startedAt || Date.now())));
+            return `  ${jid}  ${running ? 'running' : 'exit ' + e.exitCode}  ${elapsed}  ${String(e.label || e.command || '').slice(0, 80)}`;
+          });
+          return ['Jobs (' + rows.length + '):', ...rows, '', 'Reattach with shell_grab {"id":"<id>"}.'].join('\n');
+        }
+        const entry = reg.get(jidArg);
+        if (!entry) return `No job with id ${jidArg}. Run shell_grab with no id to list jobs.`;
+        if (waitMs > 0) {
+          const deadline = Date.now() + waitMs;
+          let lastLen = String(entry.stdout || '').length;
+          while (Date.now() < deadline) {
+            if (!alive(entry)) break;
+            await new Promise((r) => setTimeout(r, Math.min(500, Math.max(50, deadline - Date.now()))));
+            const nowLen = String(entry.stdout || '').length;
+            if (nowLen !== lastLen) break;   // new output — hand it back, do not sit on it
+            lastLen = nowLen;
+          }
+        }
+        const running = alive(entry);
+        const elapsed = shellClock(Math.max(0, (entry.endedAt || Date.now()) - (entry.startedAt || Date.now())));
+        const body = readTail(entry);
+        return [
+          `job ${jidArg} — ${running ? 'running' : 'finished (exit ' + entry.exitCode + ')'}`,
+          `command: ${String(entry.command || '').slice(0, 300)}`,
+          `elapsed: ${elapsed}`,
+          entry.released ? 'state: released from a shell call that hit its budget or went silent (never killed)' : 'state: background job',
+          entry.logPath ? `log: ${entry.logPath}` : 'log: (in-memory only)',
+          body ? `\ntail:\n${body}` : '\n(no output yet)',
+        ].join('\n');
       }
       case 'spawn_agent': {
         // Cloud sub-agent: call the same model with the task and return results

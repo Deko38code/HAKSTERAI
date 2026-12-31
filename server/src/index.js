@@ -91,7 +91,7 @@ function runtimeHealth() {
   };
 }
 
-const { getDb } = require('./db');
+const { getDb, closeDb } = require('./db');
 const coverage = require('./coverage');
 const paymentResolution = require('./paymentResolution');
 const siteAnalytics = require('./siteAnalytics');
@@ -19990,7 +19990,15 @@ function _gracefulShutdown(sig) {
   // Mark the exit as owned BEFORE closing sockets: if the shutdown then hangs
   // and PM2 SIGKILLs us, the on-disk state must not read as a crash next boot.
   try { crashCatcher.noteCleanStop(sig); } catch { /* never blocks the exit */ }
-  const done = () => { try { process.exit(0); } catch { process.exit(0); } };
+  // Close SQLite before exiting so the WAL is checkpointed into the main DB
+  // file (see closeDb in db.js). Runs once: the first call exits the process.
+  let _exited = false;
+  const done = () => {
+    if (_exited) return;
+    _exited = true;
+    try { closeDb(); } catch { /* never blocks the exit */ }
+    try { process.exit(0); } catch { process.exit(0); }
+  };
   try { if (typeof server.closeAllConnections === 'function') server.closeAllConnections(); } catch {}
   try { wss && wss.close && wss.close(); } catch {}
   try { ptyWss && ptyWss.close && ptyWss.close(); } catch {}
