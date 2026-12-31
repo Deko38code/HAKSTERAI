@@ -74,6 +74,20 @@ import ads from '../../src/ads/ad-client.js';
 
 const API = process.env.HAKSTER_API_URL || 'http://localhost:3579';
 
+/* One honest copy notice, shared by every copy path (Ctrl+C, drag, /copy).
+ * A native tool reports `verified: true` — its exit code means the text went to
+ * the display server. OSC 52 reports `verified: false` unless the terminal
+ * advertises it, because writing the sequence proves only that bytes reached
+ * the pty: VTE below 0.78 (Terminator, GNOME Terminal on Mint 22) drops OSC 52
+ * without an error. That gap is why the dashboard used to say "copied" with an
+ * empty clipboard, so an unverified attempt now says so and names the fix. */
+function copyNotice(r, okText) {
+  if (r && r.ok && r.verified === false) {
+    return `⚠ wrote ${r.chars} chars as OSC 52 · unverified — if nothing pasted, install xclip`;
+  }
+  return okText;
+}
+
 /* Abel's tools are the CLI's own registry, loaded at RUNTIME rather than
  * imported: tools.js pulls src/self-config-guard.js, which resolves its repo
  * root from `__dirname` — undefined inside this ESM bundle. A runtime require
@@ -750,7 +764,7 @@ export default function App({ version = '0.1.0' }) {
     const r = copyToClipboard(renderer, text);
     if (r.ok) {
       const what = mode === 'cmd' ? 'the last command' : mode === 'last' ? 'the last answer' : 'the output grids';
-      showNotice(`✔ copied ${what} · ${r.chars} chars via ${r.via}`);
+      showNotice(copyNotice(r, `✔ copied ${what} · ${r.chars} chars via ${r.via}`));
     } else {
       showNotice('⚠ no clipboard reachable from this terminal — /copy opens the text full-screen to drag');
     }
@@ -826,7 +840,7 @@ export default function App({ version = '0.1.0' }) {
       if (rows < 2 && solid < 8) return;
       const r = copyToClipboard(renderer, text);
       showNotice(r.ok
-        ? `✔ copied ${text.length} chars${rows > 1 ? ` · ${rows} lines` : ''} · drag is enough, no shift`
+        ? copyNotice(r, `✔ copied ${text.length} chars${rows > 1 ? ` · ${rows} lines` : ''} · drag is enough, no shift`)
         : '⚠ the drag selected text but no clipboard is reachable here · /copy opens the grids alone');
     } catch {
       /* a copy failure never breaks the session */
@@ -1915,7 +1929,7 @@ export default function App({ version = '0.1.0' }) {
         setCopyView((v) => (v ? {
           ...v,
           note: r.ok
-            ? `✔ copied the output grids · ${r.chars} chars via ${r.via}`
+            ? copyNotice(r, `✔ copied the output grids · ${r.chars} chars via ${r.via}`)
             : '⚠ no clipboard reachable from this terminal — drag inside this view to select',
         } : v));
         return;
@@ -1928,6 +1942,7 @@ export default function App({ version = '0.1.0' }) {
     if (key.ctrl && key.name === 'c') {
       let copied = 0;
       let via = '';
+      let copyResult = null;
       let hadSelection = false;
       try {
         if (renderer && renderer.hasSelection) {
@@ -1942,7 +1957,7 @@ export default function App({ version = '0.1.0' }) {
             // The old OSC-52-only call returned false on terminals that do not
             // advertise it, so the notice said "copied" with nothing copied.
             const r = copyToClipboard(renderer, text);
-            if (r.ok) { copied = text.length; via = r.via; }
+            if (r.ok) { copied = text.length; via = r.via; copyResult = r; }
           }
           renderer.clearSelection();
         }
@@ -1952,7 +1967,7 @@ export default function App({ version = '0.1.0' }) {
       // A selection is never a quit, even when every row of it was chrome.
       if (copied || hadSelection) {
         showNotice(copied
-          ? `✔ copied ${copied} chars via ${via}`
+          ? copyNotice(copyResult, `✔ copied ${copied} chars via ${via}`)
           : '✔ selection cleared — nothing but frame in it · /copy opens the output grids full-screen');
         return;
       }

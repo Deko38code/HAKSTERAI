@@ -46,20 +46,29 @@ export function copyToClipboard(renderer, text) {
   if (!body) return { ok: false, chars: 0, via: 'none', reason: 'nothing to copy' };
 
   if (process.env.WAYLAND_DISPLAY && feed('wl-copy', [], body)) {
-    return { ok: true, chars: body.length, via: 'wl-copy' };
+    return { ok: true, chars: body.length, via: 'wl-copy', verified: true };
   }
   if (process.env.DISPLAY) {
     if (feed('xclip', ['-selection', 'clipboard'], body)) {
-      return { ok: true, chars: body.length, via: 'xclip' };
+      return { ok: true, chars: body.length, via: 'xclip', verified: true };
     }
     if (feed('xsel', ['--clipboard', '--input'], body)) {
-      return { ok: true, chars: body.length, via: 'xsel' };
+      return { ok: true, chars: body.length, via: 'xsel', verified: true };
     }
   }
   try {
     if (renderer && typeof renderer.copyToClipboardOSC52 === 'function') {
       const sent = renderer.copyToClipboardOSC52(body);
-      if (sent !== false) return { ok: true, chars: body.length, via: 'osc52' };
+      if (sent !== false) {
+        /* The renderer only reports that the sequence reached the pty. A
+         * terminal with no OSC 52 handler — VTE before 0.78, which is what
+         * Terminator and GNOME Terminal run on Mint 22 — swallows it silently,
+         * and the capability probe answers 'unknown' there rather than
+         * 'unsupported'. So this is an attempt, never a confirmed copy: only a
+         * terminal that positively advertises OSC 52 earns `verified`. */
+        const cap = renderer && renderer.capabilities ? renderer.capabilities.osc52_support : null;
+        return { ok: true, chars: body.length, via: 'osc52', verified: cap === 'supported' };
+      }
     }
   } catch {
     /* fall through to the honest failure */

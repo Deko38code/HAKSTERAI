@@ -3497,20 +3497,23 @@ function copyToClipboard(renderer2, text) {
   const body = String(text == null ? "" : text);
   if (!body) return { ok: false, chars: 0, via: "none", reason: "nothing to copy" };
   if (process.env.WAYLAND_DISPLAY && feed("wl-copy", [], body)) {
-    return { ok: true, chars: body.length, via: "wl-copy" };
+    return { ok: true, chars: body.length, via: "wl-copy", verified: true };
   }
   if (process.env.DISPLAY) {
     if (feed("xclip", ["-selection", "clipboard"], body)) {
-      return { ok: true, chars: body.length, via: "xclip" };
+      return { ok: true, chars: body.length, via: "xclip", verified: true };
     }
     if (feed("xsel", ["--clipboard", "--input"], body)) {
-      return { ok: true, chars: body.length, via: "xsel" };
+      return { ok: true, chars: body.length, via: "xsel", verified: true };
     }
   }
   try {
     if (renderer2 && typeof renderer2.copyToClipboardOSC52 === "function") {
       const sent = renderer2.copyToClipboardOSC52(body);
-      if (sent !== false) return { ok: true, chars: body.length, via: "osc52" };
+      if (sent !== false) {
+        const cap = renderer2 && renderer2.capabilities ? renderer2.capabilities.osc52_support : null;
+        return { ok: true, chars: body.length, via: "osc52", verified: cap === "supported" };
+      }
     }
   } catch {
   }
@@ -10429,6 +10432,12 @@ var import_kitty_graphics3 = __toESM(require_kitty_graphics());
 var import_ad_client2 = __toESM(require_ad_client());
 import { Fragment as Fragment11, jsx as jsx35, jsxs as jsxs32 } from "react/jsx-runtime";
 var API = process.env.HAKSTER_API_URL || "http://localhost:3579";
+function copyNotice(r, okText) {
+  if (r && r.ok && r.verified === false) {
+    return `\u26A0 wrote ${r.chars} chars as OSC 52 \xB7 unverified \u2014 if nothing pasted, install xclip`;
+  }
+  return okText;
+}
 var abelToolsReady = false;
 try {
   const req = createRequire(import.meta.url);
@@ -10806,7 +10815,7 @@ function App({ version = "0.1.0" }) {
     const r = copyToClipboard(renderer2, text);
     if (r.ok) {
       const what = mode === "cmd" ? "the last command" : mode === "last" ? "the last answer" : "the output grids";
-      showNotice(`\u2714 copied ${what} \xB7 ${r.chars} chars via ${r.via}`);
+      showNotice(copyNotice(r, `\u2714 copied ${what} \xB7 ${r.chars} chars via ${r.via}`));
     } else {
       showNotice("\u26A0 no clipboard reachable from this terminal \u2014 /copy opens the text full-screen to drag");
     }
@@ -10846,7 +10855,7 @@ function App({ version = "0.1.0" }) {
       const solid = text.replace(/\s+/g, "").length;
       if (rows2 < 2 && solid < 8) return;
       const r = copyToClipboard(renderer2, text);
-      showNotice(r.ok ? `\u2714 copied ${text.length} chars${rows2 > 1 ? ` \xB7 ${rows2} lines` : ""} \xB7 drag is enough, no shift` : "\u26A0 the drag selected text but no clipboard is reachable here \xB7 /copy opens the grids alone");
+      showNotice(r.ok ? copyNotice(r, `\u2714 copied ${text.length} chars${rows2 > 1 ? ` \xB7 ${rows2} lines` : ""} \xB7 drag is enough, no shift`) : "\u26A0 the drag selected text but no clipboard is reachable here \xB7 /copy opens the grids alone");
     } catch {
     }
   });
@@ -11674,7 +11683,7 @@ ${String(s.card.greeting || "").trim()}`, "notice");
         const r = copyToClipboard(renderer2, copyView.text);
         setCopyView((v) => v ? {
           ...v,
-          note: r.ok ? `\u2714 copied the output grids \xB7 ${r.chars} chars via ${r.via}` : "\u26A0 no clipboard reachable from this terminal \u2014 drag inside this view to select"
+          note: r.ok ? copyNotice(r, `\u2714 copied the output grids \xB7 ${r.chars} chars via ${r.via}`) : "\u26A0 no clipboard reachable from this terminal \u2014 drag inside this view to select"
         } : v);
         return;
       }
@@ -11684,6 +11693,7 @@ ${String(s.card.greeting || "").trim()}`, "notice");
     if (key.ctrl && key.name === "c") {
       let copied = 0;
       let via = "";
+      let copyResult = null;
       let hadSelection = false;
       try {
         if (renderer2 && renderer2.hasSelection) {
@@ -11695,6 +11705,7 @@ ${String(s.card.greeting || "").trim()}`, "notice");
             if (r.ok) {
               copied = text.length;
               via = r.via;
+              copyResult = r;
             }
           }
           renderer2.clearSelection();
@@ -11702,7 +11713,7 @@ ${String(s.card.greeting || "").trim()}`, "notice");
       } catch {
       }
       if (copied || hadSelection) {
-        showNotice(copied ? `\u2714 copied ${copied} chars via ${via}` : "\u2714 selection cleared \u2014 nothing but frame in it \xB7 /copy opens the output grids full-screen");
+        showNotice(copied ? copyNotice(copyResult, `\u2714 copied ${copied} chars via ${via}`) : "\u2714 selection cleared \u2014 nothing but frame in it \xB7 /copy opens the output grids full-screen");
         return;
       }
       agent.abort();
