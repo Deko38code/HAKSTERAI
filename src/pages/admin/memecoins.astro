@@ -104,6 +104,10 @@ import Layout from '../../layouts/Layout.astro';
     .mc-chip b{font-weight:700;}
     .mc-chip button{background:none;border:0;color:#64748b;cursor:pointer;font-size:14px;line-height:1;padding:2px;}
     /* verdict dot — the contract reading, visible without opening the token */
+    /* A watched token carrying a note gets its own column, so the pill keeps its
+       shape and the operator's words sit under it rather than inside it. */
+    .mc-watchitem{display:flex;flex-direction:column;gap:4px;max-width:360px;}
+    .mc-watchitem .mc-watchnote{font-size:11px;color:#94a3b8;line-height:1.45;padding:0 6px;overflow-wrap:anywhere;}
     .mc-chip .dot{width:7px;height:7px;border-radius:50%;flex:0 0 auto;background:#475569;}
     .mc-chip .dot.danger{background:#ef4444;box-shadow:0 0 6px rgba(239,68,68,.55);}
     .mc-chip .dot.caution{background:#fbbf24;}
@@ -417,6 +421,22 @@ import Layout from '../../layouts/Layout.astro';
       } catch (e) { $('mc-status').textContent = 'Watch failed: ' + e.message; }
     }
 
+    // The note is the operator's own words, stored on the server row so it
+    // survives a reload. Blank clears it — an empty note is a real answer, not a
+    // reason to keep the old one.
+    async function editNote(x) {
+      const v = prompt('Note on ' + (x.symbol || x.address) + ' — why you are watching it.\nLeave blank to clear.', x.note || '');
+      if (v == null) return;
+      try {
+        await api('/api/admin/memecoins/watch/' + encodeURIComponent(x.id), {
+          method: 'PATCH',
+          headers: { 'Content-Type': 'application/json', 'x-api-key': token },
+          body: JSON.stringify({ note: v }),
+        });
+        loadWatch();
+      } catch (e) { $('mc-status').textContent = 'Note failed: ' + e.message; }
+    }
+
     async function loadWatch() {
       try {
         const d = await api('/api/admin/memecoins/watch');
@@ -432,12 +452,21 @@ import Layout from '../../layouts/Layout.astro';
           // a blank is honest, a guessed colour is not.
           const sv = x.safety && x.safety.verdict;
           const dot = sv ? '<span class="dot ' + esc(sv) + '" title="' + esc(verdictLabel(sv)) + '"></span>' : '';
-          return '<span class="mc-chip">' + dot + '<b>' + esc(x.symbol || '?') + '</b> '
+          const noted = x.note ? '<span class="mc-watchnote">' + esc(x.note) + '</span>' : '';
+          return '<span class="mc-watchitem">'
+            + '<span class="mc-chip">' + dot + '<b>' + esc(x.symbol || '?') + '</b> '
             + (live ? price(live.priceUsd) + ' ' + pct(ch) : '<span class="flat">—</span>')
-            + ' <button data-id="' + esc(x.id) + '" title="Remove">✕</button></span>';
+            + ' <button data-note="' + esc(x.id) + '" title="Note">' + (x.note ? '✎' : '＋') + '</button>'
+            + ' <button data-id="' + esc(x.id) + '" title="Remove">✕</button></span>'
+            + noted
+            + '</span>';
         }).join('');
         el.querySelectorAll('button[data-id]').forEach((b) => b.addEventListener('click', async () => {
           try { await api('/api/admin/memecoins/watch/' + encodeURIComponent(b.dataset.id), { method: 'DELETE' }); loadWatch(); } catch (e) { /* noop */ }
+        }));
+        el.querySelectorAll('button[data-note]').forEach((b) => b.addEventListener('click', () => {
+          const row = w.find((x) => x.id === b.dataset.note);
+          if (row) editNote(row);
         }));
       } catch (e) { /* silent: watchlist is optional */ }
     }
