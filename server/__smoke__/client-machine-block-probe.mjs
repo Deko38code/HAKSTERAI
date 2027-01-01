@@ -77,5 +77,30 @@ check('run handler reads clientMachine from the body', /maxTurns: requestedMaxTu
 check('operator block is appended to the run system prompt', /buildClientMachineBlock\(clientMachine\)/.test(src));
 check('operator block is withheld from customer chats', /customerDirective \? '' : buildClientMachineBlock\(clientMachine\)/.test(src));
 
+// ── 3. device identity, and every lane the agent can run on ────────────────
+// The OS string alone cannot answer "which box is this" — a Lenovo and a Dell
+// both report "Linux Mint". The maker and model are read too, and the same
+// block now reaches the spawned-CLI lane and the local `hakster claude` agent,
+// which previously started with no machine context at all.
+check('snapshot reads the maker and model from DMI', /sys_vendor/.test(snap) && /product_name/.test(snap));
+check('snapshot knows bare metal from a container or VM', /function _virtualization/.test(snap) && /dockerenv/.test(snap));
+check('snapshot detects a remote/pty session from /proc ancestry', /function _sessionOrigin/.test(snap) && /\/proc\/\$\{pid\}\/comm/.test(snap));
+check('snapshot exposes a prompt block for local agents', /function machinePromptBlock/.test(snap) && /module\.exports\.machinePromptBlock/.test(snap));
+
+const dev = build({
+  hostname: 'ghost694', manufacturer: 'LENOVO', product: '80XS', chassis: 'notebook',
+  disk_free_gb: 120, disk_total_gb: 476, ip_primary: '10.0.0.210', virtualization: 'docker',
+});
+check('block names the device maker and model', /Device: LENOVO 80XS \(notebook\)/.test(dev));
+check('block renders disk free and the address', /Disk: 120 GB free of 476 GB/.test(dev) && /Address: 10\.0\.0\.210/.test(dev));
+check('block flags a container instead of calling it bare metal', /Environment: docker \(not bare metal\)/.test(dev));
+check('a bare-metal box gets no environment line', !/Environment:/.test(sample));
+
+const managed = read('cli/src/managed-claude.js');
+check('hakster claude hands the machine block to the spawned CLI', /machinePromptBlock/.test(managed) && /--append-system-prompt/.test(managed));
+check('a caller\'s own appended prompt is extended, not replaced', /finalArgs\[sep \+ 1\] = /.test(managed));
+check('the spawned-CLI lane in the server gets the same block', /sysPrompt \+= \[buildClientMachineBlock\(clientMachine\), getClientContextString\(sessionId\)\]/.test(src));
+check('hakster machine shows the operator what the agent was told', /\.command\('machine'\)/.test(plain) && /--prompt/.test(plain));
+
 console.log(`\nclient-machine-block probe: ${pass} pass, ${fail} fail`);
 process.exit(fail ? 1 : 0);

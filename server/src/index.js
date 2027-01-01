@@ -4667,6 +4667,10 @@ function buildClientMachineBlock(cm) {
   const cores = num(cm.cores);
   const lines = [];
   lines.push(`Hostname: ${host}`);
+  // Maker + model answer "which box is this"; the OS string alone does not.
+  const make = str(cm.manufacturer, 60), model = str(cm.product, 80), chassis = str(cm.chassis, 30);
+  const device = [make, model].filter(Boolean).join(' ');
+  if (device || chassis) lines.push(`Device: ${device || 'unknown'}${chassis ? ` (${chassis})` : ''}`);
   const osBits = [str(cm.os, 80), str(cm.kernel, 60), str(cm.arch, 20)].filter(Boolean);
   if (osBits.length) lines.push(`OS: ${osBits.join(' ')}`);
   if (cores) lines.push(`CPU: ${str(cm.cpu_model, 90) || 'unknown'}, ${cores} cores`);
@@ -4680,10 +4684,18 @@ function buildClientMachineBlock(cm) {
   if (memTotal != null) lines.push(`Memory: ${memTotal} GB total${memUsed != null ? `, ${memUsed}% used` : ''}`);
   const swapUsed = num(cm.swap_used_gb);
   if (swapUsed != null) lines.push(`Swap: ${swapUsed} GB used`);
+  const diskFree = num(cm.disk_free_gb), diskTotal = num(cm.disk_total_gb);
+  if (diskFree != null) lines.push(`Disk: ${diskFree} GB free${diskTotal != null ? ` of ${diskTotal} GB` : ''}`);
   const up = num(cm.uptime_s);
   if (up != null) lines.push(`Uptime: ${(up / 3600).toFixed(1)} h`);
   const user = str(cm.user, 40);
   if (user) lines.push(`User: ${user}`);
+  const ip = str(cm.ip_primary, 45);
+  if (ip) lines.push(`Address: ${ip}`);
+  const virt = str(cm.virtualization, 20);
+  if (virt && virt !== 'none') {
+    lines.push(`Environment: ${virt === 'wsl' ? 'WSL on Windows' : `${virt} (not bare metal)`}`);
+  }
   return `
 === OPERATOR'S MACHINE (the box this CLI is installed on) ===
 ${lines.join('\n')}
@@ -4696,6 +4708,9 @@ THERE, not on the operator's machine.
 - Never report the server's hostname or load as the operator's machine, and never
   attribute a server-side reading to the operator's box. If a live figure you need
   is absent here, say which machine you would have to read and why.
+- "Which box/machine are you seeing?" is answered by the Hostname, Device and
+  Address lines above — this machine, not the server. If the client OS differs
+  from the one running the tools, say so plainly instead of picking one.
 === END OPERATOR'S MACHINE ===`;
 }
 
@@ -8133,6 +8148,15 @@ app.post('/api/agent/run', requireSignedIn, requireCliEntitlement, async (req, r
       // is appended here, with a path note for read_file; the project AGENTS.md
       // is a near-identical mirror of it, so it is not injected a second time.
       let sysPrompt = buildAgentSystemPrompt(workDir, claudeCtxTags, { lowToken, steering: 'master' });
+      // The spawned CLI is the same agent on a different engine, so it gets the
+      // same operator-machine block the native loop gets. Without it the model
+      // answered "which box" from the SERVER host it could see — the Dell when
+      // the operator was on the Lenovo (owner, 2026-12-01).
+      // A terminal user sends the measured machine; a browser user has only the
+      // fingerprint the dashboard collected. Both describe the operator's device,
+      // so both go on this lane — a spawned CLI with neither reported the server.
+      sysPrompt += [buildClientMachineBlock(clientMachine), getClientContextString(sessionId)]
+        .filter(Boolean).join('\n');
       sysPrompt += '\n\n=== NATIVE TOOLS (CLAUDE CODE CLI) ===\n'
         + 'This session runs the Claude Code CLI, so your tools are its native ones — '
         + 'Bash, Read, Edit, Write, Glob, Grep, Task. Where a hakster tool name appears '

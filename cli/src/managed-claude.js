@@ -268,11 +268,30 @@ async function runManagedClaude(args) {
   if (!finalArgs.some((a) => a === '--model' || a.startsWith('--model='))) {
     finalArgs.push('--model', WIRE_MODEL);
   }
+  // Tell the agent which machine it is on, measured on this box (owner,
+  // 2026-12-01: "hakster should pick up if cli is installed on any box").
+  // Claude Code reads an appended system prompt, so the block goes there —
+  // appended to the caller's own prompt if they passed one, never replacing it.
+  try {
+    const { machinePromptBlock } = require('./host-snapshot');
+    const block = machinePromptBlock();
+    if (block) {
+      const eq = finalArgs.findIndex((a) => typeof a === 'string' && a.startsWith('--append-system-prompt='));
+      const sep = finalArgs.indexOf('--append-system-prompt');
+      if (sep !== -1 && typeof finalArgs[sep + 1] === 'string') {
+        finalArgs[sep + 1] = `${finalArgs[sep + 1]}\n${block}`;
+      } else if (eq !== -1) {
+        finalArgs[eq] = `${finalArgs[eq]}\n${block}`;
+      } else {
+        finalArgs.push('--append-system-prompt', block);
+      }
+    }
+  } catch { /* a machine block must never stop the session from starting */ }
   if (mcp) finalArgs.push('--mcp-config', mcp.path);
 
   const env = buildManagedEnv({ origin, key, cfgDir });
 
-  console.log(`▸ ${DISPLAY_MODEL} · ${origin}`);
+  console.log(`▸ ${DISPLAY_MODEL} · ${origin} · on ${os.hostname()}`);
   console.log(`▸ Signed in as ${me.user.email || me.user.username || 'your account'} — no Anthropic sign-in needed.`);
   if (books) console.log(`▸ ${books.files.length} playbook(s) loaded${books.written ? '' : ' · already current'}.`);
   if (mcp) console.log(`▸ ${mcp.count} MCP server(s) carried over from your own config.`);

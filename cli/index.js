@@ -789,6 +789,48 @@ program
       : `${C.yellow}⚠ the CLI is not included on this plan${C.reset} ${C.gray}— upgrade at ${me.server}${(me.cli && me.cli.upgrade) || '/plans/'}${C.reset}`);
   });
 
+// ── machine: what this CLI measured about THIS box ────────────────────────
+// Owner, 2026-12-01: "when users ask hakster to check cpu shouldnt say its our
+// dell when its really not it a different machine hakster should pick up if cli
+// is installed on any box". The agent is told the machine below on every run;
+// this prints the same reading, so a customer (or support) can see exactly what
+// the agent was given instead of guessing why an answer named the wrong host.
+program
+  .command('machine')
+  .description('Show the machine this CLI measured, exactly as the agent is told it')
+  .option('--json', 'Print one machine-readable object')
+  .option('--prompt', 'Print the system-prompt block sent to the agent')
+  .action((opts) => {
+    const { hostSnapshot, machinePromptBlock } = require('./src/host-snapshot');
+    const m = hostSnapshot();
+    if (opts.json) { console.log(JSON.stringify(m)); return; }
+    if (opts.prompt) { console.log(machinePromptBlock(m)); return; }
+    const row = (k, v) => {
+      if (v === null || v === undefined || v === '') return;
+      console.log(`  ${C.gray}${k.padEnd(12)}${C.reset}${v}`);
+    };
+    const device = [m.manufacturer, m.product].filter(Boolean).join(' ');
+    console.log(`${C.green}${m.hostname || 'unknown host'}${C.reset}${device ? ` ${C.gray}· ${device}${C.reset}` : ''}`);
+    row('os', [m.os, m.kernel, m.arch].filter(Boolean).join(' '));
+    row('form', m.chassis || null);
+    row('cpu', m.cpu_model ? `${m.cpu_model}, ${m.cores} cores` : null);
+    row('cpu%', m.cpu_pct != null ? `${m.cpu_pct}%` : null);
+    row('load', m.load1 != null ? `${m.load1} / ${m.load5} / ${m.load15}` : null);
+    row('memory', m.mem_total_gb != null ? `${m.mem_total_gb} GB total, ${m.mem_used_pct}% used` : null);
+    row('swap', m.swap_used_gb != null ? `${m.swap_used_gb} of ${m.swap_total_gb} GB used` : null);
+    row('disk', m.disk_free_gb != null ? `${m.disk_free_gb} GB free of ${m.disk_total_gb} GB` : null);
+    row('uptime', m.uptime_s != null ? `${(m.uptime_s / 3600).toFixed(1)} h` : null);
+    row('user', m.user || null);
+    row('address', m.ip_primary || null);
+    row('session', m.session_origin || null);
+    row('platform', m.virtualization && m.virtualization !== 'none' ? m.virtualization : null);
+    row('pkg mgr', m.package_manager || null);
+    row('shell', m.shell || null);
+    row('node', m.node_version || null);
+    row('timezone', m.timezone || null);
+    console.log(`${C.gray}This is the box the CLI runs on. It is what the agent is told — see --prompt.${C.reset}`);
+  });
+
 // ── doctor: why the dashboard did or did not open, in one block ───────────
 // Owner, 2026-11-26 (Surface Pro): the paid CLI showed an input bar and no
 // grids while every step reported success. The decision spans the Bun locator,
