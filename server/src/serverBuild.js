@@ -53,8 +53,14 @@ const crypto = require('crypto');
 const SRC_DIR = __dirname;
 const STAMP_TTL_MS = 5000;
 const LONG_REQUEST_MS = 5000;   // a request open this long is live work
-const QUIET_MS = 60000;         // idle this long before we apply
+const QUIET_MS = 180000;        // idle this long before we apply (was 60 s)
 const MIN_UPTIME_MS = 90000;    // never apply in the first 90 s
+// 2027-01-02 (owner): "fix this restarting issue ... it does it when cli is
+// active too". While a CLI session is attached, an apply also waits until no
+// turn has run for this long. An attached-but-unused terminal still ages out
+// of the window, so the 2026-12-27 fix (a terminal left open must never hold
+// an update for ever) stays intact.
+const TURN_QUIET_MS = 600000;  // 10 min of no turns while a CLI is attached
 // Kept for reporting only: the activity strip counts "active CLI" sessions from
 // the same window, and /api/version shows `cliAttached`. Since 2026-12-27 an
 // attached CLI no longer holds an apply — a live TURN does (TURN_PATHS).
@@ -237,6 +243,7 @@ function holdReason() {
   if (liveRunCount() > 0) return 'agent run in flight';
   if (longLived > 0) return 'live request open';
   if (Date.now() - BOOT.at < MIN_UPTIME_MS) return 'booting';
+  if (cliAttached() && Date.now() - lastTurnEnd < TURN_QUIET_MS) return 'CLI session active — turns in the last 10 min';
   if (Date.now() - lastWorkEnd() < QUIET_MS) return 'quiet window';
   return null;
 }
@@ -251,6 +258,13 @@ function isIdle() {
   // An attached but idle CLI is not work (2026-12-27): it polls, its poll
   // survives a restart, and holding for it meant nothing ever applied while a
   // terminal was open.
+  //
+  // 2027-01-02: a CLI that is actually being USED is work. Applying 60 s after
+  // a turn ended landed the restart inside the same working session — the
+  // socket died, a turn that had already printed output cannot be replayed by
+  // the client, and the owner saw "operation timed out". So while a CLI session
+  // is attached the box must also be turn-quiet for TURN_QUIET_MS.
+  if (cliAttached() && Date.now() - lastTurnEnd < TURN_QUIET_MS) return false;
   return Date.now() - lastWorkEnd() >= QUIET_MS;
 }
 
@@ -338,7 +352,8 @@ function applyNow(reason, notify, opts = {}) {
       // tick tries again; an explicit owner apply (opts.force) still goes.
       if (!opts.force) {
         const live = status();
-        if (live.turnsActive > 0 || live.longLived > 0 || liveRunCount() > 0) {
+        if (live.turnsActive > 0 || live.longLived > 0 || liveRunCount() > 0
+            || (cliAttached() && Date.now() - lastTurnEnd < TURN_QUIET_MS)) {
           applying = false;
           lastApply = { at: new Date().toISOString(), reason, cancelled: live.holdReason || 'work started' };
           console.log('[server-build] apply cancelled — ' + (live.holdReason || 'live work') + ' started inside the exit window');
@@ -384,5 +399,5 @@ module.exports = {
   startAutoApply,
   BOOT,
   isTurnPath,
-  _constants: { LONG_REQUEST_MS, QUIET_MS, MIN_UPTIME_MS, CLI_ATTACH_MS, TICK_MS, TURN_PATHS },
+  _constants: { LONG_REQUEST_MS, QUIET_MS, TURN_QUIET_MS, MIN_UPTIME_MS, CLI_ATTACH_MS, TICK_MS, TURN_PATHS },
 };

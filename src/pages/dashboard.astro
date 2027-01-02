@@ -3924,11 +3924,25 @@ import Layout from '../layouts/Layout.astro';
         + " · public site keeps serving · builder account never locked.");
     }
     async function loadLock() {
+      // 2027-01-02 (owner): "it loads doesnt show are amount". This read goes
+      // out to the client's invoice ledger, which can take longer than the 15 s
+      // liveFetch deadline; the abort left the licence card on "—" with no
+      // reason shown. Give it 45 s, and when it still fails say why on the card
+      // instead of leaving a silent dash.
       try {
-        const res = await liveFetch("/api/admin/hosting-locks", { headers: authHeaders() });
-        if (!res.ok) { setText("lock-state", "http " + res.status); return; }
+        const res = await liveFetch("/api/admin/hosting-locks", { headers: authHeaders(), timeoutMs: 45000 });
+        if (!res.ok) {
+          renderLicence(null);
+          setText("licence-meta", "Ledger unread (http " + res.status + ") — the card retries by itself; no figure is invented.");
+          setText("lock-state", "http " + res.status);
+          return;
+        }
         renderLock(await res.json());
-      } catch (e) { setText("lock-state", "retrying"); }
+      } catch (e) {
+        renderLicence(null);
+        setText("licence-meta", "Ledger unread (" + ((e && e.name === "TimeoutError") ? "ledger read timed out" : "request failed") + ") — retrying by itself.");
+        setText("lock-state", "retrying");
+      }
     }
     const armBtn = document.getElementById("lock-arm");
     if (armBtn) armBtn.addEventListener("click", async () => {

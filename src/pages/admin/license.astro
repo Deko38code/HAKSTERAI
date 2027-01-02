@@ -483,13 +483,21 @@ const SUPPORT = 'support@haksterai.com'
       };
 
       async function read() {
-        if (!key) return;
+        if (!key) {
+          // 2027-01-02 (owner): "it loads doesnt show are amount". A missing key
+          // used to return in silence, leaving every figure on "—" with nothing
+          // to explain it. Say what is wrong instead.
+          document.getElementById('stale').hidden = false;
+          set('totals-note', 'not signed in — no figure is shown');
+          set('stale-when', '—');
+          return;
+        }
         try {
           const res = await fetch('/api/admin/hosting-locks', { headers: { 'x-api-key': key }, cache: 'no-store' });
           if (!res.ok) throw new Error('http ' + res.status);
           const data = await res.json();
           const c = data && data.clients && data.clients[0];
-          if (!c) throw new Error('no client record');
+          if (!c) throw new Error('no client record' + (data && data.error ? ': ' + data.error : ''));
           const g = c.gate;
           const p = c.payoff || {};
           set('readat', String(p.updatedAt || data.at || '').slice(0, 19) + ' UTC');
@@ -521,7 +529,7 @@ const SUPPORT = 'support@haksterai.com'
           set('balance-note', 'paid ' + money(p.confirmedPaid) + ' of ' + money(p.total) + ' · projected payoff ' + (p.estimatedPayoffMonth || '—'));
         } catch (err) {
           document.getElementById('stale').hidden = false;
-          set('totals-note', 'ledger unread — no figure shown');
+          set('totals-note', 'ledger unread — no figure shown (' + ((err && err.message) || 'request failed') + ')');
         }
       }
       read();
